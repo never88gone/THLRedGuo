@@ -11,6 +11,7 @@ public struct TVRemoteTouchSurfaceView: UIViewRepresentable {
     public var onUpArrow: (() -> Void)? = nil
     public var onDownArrow: (() -> Void)? = nil
     public var onSelect: (() -> Void)? = nil
+    public var onTouchTap: (() -> Void)? = nil
     public var onPlayPause: (() -> Void)? = nil
     public var onMenu: (() -> Void)? = nil
 
@@ -24,6 +25,7 @@ public struct TVRemoteTouchSurfaceView: UIViewRepresentable {
         onUpArrow: (() -> Void)? = nil,
         onDownArrow: (() -> Void)? = nil,
         onSelect: (() -> Void)? = nil,
+        onTouchTap: (() -> Void)? = nil,
         onPlayPause: (() -> Void)? = nil,
         onMenu: (() -> Void)? = nil
     ) {
@@ -36,6 +38,7 @@ public struct TVRemoteTouchSurfaceView: UIViewRepresentable {
         self.onUpArrow = onUpArrow
         self.onDownArrow = onDownArrow
         self.onSelect = onSelect
+        self.onTouchTap = onTouchTap
         self.onPlayPause = onPlayPause
         self.onMenu = onMenu
     }
@@ -60,6 +63,7 @@ public struct TVRemoteTouchSurfaceView: UIViewRepresentable {
         view.onUpArrow = onUpArrow
         view.onDownArrow = onDownArrow
         view.onSelect = onSelect
+        view.onTouchTap = onTouchTap
         view.onPlayPause = onPlayPause
         view.onMenu = onMenu
     }

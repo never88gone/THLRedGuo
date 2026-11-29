@@ -4,6 +4,7 @@ import AVKit
 public struct TVPlayerView: View {
     @ObservedObject private var accountLibrary = HongguoAccountModel.shared
     @ObservedObject private var pipCoordinator = TVPictureInPictureCoordinator.shared
+    @ObservedObject private var store = LocalStore.shared
     @StateObject private var viewModel: PlayerViewModel
     @Environment(\.presentationMode) var presentationMode
     @Environment(\.scenePhase) private var scenePhase
@@ -119,7 +120,11 @@ public struct TVPlayerView: View {
                             handleNextEpisode()
                         }
                     },
-                    onSelect: { viewModel.showControls() },
+                    onSelect: {
+                        showQuickSeekIndicator = false
+                        viewModel.showControls()
+                    },
+                    onTouchTap: { handleWakeTouchTap() },
                     onMenu: onRemoteMenuPressed,
                     onMoveCommand: handlePictureMoveCommand
                 )
@@ -191,6 +196,12 @@ public struct TVPlayerView: View {
                     initialPosition: initialPosition,
                     preloadedPlan: preloadedPlan
                 )
+            }
+        }
+        .onChange(of: viewModel.isControlsVisible) { _, visible in
+            if visible && showQuickSeekIndicator {
+                quickSeekHideWorkItem?.cancel()
+                showQuickSeekIndicator = false
             }
         }
         .onChange(of: pipCoordinator.isPictureInPictureActive) { _, active in
@@ -463,6 +474,34 @@ public struct TVPlayerView: View {
         }
     }
 
+    private func handleWakeTouchTap() {
+        switch store.remoteTouchBehavior {
+        case .showControls:
+            showQuickSeekIndicator = false
+            viewModel.showControls()
+        case .controlProgress:
+            activateQuickSeekProgressPreview()
+        }
+    }
+
+    private func activateQuickSeekProgressPreview() {
+        if !showQuickSeekIndicator {
+            quickSeekTarget = viewModel.currentTime
+            quickSeekDelta = 0
+            withAnimation(.easeOut(duration: 0.15)) { showQuickSeekIndicator = true }
+        }
+        scheduleQuickSeekAutoHide()
+    }
+
+    private func scheduleQuickSeekAutoHide() {
+        quickSeekHideWorkItem?.cancel()
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeInOut(duration: 0.25)) { showQuickSeekIndicator = false }
+        }
+        quickSeekHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: workItem)
+    }
+
     private func handleQuickSeek(by delta: Double) {
         let base = showQuickSeekIndicator ? quickSeekTarget : viewModel.currentTime
         let maxLimit = viewModel.duration > 0 ? viewModel.duration : 10000.0
@@ -474,18 +513,13 @@ public struct TVPlayerView: View {
         withAnimation(.easeOut(duration: 0.15)) { showQuickSeekIndicator = true }
         viewModel.seekTo(target: newTarget)
 
-        quickSeekHideWorkItem?.cancel()
-        let workItem = DispatchWorkItem {
-            withAnimation(.easeInOut(duration: 0.25)) { showQuickSeekIndicator = false }
-        }
-        quickSeekHideWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: workItem)
+        scheduleQuickSeekAutoHide()
     }
 
     private func handlePanBegan() {
         guard !viewModel.isControlsVisible && !viewModel.isEpisodeDrawerVisible else { return }
-        initialScrubPosition = viewModel.currentTime
-        quickSeekTarget = viewModel.currentTime
+        initialScrubPosition = showQuickSeekIndicator ? quickSeekTarget : viewModel.currentTime
+        quickSeekTarget = initialScrubPosition
         quickSeekDelta = 0
         isScrubbing = true
         quickSeekHideWorkItem?.cancel()
@@ -505,12 +539,7 @@ public struct TVPlayerView: View {
         isScrubbing = false
         viewModel.seekTo(target: quickSeekTarget)
 
-        quickSeekHideWorkItem?.cancel()
-        let workItem = DispatchWorkItem {
-            withAnimation(.easeInOut(duration: 0.25)) { showQuickSeekIndicator = false }
-        }
-        quickSeekHideWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: workItem)
+        scheduleQuickSeekAutoHide()
     }
 }
 

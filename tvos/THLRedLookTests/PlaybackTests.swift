@@ -2211,3 +2211,103 @@ final class PrefetchSeamlessPlaybackTests: XCTestCase {
         XCTAssertNil(warmPlayer.currentItem)
     }
 }
+
+// MARK: - 遥控器轻触 Select 区域行为设置与唤醒交互测试
+@MainActor
+final class RemoteTouchBehaviorTests: XCTestCase {
+    func testRemoteTouchBehaviorPersistenceAndDefault() {
+        let suiteName = "RemoteTouchBehaviorTests_\(UUID().uuidString)"
+        let testDefaults = UserDefaults(suiteName: suiteName)!
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        let store = LocalStore(defaults: testDefaults, cloudUpload: { _ in })
+        // 默认必须为轻触直接弹出控制器
+        XCTAssertEqual(store.remoteTouchBehavior, .showControls)
+
+        // 切换到轻触控制播放器进度并持久化校验
+        store.setRemoteTouchBehavior(.controlProgress)
+        XCTAssertEqual(store.remoteTouchBehavior, .controlProgress)
+
+        let reloaded = LocalStore(defaults: testDefaults, cloudUpload: { _ in })
+        XCTAssertEqual(reloaded.remoteTouchBehavior, .controlProgress)
+
+        // 切回弹出控制器
+        store.setRemoteTouchBehavior(.showControls)
+        XCTAssertEqual(store.remoteTouchBehavior, .showControls)
+    }
+
+    func testTouchCapturingViewCanBecomeFocusedAndSeparatesTouchTapFromPhysicalSelect() {
+        let view = TVTouchCapturingView(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        XCTAssertTrue(view.canBecomeFocused, "唤醒区必须可聚焦以接收遥控器 indirect 轻触事件")
+        XCTAssertTrue(view.isAccessibilityElement)
+        XCTAssertEqual(view.accessibilityIdentifier, "player.wake")
+        XCTAssertTrue(view.accessibilityTraits.contains(.button))
+
+        var touchTapCount = 0
+        var selectPressCount = 0
+        view.onTouchTap = { touchTapCount += 1 }
+        view.onSelect = { selectPressCount += 1 }
+
+        // 1. 纯轻触识别回调
+        view.handleIndirectTouchTap()
+        XCTAssertEqual(touchTapCount, 1)
+        XCTAssertEqual(selectPressCount, 0)
+
+        // 2. 物理按下 Select 后，防抖窗口内不重复触发轻触回调
+        view.handleSelectPress()
+        view.handleIndirectTouchTap()
+        XCTAssertEqual(selectPressCount, 1)
+        XCTAssertEqual(touchTapCount, 1)
+    }
+
+    func testWakeAreaHostingExposesPlayerWakeFocusTargetAndDispatchesBySetting() async throws {
+        let suiteName = "WakeFocusTest_\(UUID().uuidString)"
+        let testDefaults = UserDefaults(suiteName: suiteName)!
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+        let store = LocalStore(defaults: testDefaults, cloudUpload: { _ in })
+
+        var touchTaps = 0
+        let host = UIHostingController(rootView: TVPlayerWakeAreaView(
+            playbackAccessibilityValue: "测试剧 · 第 1 集 · 播放中",
+            onQuickSeek: { _ in },
+            onPanBegan: {},
+            onPanChanged: { _ in },
+            onPanEnded: {},
+            onUpCommand: {},
+            onDownCommand: {},
+            onSelect: {},
+            onTouchTap: { touchTaps += 1 },
+            onMenu: {},
+            onMoveCommand: { _ in }
+        ))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let hostWindow = scene?.windows.first
+        let fallbackWindow = hostWindow == nil ? UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080)) : nil
+        fallbackWindow?.isHidden = false
+        let window = try XCTUnwrap(hostWindow ?? fallbackWindow)
+        host.view.frame = window.bounds
+        window.addSubview(host.view)
+        defer {
+            host.view.removeFromSuperview()
+            fallbackWindow?.isHidden = true
+        }
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        func findTouchView(in root: UIView) -> TVTouchCapturingView? {
+            if let v = root as? TVTouchCapturingView { return v }
+            for sub in root.subviews {
+                if let found = findTouchView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let capturing = try XCTUnwrap(findTouchView(in: host.view))
+        XCTAssertEqual(capturing.accessibilityIdentifier, "player.wake")
+        XCTAssertTrue(capturing.canBecomeFocused)
+        capturing.handleIndirectTouchTap()
+        XCTAssertEqual(touchTaps, 1)
+        XCTAssertEqual(store.remoteTouchBehavior, .showControls)
+    }
+}

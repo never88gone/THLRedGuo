@@ -35,7 +35,7 @@ public struct TVQuickSeekIndicatorView: View {
                             .foregroundColor(TVTheme.textSecondary)
                     }
 
-                    Text(delta >= 0 ? (isScrubbing ? "滑动快进 +\(Int(delta))s" : "快进 +\(Int(delta))s") : (isScrubbing ? "滑动快退 \(Int(delta))s" : "快退 \(Int(delta))s"))
+                    Text(statusSubtitle)
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(TVTheme.primary)
                 }
@@ -77,6 +77,15 @@ public struct TVQuickSeekIndicatorView: View {
         )
         .shadow(color: TVColors.black.opacity(0.85), radius: 28, x: 0, y: 10)
         .accessibilityIdentifier("player.quickSeek")
+    }
+
+    private var statusSubtitle: String {
+        if delta == 0 && !isScrubbing {
+            return "轻触控制进度 · 左右滑动调节"
+        }
+        return delta >= 0
+            ? (isScrubbing ? "滑动快进 +\(Int(delta))s" : "快进 +\(Int(delta))s")
+            : (isScrubbing ? "滑动快退 \(Int(delta))s" : "快退 \(Int(delta))s")
     }
 
     private func formatTime(_ sec: Double) -> String {

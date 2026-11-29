@@ -28,6 +28,7 @@ public struct SettingsPlaybackControlPanel: View {
                 noticeView(text: msg)
             }
             rateCardView
+            remoteTouchCardView
             tipsView
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,8 +115,17 @@ public struct SettingsPlaybackControlPanel: View {
 
     private func selectRate(_ rate: Double, title: String) {
         store.setDefaultPlaybackRate(rate)
+        showNotice("已设为 \(title)")
+    }
+
+    private func selectRemoteTouchBehavior(_ behavior: TVRemoteTapBehavior) {
+        store.setRemoteTouchBehavior(behavior)
+        showNotice("轻触 Select 区域已设为「\(behavior.title)」")
+    }
+
+    private func showNotice(_ text: String) {
         withAnimation {
-            noticeMessage = "已设为 \(title)"
+            noticeMessage = text
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             withAnimation {
@@ -124,12 +134,47 @@ public struct SettingsPlaybackControlPanel: View {
         }
     }
 
+    private var remoteTouchCardView: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text("轻触 Select 区域行为")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(TVColors.white)
+                Spacer()
+                Text("当前设置: \(store.remoteTouchBehavior.title)")
+                    .font(.system(size: 16))
+                    .foregroundColor(TVColors.white.opacity(0.7))
+            }
+
+            Text(store.remoteTouchBehavior.descriptionText)
+                .font(.system(size: 16))
+                .foregroundColor(TVColors.white.opacity(0.55))
+
+            HStack(spacing: 16) {
+                ForEach(TVRemoteTapBehavior.allCases) { behavior in
+                    let isSelected = store.remoteTouchBehavior == behavior
+                    TVButton(
+                        title: behavior.title,
+                        icon: isSelected ? "checkmark" : nil,
+                        isProminent: isSelected,
+                        accessibilityID: "settings.playback.remoteTouch.\(behavior.rawValue)"
+                    ) {
+                        selectRemoteTouchBehavior(behavior)
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .background(TVColors.surfaceCard.opacity(0.75))
+        .cornerRadius(20)
+    }
+
     private var tipsView: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("使用说明")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(TVColors.white.opacity(0.9))
-            Text("• 全场景生效：无论是从首页分类选剧、搜索结果、排行榜，还是离线下载列表中点击播放，均自动以您设置的默认速率起播。\n• 临时调速：播放中仍可随时按遥控器向下呼出倍速抽屉临时切换速率，不影响全局默认偏好。")
+            Text("• 全场景生效：无论是从首页分类选剧、搜索结果、排行榜，还是离线下载列表中点击播放，均自动以您设置的默认速率起播。\n• 临时调速：播放中仍可随时按遥控器向下呼出倍速抽屉临时切换速率，不影响全局默认偏好。\n• 轻触控制区：隐藏控制栏时轻触遥控器中心触控区可按此设定呼出控制栏或调整进度；物理按下 Select 键始终呼出完整控制栏。")
                 .font(.system(size: 16))
                 .foregroundColor(TVColors.white.opacity(0.6))
                 .lineSpacing(6)

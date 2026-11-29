@@ -1,6 +1,31 @@
 import Foundation
 import Combine
 
+public enum TVRemoteTapBehavior: String, CaseIterable, Codable, Identifiable {
+    case showControls = "showControls"
+    case controlProgress = "controlProgress"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .showControls:
+            return "弹出控制器"
+        case .controlProgress:
+            return "控制播放器进度"
+        }
+    }
+
+    public var descriptionText: String {
+        switch self {
+        case .showControls:
+            return "轻触遥控器 Select 触控区时直接呼出播放器控制栏与进度条。"
+        case .controlProgress:
+            return "轻触遥控器 Select 触控区时激活进度预览并支持左右滑动调整进度（按下 Select 仍可呼出完整控制栏）。"
+        }
+    }
+}
+
 public final class LocalStore: ObservableObject {
     public static let shared = LocalStore()
 
@@ -33,6 +58,15 @@ public final class LocalStore: ObservableObject {
             }
         }
     }
+    @Published public var remoteTouchBehavior: TVRemoteTapBehavior = .showControls {
+        didSet {
+            guard remoteTouchBehavior != oldValue else { return }
+            defaults.set(remoteTouchBehavior.rawValue, forKey: remoteTouchBehaviorKey)
+            if !applyingCloudData {
+                cloudUpload(self)
+            }
+        }
+    }
     @Published public var unlockedSources: Bool = false
     @Published public var resourceSettings: ResourceSettings = ResourceSettings()
     @Published public var currentSourceId: String = "hongguo"
@@ -48,6 +82,7 @@ public final class LocalStore: ObservableObject {
     private let danmakuKey = "thl_tv_danmaku_enabled"
     private let danmakuStyleKey = "thl_tv_danmaku_style"
     private let defaultPlaybackRateKey = "thl_tv_default_playback_rate"
+    private let remoteTouchBehaviorKey = "thl_tv_remote_touch_behavior"
     private let historyKey = "zgj_tv_history"
     private let followsKey = "zgj_tv_follows"
     private let followedDramasKey = "zgj_tv_followed_dramas"
@@ -122,6 +157,13 @@ public final class LocalStore: ObservableObject {
         let savedRate = defaults.double(forKey: defaultPlaybackRateKey)
         defaultPlaybackRate = (savedRate >= 0.5 && savedRate <= 3.0) ? savedRate : 1.0
 
+        if let rawBehavior = defaults.string(forKey: remoteTouchBehaviorKey),
+           let behavior = TVRemoteTapBehavior(rawValue: rawBehavior) {
+            remoteTouchBehavior = behavior
+        } else {
+            remoteTouchBehavior = .showControls
+        }
+
         if let data = defaults.data(forKey: historyKey),
            let list = try? JSONDecoder().decode([WatchEntry].self, from: data) {
             history = list
@@ -154,6 +196,10 @@ public final class LocalStore: ObservableObject {
     public func setDefaultPlaybackRate(_ rate: Double) {
         guard rate.isFinite, rate >= 0.5, rate <= 3.0 else { return }
         defaultPlaybackRate = rate
+    }
+
+    public func setRemoteTouchBehavior(_ behavior: TVRemoteTapBehavior) {
+        remoteTouchBehavior = behavior
     }
 
     public func unlockSources(password: String) -> Bool {

@@ -9,45 +9,32 @@ struct TVPlayerWakeAreaView: View {
     let onUpCommand: () -> Void
     let onDownCommand: () -> Void
     let onSelect: () -> Void
+    let onTouchTap: () -> Void
     let onMenu: () -> Void
     let onMoveCommand: (MoveCommandDirection) -> Void
 
     @FocusState private var activeWakeFocus: PlayerWakeFocusArea?
 
     var body: some View {
-        ZStack {
-            TVRemoteTouchSurfaceView(
-                accessibilityValue: playbackAccessibilityValue,
-                onPanBegan: onPanBegan,
-                onPanChanged: onPanChanged,
-                onPanEnded: onPanEnded,
-                onLeftArrow: { onQuickSeek(-10) },
-                onRightArrow: { onQuickSeek(10) },
-                onUpArrow: onUpCommand,
-                onDownArrow: onDownCommand,
-                onSelect: onSelect,
-                onPlayPause: nil,
-                onMenu: onMenu
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Button(action: onSelect) {
-                TVColors.black.opacity(0.001)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(TVZeroHighlightButtonStyle())
-            .focusEffectDisabled()
-            .focused($activeWakeFocus, equals: .centerWake)
-            .accessibilityIdentifier("player.wake")
-            .accessibilityLabel("显示播放控制")
-            .accessibilityValue(playbackAccessibilityValue)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onExitCommand(perform: onMenu)
-            .onMoveCommand(perform: onMoveCommand)
-        }
+        TVRemoteTouchSurfaceView(
+            accessibilityValue: playbackAccessibilityValue,
+            onPanBegan: onPanBegan,
+            onPanChanged: onPanChanged,
+            onPanEnded: onPanEnded,
+            onLeftArrow: { onQuickSeek(-10) },
+            onRightArrow: { onQuickSeek(10) },
+            onUpArrow: onUpCommand,
+            onDownArrow: onDownCommand,
+            onSelect: onSelect,
+            onTouchTap: onTouchTap,
+            onPlayPause: nil,
+            onMenu: onMenu
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .focused($activeWakeFocus, equals: .centerWake)
+        .onExitCommand(perform: onMenu)
+        .onMoveCommand(perform: onMoveCommand)
         .defaultFocus($activeWakeFocus, .centerWake)
     }
 }
@@ -62,6 +49,7 @@ struct TVPlayerWakeAreaView: View {
         onUpCommand: {},
         onDownCommand: {},
         onSelect: {},
+        onTouchTap: {},
         onMenu: {},
         onMoveCommand: { _ in }
     )
