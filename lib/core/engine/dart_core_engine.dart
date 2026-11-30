@@ -47,6 +47,16 @@ class DartCoreEngine {
   final Map<String, Map<String, dynamic>> _catalogCache = {};
   int _accountRevision = -1;
 
+  void _clearCatalogCache([String? sourceId]) {
+    if (sourceId == null || sourceId.isEmpty) {
+      _catalogCache.clear();
+      return;
+    }
+    _catalogCache.removeWhere(
+      (key, _) => key == sourceId || key.startsWith('$sourceId:'),
+    );
+  }
+
   File get _downloadDirectoryConfigFile =>
       File(p.join(_baseDir, 'download_directory.txt'));
 
@@ -251,6 +261,7 @@ class DartCoreEngine {
         final meta = _parseScriptMeta(script, fileName);
         if (meta != null) {
           _spiderPool.remove(meta.id);
+          _clearCatalogCache(meta.id);
           _installedSources[meta.id] = meta;
           _sourceScripts[meta.id] = script;
           if (_activeSourceId.isEmpty) _activeSourceId = meta.id;
@@ -277,7 +288,10 @@ class DartCoreEngine {
               await targetFile.readAsString() != script) {
             await targetFile.writeAsString(script);
           }
-          if (!isSameScript) _spiderPool.remove(meta.id);
+          if (!isSameScript) {
+            _spiderPool.remove(meta.id);
+            _clearCatalogCache(meta.id);
+          }
           _installedSources[meta.id] = meta;
           _sourceScripts[meta.id] = script;
           if (_activeSourceId.isEmpty) _activeSourceId = meta.id;
@@ -301,6 +315,7 @@ class DartCoreEngine {
           }
         }
         _spiderPool.remove(source);
+        _clearCatalogCache(source);
         _installedSources.remove(source);
         _sourceScripts.remove(source);
         if (_activeSourceId == source) {
@@ -317,6 +332,7 @@ class DartCoreEngine {
           }
         }
         _spiderPool.clear();
+        _clearCatalogCache();
         _installedSources.clear();
         _sourceScripts.clear();
         _activeSourceId = '';
@@ -830,9 +846,10 @@ class DartCoreEngine {
       'page': page,
       'hasMore': hasMore,
       'warning': '',
+      'fresh': true,
     };
     if (page == 1) {
-      _catalogCache[key] = result;
+      _catalogCache[key] = {...result, 'fresh': false};
     }
     return result;
   }

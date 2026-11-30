@@ -41,6 +41,9 @@ class SavedLibrary extends StatefulWidget {
 
 class _SavedLibraryState extends State<SavedLibrary> {
   final _search = TextEditingController();
+  late final PrivacyVaultController _vaultController = PrivacyVaultController(
+    widget.store.preferences,
+  );
   String _filter = '';
   bool _managingHistory = false;
   final Set<String> _selectedHistoryIds = {};
@@ -48,6 +51,7 @@ class _SavedLibraryState extends State<SavedLibrary> {
   @override
   void dispose() {
     _search.dispose();
+    _vaultController.dispose();
     super.dispose();
   }
 
@@ -289,16 +293,15 @@ class _SavedLibraryState extends State<SavedLibrary> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.store,
+    animation: Listenable.merge([widget.store, _vaultController]),
     builder: (context, _) {
       final currentSource = widget.store.source;
       final history = widget.store.historyForSource(currentSource);
       final all = widget.history
           ? history.map((entry) => entry.drama).toList()
           : widget.store.favoritesForSource(currentSource);
-      final vaultController = PrivacyVaultController(widget.store.preferences);
       final items = all.where((drama) {
-        if (!widget.history && vaultController.isInVault(drama.id)) {
+        if (_vaultController.isInVault(drama.id)) {
           return false;
         }
         if (!matchesDramaQuery(drama, _search.text)) return false;

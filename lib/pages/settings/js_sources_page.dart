@@ -9,8 +9,11 @@ import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/utils/privacy/privacy_vault_controller.dart';
 import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/utils/theme/app_shadows.dart';
+import 'package:THLRedLook/views/privacy/vault_password_dialog.dart';
+import 'package:THLRedLook/views/privacy/vault_password_setup_dialog.dart';
 
 class JsSourcesPage extends StatefulWidget {
   const JsSourcesPage({
@@ -44,19 +47,56 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
     super.dispose();
   }
 
+  Future<bool> _verifyPrivateSourceIfNeeded(
+    JsSourceMeta meta, {
+    required String title,
+    required String hint,
+  }) async {
+    if (!widget.store.isPrivateSource(meta.id)) return true;
+    final vaultController = PrivacyVaultController(widget.store.preferences);
+    try {
+      if (!vaultController.hasPassword) {
+        return await VaultPasswordSetupDialog.show(
+          context,
+          controller: vaultController,
+        );
+      }
+      return await VaultPasswordDialog.show(
+        context,
+        controller: vaultController,
+        title: title,
+        hint: hint,
+      );
+    } finally {
+      vaultController.dispose();
+    }
+  }
+
   Future<void> _handleSwitchSource(JsSourceMeta meta) async {
+    final verified = await _verifyPrivateSourceIfNeeded(
+      meta,
+      title: '切换至隐私数据源',
+      hint: '请输入隐私密码进行切换',
+    );
+    if (!verified || !mounted) return;
+    if (widget.store.isPrivateSource(meta.id)) {
+      widget.store.markPrivateSourceUnlocked(meta.id);
+    }
+    if (widget.store.allowsSource(meta.id)) {
+      try {
+        await widget.store.setSource(meta.id);
+      } catch (_) {}
+    }
     final success = await _service.switchSource(meta.id);
     if (!mounted) return;
     if (success) {
-      if (widget.store.allowsSource(meta.id)) {
-        try {
-          await widget.store.setSource(meta.id);
-        } catch (_) {}
-      }
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('已激活数据源插件：${meta.name} (${meta.id}.js)'),
+          content: Text(
+            widget.store.isPrivateSource(meta.id)
+                ? '已验证并激活隐私数据源：${meta.name} (${meta.id}.js)'
+                : '已激活数据源插件：${meta.name} (${meta.id}.js)',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -327,6 +367,12 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
   }
 
   Future<void> _confirmDeleteSource(JsSourceMeta meta) async {
+    final verified = await _verifyPrivateSourceIfNeeded(
+      meta,
+      title: '验证隐私数据源密码',
+      hint: '请输入隐私密码以删除隐私数据源',
+    );
+    if (!verified || !mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -847,6 +893,42 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                                               ),
                                             ),
                                           ),
+                                          if (widget.store.isPrivateSource(
+                                            meta.id,
+                                          ))
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.accentSubtle12,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: const Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.lock_rounded,
+                                                    size: 11,
+                                                    color: AppColors.hongguoRed,
+                                                  ),
+                                                  SizedBox(width: 2),
+                                                  Text(
+                                                    '隐私',
+                                                    style: TextStyle(
+                                                      color:
+                                                          AppColors.hongguoRed,
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
                                         ],
                                       ),
                                       const SizedBox(height: 3),

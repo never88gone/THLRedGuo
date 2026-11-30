@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
@@ -14,9 +16,10 @@ import 'package:THLRedLook/core/update/app_update_service.dart';
 import 'package:THLRedLook/views/update/app_update_dialog.dart';
 
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key, required this.store});
+  const AboutPage({super.key, required this.store, this.repository});
 
   final LocalStore store;
+  final AppRepository? repository;
 
   @override
   State<AboutPage> createState() => _AboutPageState();
@@ -50,15 +53,25 @@ class _AboutPageState extends State<AboutPage> {
     }
   }
 
+  Future<void> _switchToSource(String sourceId) async {
+    await widget.store.setSource(sourceId);
+    try {
+      await widget.repository?.jsSourceSetActive(sourceId);
+      if (JsSourceService.current != null &&
+          JsSourceService.current!.activeSourceId != sourceId) {
+        await JsSourceService.current!.switchSource(sourceId);
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
   Future<void> _onVersionTapped() async {
     if (widget.store.isZhenguojianActivated) {
       showSourceSwitcherSheet(
         context,
         store: widget.store,
-        onSelect: (site) {
-          unawaited(widget.store.setSource(site.id));
-          if (mounted) setState(() {});
-        },
+        repository: widget.repository,
+        onSelect: (site) => unawaited(_switchToSource(site.id)),
       );
       return;
     }
@@ -87,9 +100,8 @@ class _AboutPageState extends State<AboutPage> {
       showSourceSwitcherSheet(
         context,
         store: widget.store,
-        onSelect: (site) {
-          unawaited(widget.store.setSource(site.id));
-        },
+        repository: widget.repository,
+        onSelect: (site) => unawaited(_switchToSource(site.id)),
       );
     } else {
       final taps = _tapGate.taps;

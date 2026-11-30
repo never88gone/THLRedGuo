@@ -16,6 +16,7 @@ import '../../core/account/hongguo_account_service.dart';
 import '../../core/bridge/core_bridge.dart';
 import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
+import '../../utils/privacy/privacy_vault_controller.dart';
 import '../../views/common/widgets.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -87,12 +88,16 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _mutatingReserve = false;
   bool _managingCloudHistory = false;
   final Set<String> _selectedCloudHistoryIds = {};
+  late final PrivacyVaultController _vaultController = PrivacyVaultController(
+    widget.store.preferences,
+  );
   int revision = -1;
   @override
   void initState() {
     super.initState();
     account.addListener(_accountChanged);
     widget.store.addListener(_storeChanged);
+    _vaultController.addListener(_storeChanged);
     _sharedLibrary?.addListener(_libraryChanged);
     _accountChanged();
   }
@@ -168,6 +173,8 @@ class _AccountScreenState extends State<AccountScreen> {
   void dispose() {
     account.removeListener(_accountChanged);
     widget.store.removeListener(_storeChanged);
+    _vaultController.removeListener(_storeChanged);
+    _vaultController.dispose();
     liked.dispose();
     anchors.dispose();
     reservedComing.dispose();
@@ -1155,16 +1162,20 @@ class _AccountScreenState extends State<AccountScreen> {
     final isDark = theme.brightness == Brightness.dark;
 
     final rawEntries = lists[tabHistory] ?? const <WatchEntry>[];
-    final entries = tabHistory
-        ? rawEntries
-              .where(
-                (entry) => !widget.store.isHistoryHidden(
-                  entry.drama.id,
-                  watchedAt: entry.updatedAt,
-                ),
-              )
-              .toList()
-        : rawEntries;
+    final entries = rawEntries.where((entry) {
+      if (_vaultController.isInVault(entry.drama.id)) return false;
+      if (tabHistory && widget.store.isPrivateSource(entry.drama.source)) {
+        return false;
+      }
+      if (tabHistory &&
+          widget.store.isHistoryHidden(
+            entry.drama.id,
+            watchedAt: entry.updatedAt,
+          )) {
+        return false;
+      }
+      return true;
+    }).toList();
     return Column(
       children: [
         Padding(

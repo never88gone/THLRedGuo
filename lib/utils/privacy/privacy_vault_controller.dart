@@ -7,8 +7,11 @@ import 'package:THLRedLook/models/privacy/privacy_vault_entry.dart';
 import 'package:THLRedLook/utils/privacy/gesture_hasher.dart';
 
 class PrivacyVaultController extends ChangeNotifier {
+  static final ChangeNotifier _syncBus = ChangeNotifier();
+
   PrivacyVaultController(this.preferences) {
     _load();
+    _syncBus.addListener(_onExternalSync);
   }
 
   static const _keyVaultSalt = 'privacy_vault_salt';
@@ -18,6 +21,33 @@ class PrivacyVaultController extends ChangeNotifier {
   final SharedPreferences preferences;
   final Map<String, PrivacyVaultEntry> _entries = {};
   bool _isUnlocked = false;
+  bool _disposed = false;
+  bool _broadcasting = false;
+
+  void _onExternalSync() {
+    if (_disposed || _broadcasting) return;
+    _load();
+    notifyListeners();
+  }
+
+  void _emitChange() {
+    if (_disposed) return;
+    notifyListeners();
+    _broadcasting = true;
+    try {
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      _syncBus.notifyListeners();
+    } finally {
+      _broadcasting = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _syncBus.removeListener(_onExternalSync);
+    super.dispose();
+  }
 
   bool get hasPassword {
     final salt = preferences.getString(_keyVaultSalt) ?? '';
@@ -60,7 +90,7 @@ class PrivacyVaultController extends ChangeNotifier {
     await preferences.setString(_keyVaultSalt, salt);
     await preferences.setString(_keyVaultHash, hash);
     _isUnlocked = true;
-    notifyListeners();
+    _emitChange();
   }
 
   bool verifyPassword(String password) {
@@ -76,7 +106,7 @@ class PrivacyVaultController extends ChangeNotifier {
     final match = GestureHasher.constantTimeCompare(target, hash);
     if (match) {
       _isUnlocked = true;
-      notifyListeners();
+      _emitChange();
     }
     return match;
   }
@@ -84,7 +114,7 @@ class PrivacyVaultController extends ChangeNotifier {
   void lock() {
     if (_isUnlocked) {
       _isUnlocked = false;
-      notifyListeners();
+      _emitChange();
     }
   }
 
@@ -94,13 +124,13 @@ class PrivacyVaultController extends ChangeNotifier {
       addedAt: DateTime.now(),
     );
     await _saveEntries();
-    notifyListeners();
+    _emitChange();
   }
 
   Future<void> removeFromVault(String dramaId) async {
     if (_entries.remove(dramaId) != null) {
       await _saveEntries();
-      notifyListeners();
+      _emitChange();
     }
   }
 
@@ -112,6 +142,6 @@ class PrivacyVaultController extends ChangeNotifier {
   Future<void> clearVault() async {
     _entries.clear();
     await preferences.remove(_keyVaultEntries);
-    notifyListeners();
+    _emitChange();
   }
 }

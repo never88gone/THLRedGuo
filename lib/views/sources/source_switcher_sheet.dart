@@ -289,10 +289,28 @@ class _SourceSwitcherContent extends StatelessWidget {
                             }
                           }
                           if (!context.mounted) return;
+                          if (isPrivate) {
+                            store.markPrivateSourceUnlocked(site.id);
+                          }
                           Navigator.pop(context, site);
                           if (onSelect != null) {
                             onSelect!(site);
+                          } else {
+                            try {
+                              await store.setSource(site.id);
+                            } catch (_) {}
+                            try {
+                              await repository?.jsSourceSetActive(site.id);
+                              if (JsSourceService.current != null &&
+                                  JsSourceService.current!.activeSourceId !=
+                                      site.id) {
+                                await JsSourceService.current!.switchSource(
+                                  site.id,
+                                );
+                              }
+                            } catch (_) {}
                           }
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).hideCurrentSnackBar();
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -369,6 +387,19 @@ class _SourceSwitcherContent extends StatelessWidget {
   }
 
   Future<void> _handleDeleteSource(BuildContext context, SourceSite site) async {
+    if (store.isPrivateSource(site.id)) {
+      final vaultController = PrivacyVaultController(store.preferences);
+      if (vaultController.hasPassword) {
+        final verified = await VaultPasswordDialog.show(
+          context,
+          controller: vaultController,
+          title: '验证隐私数据源密码',
+          hint: '请输入隐私密码以删除隐私数据源',
+        );
+        if (!verified || !context.mounted) return;
+      }
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

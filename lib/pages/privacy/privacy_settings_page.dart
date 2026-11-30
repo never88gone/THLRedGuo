@@ -38,6 +38,20 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     super.initState();
     _vaultController = widget.vaultController ??
         PrivacyVaultController(widget.controller.preferences);
+    _vaultController.addListener(_onVaultChanged);
+  }
+
+  void _onVaultChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _vaultController.removeListener(_onVaultChanged);
+    if (widget.vaultController == null) {
+      _vaultController.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _togglePrivacyMode(bool value) async {

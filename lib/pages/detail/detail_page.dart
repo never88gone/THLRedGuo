@@ -24,6 +24,8 @@ import 'package:THLRedLook/pages/sources/sources_page.dart';
 import 'package:THLRedLook/views/browser/episode_browser.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/core/series/hongguo_series.dart';
+import 'package:THLRedLook/utils/privacy/privacy_vault_controller.dart';
+import 'package:THLRedLook/views/privacy/vault_password_setup_dialog.dart';
 import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/utils/theme/app_shadows.dart';
 
@@ -70,8 +72,36 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _didEnsureCurrentSeasonVisible = false;
   bool _initialActionHandled = false;
   late final int _profileEpoch;
+  late final PrivacyVaultController _vaultController = PrivacyVaultController(
+    widget.store.preferences,
+  );
   List<HongguoSeriesEntry>? _seriesEntries;
   bool _reserving = false;
+  Future<void> _togglePrivacyVault(Drama drama) async {
+    if (_vaultController.isInVault(drama.id)) {
+      await _vaultController.removeFromVault(drama.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已将《${drama.title}》移出隐私短剧库')),
+        );
+      }
+      return;
+    }
+    if (!_vaultController.hasPassword) {
+      final ok = await VaultPasswordSetupDialog.show(
+        context,
+        controller: _vaultController,
+      );
+      if (!ok || !mounted) return;
+    }
+    await _vaultController.addToVault(drama);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已将《${drama.title}》加入隐私短剧库')),
+      );
+    }
+  }
+
   Widget? get _sourceDiagnostics => widget.repository.supportsSourceManagement
       ? SourceDiagnosticsButton(
           repository: widget.repository,
@@ -85,6 +115,7 @@ class _DetailScreenState extends State<DetailScreen> {
     super.initState();
     _profileEpoch = widget.store.profileEpoch;
     widget.store.addListener(_onStoreChanged);
+    _vaultController.addListener(_onStoreChanged);
     HongguoAccountSocial.shared.addListener(_onStoreChanged);
     _seriesEntries = widget.initialSeriesEntries;
     if (HongguoAccountSocial.shared.active) {
@@ -116,6 +147,8 @@ class _DetailScreenState extends State<DetailScreen> {
     _detailScroll.dispose();
     _seriesScroll.dispose();
     widget.store.removeListener(_onStoreChanged);
+    _vaultController.removeListener(_onStoreChanged);
+    _vaultController.dispose();
     HongguoAccountSocial.shared.removeListener(_onStoreChanged);
     _generation++;
     super.dispose();
@@ -631,6 +664,42 @@ class _DetailScreenState extends State<DetailScreen> {
             ),
           ),
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.black40,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.white20,
+                      width: 0.8,
+                    ),
+                  ),
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: IconButton(
+                      key: const ValueKey('detail-privacy-vault-toggle'),
+                      tooltip: _vaultController.isInVault(drama.id)
+                          ? '移出隐私短剧库'
+                          : '加入隐私短剧库',
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        _vaultController.isInVault(drama.id)
+                            ? Icons.shield_rounded
+                            : Icons.shield_outlined,
+                        color: _vaultController.isInVault(drama.id)
+                            ? AppColors.hongguoRed
+                            : AppColors.white,
+                        size: 20,
+                      ),
+                      onPressed: () => unawaited(_togglePrivacyVault(drama)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Center(

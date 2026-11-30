@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/update/app_update_service.dart';
 import 'package:THLRedLook/pages/about/about_page.dart';
@@ -19,10 +20,12 @@ class SettingsAboutGroupCard extends StatelessWidget {
     super.key,
     required this.appVersion,
     required this.store,
+    this.repository,
   });
 
   final String appVersion;
   final LocalStore store;
+  final AppRepository? repository;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +103,7 @@ class SettingsAboutGroupCard extends StatelessWidget {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute<void>(
-              builder: (_) => AboutPage(store: store),
+              builder: (_) => AboutPage(store: store, repository: repository),
             ),
           ),
         ),

@@ -26,6 +26,7 @@ import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement_assets.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
+import 'package:THLRedLook/utils/privacy/privacy_vault_controller.dart';
 import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
 import 'package:THLRedLook/pages/privacy/privacy_lock_page.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
@@ -104,7 +105,14 @@ class _AppBootstrapState extends State<AppBootstrap>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final wasLocked = privacyController?.isLocked ?? false;
     privacyController?.handleLifecycleChange(state);
+    if (!wasLocked && (privacyController?.isLocked ?? false)) {
+      store?.lockPrivateSources();
+      if (store != null) {
+        PrivacyVaultController(store!.preferences).lock();
+      }
+    }
     if (state == AppLifecycleState.resumed) {
       if (store?.keepScreenOn == true) {
         ScreenWakeController.instance.handleAppResume(true);
@@ -375,6 +383,7 @@ class DuanjuApp extends StatelessWidget {
                   ),
                   repository: repository,
                   store: store!,
+                  privacyController: privacyController,
                 )
         : Scaffold(
             body: Center(

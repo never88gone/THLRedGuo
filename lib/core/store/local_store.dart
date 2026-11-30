@@ -102,6 +102,7 @@ class LocalStore extends ChangeNotifier {
   DateTime _retryAfter = DateTime(2000);
   static const _keyPrivateSources = 'private_sources_set';
   final Set<String> _privateSources = {};
+  final Set<String> _unlockedPrivateSources = {};
 
   void _initialize() {
     try {
@@ -261,13 +262,36 @@ class LocalStore extends ChangeNotifier {
   /// 检查某数据源是否处于隐私模式。
   bool isPrivateSource(String sourceId) => _privateSources.contains(sourceId);
 
+  /// 检查某数据源在当前运行会话是否已解锁隐私校验。
+  bool isPrivateSourceUnlocked(String sourceId) =>
+      !_privateSources.contains(sourceId) ||
+      _unlockedPrivateSources.contains(sourceId);
+
+  /// 标记指定隐私数据源在本次运行会话已通过密码校验。
+  void markPrivateSourceUnlocked(String sourceId) {
+    if (_privateSources.contains(sourceId) &&
+        _unlockedPrivateSources.add(sourceId)) {
+      _notify();
+    }
+  }
+
+  /// 重新锁定全部隐私数据源，需重新输入密码才可切入。
+  void lockPrivateSources() {
+    if (_unlockedPrivateSources.isNotEmpty) {
+      _unlockedPrivateSources.clear();
+      _notify();
+    }
+  }
+
   /// 设置或取消某个数据源的隐私模式。
   Future<void> setSourcePrivate(String sourceId, bool isPrivate) =>
       _queue(() async {
         if (isPrivate) {
           _privateSources.add(sourceId);
+          _unlockedPrivateSources.add(sourceId);
         } else {
           _privateSources.remove(sourceId);
+          _unlockedPrivateSources.remove(sourceId);
         }
         await preferences.setStringList(
           _keyPrivateSources,
@@ -633,17 +657,25 @@ class LocalStore extends ChangeNotifier {
   bool get exportPosters => !locked && (_bool('exportPosters') ?? false);
   String get source {
     if (locked) return '';
+    final visible = sources;
+    if (visible.isEmpty) return '';
     final value = _string(_key('source')) ?? '';
-    if (value.isNotEmpty && sources.any((site) => site.id == value)) {
+    if (value.isNotEmpty &&
+        visible.any((site) => site.id == value) &&
+        isPrivateSourceUnlocked(value)) {
       return value;
     }
     final jsActive = JsSourceService.current?.activeSourceId;
     if (jsActive != null &&
         jsActive.isNotEmpty &&
-        sources.any((site) => site.id == jsActive)) {
+        visible.any((site) => site.id == jsActive) &&
+        isPrivateSourceUnlocked(jsActive)) {
       return jsActive;
     }
-    return sources.firstOrNull?.id ?? '';
+    final nonPrivate = visible
+        .where((site) => !isPrivateSource(site.id))
+        .firstOrNull;
+    return nonPrivate?.id ?? visible.first.id;
   }
 
   DownloadPreferences get downloadPreferences {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
@@ -35,11 +36,13 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.store,
+    this.privacyController,
     this.embedded = false,
   });
 
   final AppRepository repository;
   final LocalStore store;
+  final PrivacyLockController? privacyController;
   final bool embedded;
 
   @override
@@ -219,11 +222,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => showSourceSwitcherSheet(
                       context,
                       store: widget.store,
-                      onSelect: (site) {
-                        saveUserChange(
+                      repository: widget.repository,
+                      onSelect: (site) async {
+                        await saveUserChange(
                           context,
                           () => widget.store.setSource(site.id),
                         );
+                        try {
+                          await widget.repository.jsSourceSetActive(site.id);
+                          if (JsSourceService.current != null &&
+                              JsSourceService.current!.activeSourceId !=
+                                  site.id) {
+                            await JsSourceService.current!.switchSource(
+                              site.id,
+                            );
+                          }
+                        } catch (_) {}
                       },
                     ),
                   ),
@@ -365,18 +379,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: const Icon(Icons.lock_outline_rounded),
                     title: const Text('手势密码与隐私短剧库'),
                     subtitle: Text(
-                      PrivacyLockController(widget.store.preferences).enabled
+                      (widget.privacyController ??
+                                  PrivacyLockController(
+                                    widget.store.preferences,
+                                  ))
+                              .enabled
                           ? '已启用手势解锁 · 保护私密短剧'
                           : '手势隐私锁 · 隐私短剧库密码保护',
                     ),
                     onTap: () async {
+                      final lockController =
+                          widget.privacyController ??
+                          PrivacyLockController(widget.store.preferences);
                       await Navigator.push(
                         context,
                         MaterialPageRoute<void>(
                           builder: (_) => PrivacySettingsPage(
-                            controller: PrivacyLockController(
-                              widget.store.preferences,
-                            ),
+                            controller: lockController,
                             repository: widget.repository,
                             store: widget.store,
                           ),
@@ -392,6 +411,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               SettingsAboutGroupCard(
                 appVersion: _appVersion,
                 store: widget.store,
+                repository: widget.repository,
               ),
               const SizedBox(height: 24),
             ],
