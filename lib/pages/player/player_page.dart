@@ -80,8 +80,10 @@ class PlayerScreen extends StatefulWidget {
     this.initialSeriesEntries,
     this.onSeasonChanged,
     this.feed = false,
+    this.initialFullscreen = false,
     this.playbackQueue,
     this.onOpenDetail,
+    this.onOpenFeedFullscreen,
   });
   final DramaDetail detail;
   final int initialIndex;
@@ -95,8 +97,10 @@ class PlayerScreen extends StatefulWidget {
   final List<HongguoSeriesEntry>? initialSeriesEntries;
   final ValueChanged<DramaDetail>? onSeasonChanged;
   final bool feed;
+  final bool initialFullscreen;
   final PlaybackLeaseQueue? playbackQueue;
   final VoidCallback? onOpenDetail;
+  final void Function(int index, double position)? onOpenFeedFullscreen;
   @visibleForTesting
   final Player Function()? playerFactory;
   @visibleForTesting
@@ -150,6 +154,7 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _localFailure = false;
   bool _fullscreen = false;
   bool _automaticFullscreenSuppressed = false;
+  bool _listeningMode = false;
   bool _panelOpen = false;
   bool _autoAdvance = true;
   bool? _systemFullscreen;
@@ -235,6 +240,9 @@ class PlayerScreenState extends State<PlayerScreen>
   void initState() {
     super.initState();
     _detail = widget.detail;
+    if (widget.initialFullscreen && !widget.feed) {
+      _fullscreen = true;
+    }
     if (HongguoAccountSocial.shared.active) {
       unawaited(
         HongguoAccountSocial.shared
@@ -431,6 +439,15 @@ class PlayerScreenState extends State<PlayerScreen>
         _syncDanmaku();
         _syncPreload();
         _acknowledgeHandoff();
+      }),
+    );
+    _subscriptions.add(
+      _player.stream.playing.listen((playing) {
+        if (!_closed && BackgroundAudioService.instance.isRunning) {
+          unawaited(
+            BackgroundAudioService.instance.update(isPlaying: playing),
+          );
+        }
       }),
     );
     for (final stream in [
@@ -784,7 +801,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!visible &&
         (_lifecycleState == AppLifecycleState.paused ||
             _lifecycleState == AppLifecycleState.hidden)) {
-      if (bgAudio && _playIntent && !_closed) {
+      if ((bgAudio || _listeningMode) && _playIntent && !_closed) {
         unawaited(
           BackgroundAudioService.instance.start(
             title: _detail.drama.title,
@@ -818,7 +835,9 @@ class PlayerScreenState extends State<PlayerScreen>
       }
     }
     if (visible) {
-      unawaited(BackgroundAudioService.instance.stop());
+      if (!_listeningMode) {
+        unawaited(BackgroundAudioService.instance.stop());
+      }
       if (_lifecyclePaused) {
         _lifecyclePaused = false;
         final resume = _resumeAfterInterruption;
@@ -834,18 +853,34 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  Future<void> _toggleBackgroundAudio() async {
-    final prefs = widget.store.playbackPreferences;
-    final next = !prefs.backgroundAudio;
-    await saveUserChange(
-      context,
-      () => widget.store.setPlaybackPreferences(prefs.copyWith(backgroundAudio: next)),
-    );
-    if (mounted) setState(() {});
-    _interactions.hint(next ? '已开启后台听剧模式' : '已关闭后台听剧模式');
-    if (!next) {
-      unawaited(BackgroundAudioService.instance.stop());
-    } else if (!_foreground && _player.state.playing) {
+  Future<void> _setListeningMode(bool enabled) async {
+    if (_closed || !mounted || widget.feed) return;
+    setState(() => _listeningMode = enabled);
+
+    final platform = _player.platform;
+    if (_player is! LunaExoPlayer && platform is NativePlayer) {
+      try {
+        await platform.setProperty('vid', enabled ? 'no' : 'auto');
+      } catch (_) {}
+    }
+    if (_closed || !mounted || widget.feed) return;
+
+    if (enabled) {
+      final prefs = widget.store.playbackPreferences;
+      if (!prefs.backgroundAudio) {
+        await saveUserChange(
+          context,
+          () => widget.store.setPlaybackPreferences(
+            prefs.copyWith(backgroundAudio: true),
+          ),
+        );
+      }
+      if (!_playIntent) {
+        setState(() => _playIntent = true);
+      }
+      if (!_player.state.playing && !_loading && _error == null) {
+        unawaited(_player.play());
+      }
       unawaited(
         BackgroundAudioService.instance.start(
           title: _detail.drama.title,
@@ -853,7 +888,150 @@ class PlayerScreenState extends State<PlayerScreen>
           isPlaying: true,
         ),
       );
+      _interactions.hint('已进入后台听剧模式，可熄屏或切换应用继续收听');
+    } else {
+      if (_foreground) {
+        unawaited(BackgroundAudioService.instance.stop());
+      }
+      _interactions.hint('已切回视频画面');
     }
+  }
+
+  Future<void> _toggleBackgroundAudio() async {
+    await _setListeningMode(!_listeningMode);
+  }
+
+  Widget _buildListeningOverlay(BuildContext context) {
+    final episode = _detail.episodes[_index];
+    final playing = _player.state.playing || _playIntent;
+    return ColoredBox(
+      key: const ValueKey('player-listening-overlay'),
+      color: AppColors.black,
+      child: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 84,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.hongguoRed.withValues(alpha: 0.16),
+                      border: Border.all(
+                        color: AppColors.hongguoRed.withValues(alpha: 0.55),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Icon(
+                      playing
+                          ? Icons.headphones_rounded
+                          : Icons.headphones_outlined,
+                      size: 40,
+                      color: AppColors.hongguoRed,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _detail.drama.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '第 ${episode.number} 集 · ${playing ? '后台听剧中（支持熄屏/切应用播放）' : '已暂停'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.white70,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: '上一集',
+                        onPressed: _index > 0 ? () => _play(_index - 1) : null,
+                        icon: const Icon(
+                          Icons.skip_previous_rounded,
+                          size: 32,
+                          color: AppColors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      FilledButton(
+                        key: const ValueKey('listening-toggle-playback'),
+                        onPressed: _togglePlayback,
+                        style: FilledButton.styleFrom(
+                          shape: const CircleBorder(),
+                          padding: const EdgeInsets.all(16),
+                          backgroundColor: AppColors.hongguoRed,
+                        ),
+                        child: Icon(
+                          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          size: 32,
+                          color: AppColors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      IconButton(
+                        tooltip: '下一集',
+                        onPressed: _index + 1 < _detail.episodes.length
+                            ? () => _play(_index + 1)
+                            : null,
+                        icon: const Icon(
+                          Icons.skip_next_rounded,
+                          size: 32,
+                          color: AppColors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('listening-exit-mode'),
+                        onPressed: () => unawaited(_setListeningMode(false)),
+                        icon: const Icon(Icons.ondemand_video_rounded, size: 18),
+                        label: const Text('切回视频画面'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.white,
+                          side: const BorderSide(color: AppColors.white24),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _back,
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('退出播放'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _enterPictureInPicture() =>
@@ -1170,8 +1348,30 @@ class PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _closed || (!_mobile && !_television)) return;
       final fullscreen = _showFullscreen;
-      if (_systemFullscreen == fullscreen) return;
+    if (_systemFullscreen == fullscreen) return;
       _systemFullscreen = fullscreen;
+      if (fullscreen && widget.initialFullscreen && Platform.isWindows) {
+        unawaited(windowManager.setFullScreen(true));
+      } else if (fullscreen &&
+          widget.initialFullscreen &&
+          _mobile &&
+          !AppDevice.isPadDevice &&
+          !_isTablet) {
+        unawaited(
+          _orientationController?.setPlayback(
+                this,
+                fullscreen: true,
+                aspectRatio: _aspectRatio,
+              ) ??
+              SystemChrome.setPreferredOrientations(
+                AppOrientationController.orientations(
+                  television: _television,
+                  fullscreen: true,
+                  aspectRatio: _aspectRatio,
+                ),
+              ),
+        );
+      }
       unawaited(
         SystemChrome.setEnabledSystemUIMode(
           fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
@@ -2924,7 +3124,9 @@ class PlayerScreenState extends State<PlayerScreen>
               ),
               onEpisodes: () =>
                   unawaited(_openPanel(PlayerMenuSection.episodes)),
-              onFullscreen: _rotate,
+              onFullscreen: widget.onOpenFeedFullscreen != null
+                  ? () => widget.onOpenFeedFullscreen!(_index, _currentPosition)
+                  : _rotate,
               onDetail: widget.onOpenDetail ?? () {},
               onDanmaku: () => unawaited(_toggleDanmaku()),
               onSettings: () =>
@@ -2969,8 +3171,12 @@ class PlayerScreenState extends State<PlayerScreen>
       pictureInPictureRequested: _pictureInPictureRequested,
       playerFocus: _playerFocus,
       videoPaneKey: _videoPaneKey,
-      backgroundAudio: widget.store.playbackPreferences.backgroundAudio,
+      backgroundAudio: _listeningMode,
       onToggleBackgroundAudio: _toggleBackgroundAudio,
+      listeningMode: _listeningMode,
+      listeningOverlay: _listeningMode && !widget.feed
+          ? _buildListeningOverlay(context)
+          : null,
       episodeTransition: widget.store.playbackPreferences.episodeTransition,
       videoCaptureKey: _videoCaptureKey,
       transitionSnapshot: _transitionSnapshot,
@@ -3014,7 +3220,9 @@ class PlayerScreenState extends State<PlayerScreen>
                   '${_detail.drama.title} · 第 ${_detail.episodes[_index].number} 集',
               fullscreen: _showFullscreen,
               onBack: _back,
-              onFullscreen: _rotate,
+              onFullscreen: widget.onOpenFeedFullscreen != null
+                  ? () => widget.onOpenFeedFullscreen!(_index, _currentPosition)
+                  : _rotate,
               onSwitchDevice: _openCast,
               onStopCast: _stopCast,
               onEpisodes: () => _openPanel(PlayerMenuSection.episodes),

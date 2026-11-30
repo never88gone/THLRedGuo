@@ -85,6 +85,8 @@ class _AccountScreenState extends State<AccountScreen> {
   late int _accountTab = widget.initialHistory ? 1 : 0;
   bool _reserveOnlineTab = false;
   bool _mutatingReserve = false;
+  bool _managingCloudHistory = false;
+  final Set<String> _selectedCloudHistoryIds = {};
   int revision = -1;
   @override
   void initState() {
@@ -1040,12 +1042,129 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
+  Future<void> _removeSingleCloudHistory(WatchEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除这条观看记录？'),
+        content: Text(
+          '确定从历史记录中删除《${entry.drama.title}》吗？（红果账号云端暂不支持接口级清空，本机将隐藏该条直至您再次观看）',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await saveUserChange(
+        context,
+        () => widget.store.removeHistory(entry.drama.id),
+      );
+      if (mounted) {
+        setState(() => _selectedCloudHistoryIds.remove(entry.drama.id));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('已删除《${entry.drama.title}》观看记录'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeSelectedCloudHistory() async {
+    final ids = _selectedCloudHistoryIds.toList();
+    if (ids.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除选中的 ${ids.length} 条记录？'),
+        content: const Text('确定从本机历史记录中删除所选剧集吗？重新观看后会自动恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await saveUserChange(
+        context,
+        () => widget.store.removeHistoryBatch(ids),
+      );
+      if (mounted) {
+        setState(() {
+          _selectedCloudHistoryIds.clear();
+          _managingCloudHistory = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _clearCloudHistory(List<WatchEntry> visibleEntries) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('清空观看记录？'),
+        content: const Text('这会清除本地进度并隐藏当前账号历史记录，重新观看对应短剧后会再次显示。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      final cloudIds = visibleEntries.map((e) => e.drama.id).toList();
+      await saveUserChange(
+        context,
+        () => widget.store.clearHistory(
+          targetSource: widget.store.source,
+          extraDeletedIds: cloudIds,
+        ),
+      );
+      if (mounted) {
+        setState(() {
+          _selectedCloudHistoryIds.clear();
+          _managingCloudHistory = false;
+        });
+      }
+    }
+  }
+
   Widget _cloudLibrary(bool tabHistory) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final entries = lists[tabHistory] ?? const <WatchEntry>[];
+    final rawEntries = lists[tabHistory] ?? const <WatchEntry>[];
+    final entries = tabHistory
+        ? rawEntries
+              .where(
+                (entry) => !widget.store.isHistoryHidden(
+                  entry.drama.id,
+                  watchedAt: entry.updatedAt,
+                ),
+              )
+              .toList()
+        : rawEntries;
     return Column(
       children: [
         Padding(
@@ -1062,6 +1181,35 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                 ),
               ),
+              if (tabHistory && entries.isNotEmpty) ...[
+                TextButton(
+                  key: const ValueKey('account-history-manage-toggle'),
+                  onPressed: () => setState(() {
+                    _managingCloudHistory = !_managingCloudHistory;
+                    if (!_managingCloudHistory) {
+                      _selectedCloudHistoryIds.clear();
+                    }
+                  }),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: Text(_managingCloudHistory ? '完成' : '管理'),
+                ),
+                IconButton(
+                  key: const ValueKey('account-history-clear-all'),
+                  tooltip: '清空历史记录',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => _clearCloudHistory(entries),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 18,
+                    color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               IconButton(
                 key: const Key('account-library-refresh'),
                 tooltip: '刷新列表',
@@ -1080,6 +1228,39 @@ class _AccountScreenState extends State<AccountScreen> {
             ],
           ),
         ),
+        if (tabHistory && _managingCloudHistory && entries.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Row(
+              children: [
+                TextButton(
+                  onPressed: () => setState(() {
+                    if (_selectedCloudHistoryIds.length == entries.length) {
+                      _selectedCloudHistoryIds.clear();
+                    } else {
+                      _selectedCloudHistoryIds
+                        ..clear()
+                        ..addAll(entries.map((e) => e.drama.id));
+                    }
+                  }),
+                  child: Text(
+                    _selectedCloudHistoryIds.length == entries.length
+                        ? '取消全选'
+                        : '全选',
+                  ),
+                ),
+                const Spacer(),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('account-history-delete-selected'),
+                  onPressed: _selectedCloudHistoryIds.isEmpty
+                      ? null
+                      : _removeSelectedCloudHistory,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text('删除选中 (${_selectedCloudHistoryIds.length})'),
+                ),
+              ],
+            ),
+          ),
         if (loading.contains(tabHistory)) const LinearProgressIndicator(),
         if (errors[tabHistory] != null)
           Padding(
@@ -1133,12 +1314,57 @@ class _AccountScreenState extends State<AccountScreen> {
                       itemCount: entries.length,
                       itemBuilder: (_, index) {
                         final entry = entries[index];
+                        final selecting = tabHistory && _managingCloudHistory;
+                        final selected =
+                            _selectedCloudHistoryIds.contains(entry.drama.id);
                         return DramaTile(
                           key: ValueKey('account-card-${entry.drama.id}'),
                           drama: entry.drama,
                           repository: widget.repository,
                           compact: true,
-                          onTap: () => widget.onOpen(entry.drama),
+                          selected: selecting ? selected : null,
+                          onTap: selecting
+                              ? () => setState(() {
+                                  if (selected) {
+                                    _selectedCloudHistoryIds.remove(
+                                      entry.drama.id,
+                                    );
+                                  } else {
+                                    _selectedCloudHistoryIds.add(
+                                      entry.drama.id,
+                                    );
+                                  }
+                                })
+                              : () => widget.onOpen(entry.drama),
+                          onLongPress: tabHistory && !selecting
+                              ? () => setState(() {
+                                  _managingCloudHistory = true;
+                                  _selectedCloudHistoryIds.add(entry.drama.id);
+                                })
+                              : null,
+                          actions: tabHistory && !selecting
+                              ? IconButton.filledTonal(
+                                  key: ValueKey(
+                                    'account-delete-history-${entry.drama.id}',
+                                  ),
+                                  tooltip: '删除观看记录',
+                                  onPressed: () => unawaited(
+                                    _removeSingleCloudHistory(entry),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                  ),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor:
+                                        AppColors.blackWithAlpha(0.64),
+                                    foregroundColor: AppColors.white,
+                                    minimumSize: const Size(36, 36),
+                                    padding: const EdgeInsets.all(6),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                )
+                              : null,
                           subtitle: tabHistory
                               ? '第 ${entry.episode} 集 · ${formatPosition(entry.position)}'
                               : '账号追剧',

@@ -4,6 +4,7 @@ import CFNetwork
 import AVKit
 import AVFoundation
 import CoreMedia
+import MediaPlayer
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVPictureInPictureControllerDelegate {
@@ -16,6 +17,8 @@ import CoreMedia
   private var diagnosticsExportPending = false
   private var deviceChannel: FlutterMethodChannel?
   private var icloudChannel: FlutterMethodChannel?
+  private var backgroundAudioChannel: FlutterMethodChannel?
+  private var backgroundAudioCommandsRegistered = false
   private var pipObservation: NSKeyValueObservation?
   private var pipItemStatusObservation: NSKeyValueObservation?
   private var pipReadyForDisplayObservation: NSKeyValueObservation?
@@ -287,6 +290,44 @@ import CoreMedia
       }
     }
 
+    if let registrar = registry.registrar(forPlugin: "BackgroundAudio") {
+      let bgChannel = FlutterMethodChannel(name: "duanju/background_audio", binaryMessenger: registrar.messenger())
+      self.backgroundAudioChannel = bgChannel
+      bgChannel.setMethodCallHandler { [weak self] call, result in
+        guard let self = self else {
+          result(nil)
+          return
+        }
+        let args = call.arguments as? [String: Any]
+        switch call.method {
+        case "start", "update":
+          self.ensureAudioSessionConfigured()
+          self.registerBackgroundAudioRemoteCommands()
+          let title = args?["title"] as? String ?? "糖葫芦Haw"
+          let episode = args?["episode"] as? String ?? ""
+          let playing = args?["playing"] as? Bool ?? false
+          var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [String: Any]()
+          info[MPMediaItemPropertyTitle] = episode.isEmpty ? title : "\(title) · \(episode)"
+          info[MPMediaItemPropertyArtist] = "糖葫芦Haw 后台听剧"
+          info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
+          MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+          if #available(iOS 13.0, *) {
+            MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
+          }
+          result(nil)
+        case "stop":
+          MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+          if #available(iOS 13.0, *) {
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+          }
+          self.unregisterBackgroundAudioRemoteCommands()
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
+
     if let registrar = registry.registrar(forPlugin: "ICloudSync") {
       let icloudChannel = FlutterMethodChannel(name: "duanju/icloud", binaryMessenger: registrar.messenger())
       self.icloudChannel = icloudChannel
@@ -340,6 +381,52 @@ import CoreMedia
     } catch {
       NSLog("[PiP] ensureAudioSessionConfigured failed: %@", error.localizedDescription)
     }
+  }
+
+  private func registerBackgroundAudioRemoteCommands() {
+    guard !backgroundAudioCommandsRegistered else { return }
+    backgroundAudioCommandsRegistered = true
+    DispatchQueue.main.async {
+      UIApplication.shared.beginReceivingRemoteControlEvents()
+    }
+    let center = MPRemoteCommandCenter.shared()
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.isEnabled = true
+    center.previousTrackCommand.isEnabled = true
+    center.nextTrackCommand.isEnabled = true
+
+    center.playCommand.addTarget { [weak self] _ in
+      self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "play"])
+      return .success
+    }
+    center.pauseCommand.addTarget { [weak self] _ in
+      self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "pause"])
+      return .success
+    }
+    center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "toggle"])
+      return .success
+    }
+    center.previousTrackCommand.addTarget { [weak self] _ in
+      self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "prev"])
+      return .success
+    }
+    center.nextTrackCommand.addTarget { [weak self] _ in
+      self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "next"])
+      return .success
+    }
+  }
+
+  private func unregisterBackgroundAudioRemoteCommands() {
+    guard backgroundAudioCommandsRegistered else { return }
+    backgroundAudioCommandsRegistered = false
+    let center = MPRemoteCommandCenter.shared()
+    center.playCommand.removeTarget(nil)
+    center.pauseCommand.removeTarget(nil)
+    center.togglePlayPauseCommand.removeTarget(nil)
+    center.previousTrackCommand.removeTarget(nil)
+    center.nextTrackCommand.removeTarget(nil)
   }
 
   private func parseMediaUrl(_ urlStr: String) -> URL? {

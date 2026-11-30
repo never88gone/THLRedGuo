@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
 
@@ -30,6 +31,7 @@ class BackgroundAudioTaskHandler extends TaskHandler {
 class BackgroundAudioService {
   BackgroundAudioService._();
   static final BackgroundAudioService instance = BackgroundAudioService._();
+  static const MethodChannel _appleChannel = MethodChannel('duanju/background_audio');
 
   VoidCallback? onTogglePlayback;
   VoidCallback? onPrevious;
@@ -37,17 +39,30 @@ class BackgroundAudioService {
 
   bool _running = false;
   bool _initialized = false;
+  bool _appleBound = false;
   String _currentTitle = '';
   String _currentEpisode = '';
   bool _isPlaying = false;
 
   bool get isRunning => _running;
 
+  void _ensureAppleChannelBound() {
+    if (_appleBound || !(Platform.isIOS || Platform.isMacOS)) return;
+    _appleBound = true;
+    _appleChannel.setMethodCallHandler((call) async {
+      if (call.method == 'remoteAction') {
+        final action = (call.arguments as Map?)?['action']?.toString() ?? '';
+        handleNotificationAction(action);
+      }
+    });
+  }
+
   void registerCallbacks({
     VoidCallback? onTogglePlayback,
     VoidCallback? onPrevious,
     VoidCallback? onNext,
   }) {
+    _ensureAppleChannelBound();
     this.onTogglePlayback = onTogglePlayback;
     this.onPrevious = onPrevious;
     this.onNext = onNext;
@@ -62,6 +77,8 @@ class BackgroundAudioService {
   void handleNotificationAction(String action) {
     switch (action) {
       case 'toggle':
+      case 'play':
+      case 'pause':
         onTogglePlayback?.call();
         break;
       case 'prev':
@@ -74,6 +91,7 @@ class BackgroundAudioService {
   }
 
   Future<void> initIfNeeded() async {
+    _ensureAppleChannelBound();
     if (_initialized || !Platform.isAndroid) return;
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
@@ -104,12 +122,25 @@ class BackgroundAudioService {
     required String episode,
     required bool isPlaying,
   }) async {
-    if (!Platform.isAndroid) return;
     _currentTitle = title;
     _currentEpisode = episode;
     _isPlaying = isPlaying;
 
     await initIfNeeded();
+    if (Platform.isIOS || Platform.isMacOS) {
+      try {
+        await _appleChannel.invokeMethod<void>('start', {
+          'title': title,
+          'episode': episode,
+          'playing': isPlaying,
+        });
+        _running = true;
+      } catch (e) {
+        debugPrint('BackgroundAudioService Apple start failed: $e');
+      }
+      return;
+    }
+    if (!Platform.isAndroid) return;
     if (_running) {
       await update(title: title, episode: episode, isPlaying: isPlaying);
       return;
@@ -161,10 +192,24 @@ class BackgroundAudioService {
     String? episode,
     bool? isPlaying,
   }) async {
-    if (!Platform.isAndroid || !_running) return;
+    if (!_running) return;
     _currentTitle = title ?? _currentTitle;
     _currentEpisode = episode ?? _currentEpisode;
     _isPlaying = isPlaying ?? _isPlaying;
+
+    if (Platform.isIOS || Platform.isMacOS) {
+      try {
+        await _appleChannel.invokeMethod<void>('update', {
+          'title': _currentTitle,
+          'episode': _currentEpisode,
+          'playing': _isPlaying,
+        });
+      } catch (e) {
+        debugPrint('BackgroundAudioService Apple update failed: $e');
+      }
+      return;
+    }
+    if (!Platform.isAndroid) return;
 
     try {
       await FlutterForegroundTask.updateService(
@@ -185,7 +230,15 @@ class BackgroundAudioService {
   }
 
   Future<void> stop() async {
-    if (!Platform.isAndroid || !_running) return;
+    if (!_running) return;
+    if (Platform.isIOS || Platform.isMacOS) {
+      try {
+        await _appleChannel.invokeMethod<void>('stop');
+      } catch (_) {}
+      _running = false;
+      return;
+    }
+    if (!Platform.isAndroid) return;
     try {
       await FlutterForegroundTask.stopService();
       _running = false;

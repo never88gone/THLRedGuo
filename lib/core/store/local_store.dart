@@ -1079,21 +1079,31 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
-  Future<void> clearHistory({String? targetSource}) {
-    if (_accountLibrary.active &&
-        (targetSource == null || targetSource == 'hongguo')) {
-      return Future.error(
-        const HongguoAccountFailure('账号历史请在红果 App 管理，本地旧记录会保留'),
-      );
+  bool isHistoryHidden(String id, {DateTime? watchedAt}) {
+    final deletedAt = _deletedHistory[id];
+    if (deletedAt == null) return false;
+    if (watchedAt != null &&
+        watchedAt.millisecondsSinceEpoch > deletedAt + 1000) {
+      return false;
     }
+    return true;
+  }
+
+  Future<void> clearHistory({
+    String? targetSource,
+    Iterable<String> extraDeletedIds = const [],
+  }) {
     final epoch = _epoch;
     return _queue(() async {
       if (locked || epoch != _epoch) return;
       final currentSource = targetSource ?? source;
       final entries = Map.of(_history);
-      final removedIds = <String>{};
+      final removedIds = <String>{...extraDeletedIds};
       final deleted = Map.of(_deletedHistory);
       final now = DateTime.now().millisecondsSinceEpoch;
+      for (final id in extraDeletedIds) {
+        if (id.isNotEmpty) deleted[id] = now;
+      }
       if (currentSource.isNotEmpty) {
         entries.removeWhere((id, entry) {
           if (_dramaSource(entry.drama) == currentSource) {
@@ -1119,7 +1129,11 @@ class LocalStore extends ChangeNotifier {
         await _commit(
           {_key('deletedHistory'): jsonEncode(deleted)},
           remove: [_key('history')],
-          clearSyncProgress: {..._history.keys, ...lanDocument.records.keys},
+          clearSyncProgress: {
+            ..._history.keys,
+            ...extraDeletedIds,
+            ...lanDocument.records.keys,
+          },
         );
       }
       _loadLibrary();
@@ -1127,18 +1141,26 @@ class LocalStore extends ChangeNotifier {
     });
   }
 
-  Future<void> removeHistory(String id) {
-    if (_accountLibrary.handles(id)) {
-      return Future.error(
-        const HongguoAccountFailure('账号历史暂不支持删除，请在红果 App 管理'),
-      );
-    }
+  Future<void> removeHistory(String id) => removeHistoryBatch([id]);
+
+  Future<void> removeHistoryBatch(Iterable<String> ids) {
+    final targetIds = ids.where((id) => id.isNotEmpty).toSet();
+    if (targetIds.isEmpty) return Future.value();
     final epoch = _epoch;
     return _queue(() async {
-      if (watched(id) == null || epoch != _epoch) return;
-      final entries = Map.of(_history)..remove(id);
-      final deleted = Map.of(_deletedHistory)
-        ..[id] = DateTime.now().millisecondsSinceEpoch;
+      if (locked || epoch != _epoch) return;
+      final entries = Map.of(_history);
+      final deleted = Map.of(_deletedHistory);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      var changed = false;
+      for (final id in targetIds) {
+        if (entries.remove(id) != null) changed = true;
+        if (deleted[id] != now) {
+          deleted[id] = now;
+          changed = true;
+        }
+      }
+      if (!changed) return;
       await _commit(
         {
           _key('history'): jsonEncode(
@@ -1146,7 +1168,7 @@ class LocalStore extends ChangeNotifier {
           ),
           _key('deletedHistory'): jsonEncode(deleted),
         },
-        clearSyncProgress: {id},
+        clearSyncProgress: targetIds,
       );
       _loadLibrary();
       _notify();

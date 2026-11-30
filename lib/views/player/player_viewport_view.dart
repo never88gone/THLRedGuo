@@ -100,6 +100,8 @@ class PlayerViewportView extends StatelessWidget {
     this.videoFit = BoxFit.contain,
     this.backgroundAudio = false,
     this.onToggleBackgroundAudio,
+    this.listeningMode = false,
+    this.listeningOverlay,
     this.episodeTransition = true,
     this.videoCaptureKey,
     this.transitionSnapshot,
@@ -112,6 +114,8 @@ class PlayerViewportView extends StatelessWidget {
   final PlayerFillStyle? fillStyle;
   final BoxFit videoFit;
   final bool backgroundAudio;
+  final bool listeningMode;
+  final Widget? listeningOverlay;
   final bool episodeTransition;
   final GlobalKey? videoCaptureKey;
   final ui.Image? transitionSnapshot;
@@ -415,6 +419,12 @@ class PlayerViewportView extends StatelessWidget {
                         ),
                       ),
                     if (videoBuilder == null) layeredControls,
+                    if (listeningMode &&
+                        listeningOverlay != null &&
+                        !hideOverlayForPictureInPicture &&
+                        !loading &&
+                        error == null)
+                      Positioned.fill(child: listeningOverlay!),
                     if (casting &&
                         castOverlay != null &&
                         !hideOverlayForPictureInPicture &&

@@ -369,7 +369,7 @@ class PlayerBottomBarView extends StatelessWidget {
         _toolButton(
           context: context,
           key: const ValueKey('player-background-audio'),
-          tooltip: backgroundAudio ? '关闭后台听剧' : '开启后台听剧',
+          tooltip: backgroundAudio ? '切回视频画面' : '后台听剧模式',
           onPressed: enabled ? onToggleBackgroundAudio : null,
           child: Icon(
             backgroundAudio
