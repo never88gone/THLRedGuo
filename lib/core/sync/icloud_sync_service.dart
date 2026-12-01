@@ -33,6 +33,11 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
   int _syncGeneration = 0;
   DateTime? _lastSyncDate;
   String _lastStatusMessage = '未开启';
+  String _syncMode = 'unknown';
+  bool _canPickDriveFolder = false;
+  bool _driveAuthorized = false;
+  String? _drivePath;
+  String? _unavailableReason;
   Timer? _debounceTimer;
   LocalStore? _store;
 
@@ -44,6 +49,12 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
   bool get isSyncing => _isSyncing;
   DateTime? get lastSyncDate => _lastSyncDate;
   String get lastStatusMessage => _lastStatusMessage;
+  String get syncMode => _syncMode;
+  bool get canPickDriveFolder => _canPickDriveFolder;
+  bool get driveAuthorized => _driveAuthorized;
+  String? get drivePath => _drivePath;
+  String? get unavailableReason => _unavailableReason;
+  bool get needsDriveFolder => _syncMode == 'needs_drive_folder';
 
   bool isSyncEnabled(SharedPreferences prefs) =>
       prefs.getBool(prefSyncEnabled) ?? false;
@@ -80,6 +91,69 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
       Future.delayed(const Duration(milliseconds: 800), () {
         syncWithCloud(store);
       });
+    } else {
+      unawaited(refreshCapabilities());
+    }
+  }
+
+  void _applyCapabilities(Map<String, dynamic>? caps) {
+    if (caps == null) return;
+    _syncMode = caps['mode'] as String? ?? 'unknown';
+    _canPickDriveFolder = caps['canPickDriveFolder'] == true;
+    _driveAuthorized = caps['driveAuthorized'] == true;
+    _drivePath = caps['drivePath'] as String?;
+    _unavailableReason = caps['reason'] as String?;
+  }
+
+  Future<void> refreshCapabilities({bool notify = true}) async {
+    if (!isSupported) return;
+    try {
+      final caps = await _channel.invokeMapMethod<String, dynamic>(
+        'getCapabilities',
+      );
+      _applyCapabilities(caps);
+      if (notify) notifyListeners();
+    } catch (_) {
+      // 忽略不支持诊断查询的旧通道或测试桩
+    }
+  }
+
+  Future<bool> pickDriveFolder(LocalStore store) async {
+    if (!isSupported) return false;
+    try {
+      final caps = await _channel.invokeMapMethod<String, dynamic>(
+        'pickICloudDriveFolder',
+      );
+      if (caps == null) return false;
+      _applyCapabilities(caps);
+      if (!isSyncEnabled(store.preferences)) {
+        await store.preferences.setBool(prefSyncEnabled, true);
+      }
+      _lastStatusMessage = '已授权同步目录，正在同步...';
+      notifyListeners();
+      await syncWithCloud(store);
+      return true;
+    } catch (e) {
+      debugPrint('选择 iCloud 云盘同步目录失败: $e');
+      _lastStatusMessage = '选择 iCloud 云盘目录失败，请重试';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> clearDriveFolder(LocalStore store) async {
+    if (!isSupported) return;
+    try {
+      final caps = await _channel.invokeMapMethod<String, dynamic>(
+        'clearICloudDriveFolder',
+      );
+      _applyCapabilities(caps);
+      notifyListeners();
+      if (isSyncEnabled(store.preferences)) {
+        await syncWithCloud(store);
+      }
+    } catch (e) {
+      debugPrint('清除 iCloud 云盘同步目录失败: $e');
     }
   }
 
@@ -125,9 +199,17 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     try {
+      await refreshCapabilities(notify: false);
+      if (_syncMode == 'needs_drive_folder') {
+        _lastStatusMessage = '同步失败：请先授权 iCloud 云盘同步目录';
+        return;
+      }
       final available = await _channel.invokeMethod<bool>('synchronize');
       if (available != true) {
-        throw StateError('iCloud 暂不可用');
+        final reason = _unavailableReason;
+        throw StateError(
+          reason != null && reason.isNotEmpty ? reason : 'iCloud 暂不可用',
+        );
       }
 
       // 1. 获取远端观看记录 (History)
@@ -409,7 +491,12 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
           : '已合并 ($syncedHistoryCount条历史记录, ${mergedFavorites.length}部追剧)，等待 iCloud 分发';
     } catch (e) {
       debugPrint('iCloud 同步失败: $e');
-      if (current()) _lastStatusMessage = 'iCloud 同步失败，本地记录已保留，请重试';
+      if (current()) {
+        final reason = _unavailableReason;
+        _lastStatusMessage = reason != null && reason.isNotEmpty
+            ? 'iCloud 同步失败：$reason'
+            : 'iCloud 同步失败，本地记录已保留，请重试';
+      }
     } finally {
       _isSyncing = false;
       notifyListeners();

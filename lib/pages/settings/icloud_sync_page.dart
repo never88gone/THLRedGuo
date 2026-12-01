@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
@@ -19,6 +20,7 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
   void initState() {
     super.initState();
     _service.addListener(_onServiceChanged);
+    unawaited(_service.refreshCapabilities());
   }
 
   @override
@@ -201,6 +203,109 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
                         ),
                       ),
                     ),
+                    if (_service.canPickDriveFolder) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: _service.needsDriveFolder
+                              ? AppColors.accentSubtle12
+                              : (isDark
+                                    ? AppColors.darkSurfaceElevated
+                                    : AppColors.lightSurface),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  _service.driveAuthorized
+                                      ? Icons.folder_copy_rounded
+                                      : Icons.cloud_queue_rounded,
+                                  size: 18,
+                                  color: _service.needsDriveFolder ||
+                                          _service.driveAuthorized
+                                      ? AppColors.hongguoRed
+                                      : null,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _service.driveAuthorized
+                                        ? '同步通道：iCloud 云盘目录'
+                                        : _service.syncMode == 'kvs'
+                                        ? '同步通道：Apple iCloud 键值存储'
+                                        : '需要授权 iCloud 云盘文件夹',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_service.driveAuthorized &&
+                                _service.drivePath != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '已授权目录：${_service.drivePath}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ] else if (_service.needsDriveFolder) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _service.unavailableReason ??
+                                    '请选择「iCloud 云盘」中的文件夹（例如新建“糖葫芦Haw同步”）以开启跨设备同步。',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ] else if (_service.syncMode == 'kvs') ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '如需与独立版 Mac DMG 同步，可同时选择同一个 iCloud 云盘目录互通。',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const ValueKey('icloud-pick-folder-btn'),
+                                  onPressed: _service.isSyncing
+                                      ? null
+                                      : () => _service.pickDriveFolder(
+                                          widget.store,
+                                        ),
+                                  icon: const Icon(
+                                    Icons.create_new_folder_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _service.driveAuthorized
+                                        ? '更换 iCloud 云盘目录'
+                                        : '选择 iCloud 云盘目录',
+                                  ),
+                                ),
+                                if (_service.driveAuthorized)
+                                  TextButton(
+                                    key: const ValueKey(
+                                      'icloud-clear-folder-btn',
+                                    ),
+                                    onPressed: _service.isSyncing
+                                        ? null
+                                        : () => _service.clearDriveFolder(
+                                            widget.store,
+                                          ),
+                                    child: const Text('清除目录授权'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

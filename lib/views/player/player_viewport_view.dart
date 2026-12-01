@@ -76,6 +76,8 @@ class PlayerViewportView extends StatelessWidget {
     required this.onSeekTo,
     required this.onPlay,
     required this.onRotate,
+    this.desktopFullscreen = false,
+    this.onDesktopFullscreen,
     required this.onBack,
     required this.onRetry,
     required this.onSwitchOnline,
@@ -127,6 +129,8 @@ class PlayerViewportView extends StatelessWidget {
   final Future<PlaybackTechnicalDiagnostics?> Function()? onFetchDiagnostics;
   final bool television;
   final bool fullscreen;
+  final bool desktopFullscreen;
+  final VoidCallback? onDesktopFullscreen;
   final bool pictureInPictureVisible;
   final bool pictureInPictureRequested;
   final bool mobile;
@@ -250,6 +254,8 @@ class PlayerViewportView extends StatelessWidget {
             onTogglePlayback: onTogglePlayback,
             swipeEnabled: mobile,
             onFullscreen: onRotate,
+            desktopFullscreen: desktopFullscreen,
+            onDesktopFullscreen: onDesktopFullscreen,
             onBack: onBack,
             onFocusSurface: playerFocus.requestFocus,
             onSeek: onSeekTo,

@@ -11,6 +11,7 @@ class DesktopPipController extends ChangeNotifier {
   static final DesktopPipController instance = DesktopPipController._();
 
   bool _active = false;
+  bool _transitioning = false;
   Rect? _savedBounds;
   bool _savedAlwaysOnTop = false;
 
@@ -21,10 +22,12 @@ class DesktopPipController extends ChangeNotifier {
           defaultTargetPlatform == TargetPlatform.linux);
 
   bool get isActive => _active;
+  bool get isTransitioning => _transitioning;
 
   /// 进入桌面迷你置顶画中画模式
   Future<bool> enterPip({double aspectRatio = 9 / 16}) async {
     if (!isSupported || _active) return false;
+    _transitioning = true;
     try {
       final isFull = await windowManager.isFullScreen();
       if (isFull) {
@@ -61,12 +64,15 @@ class DesktopPipController extends ChangeNotifier {
     } catch (e) {
       debugPrint('[DesktopPip] 进入画中画异常: $e');
       return false;
+    } finally {
+      _transitioning = false;
     }
   }
 
   /// 退出桌面画中画，还原先前的窗口位置与尺寸
   Future<bool> restorePip() async {
     if (!isSupported || !_active) return false;
+    _transitioning = true;
     try {
       await windowManager.setAlwaysOnTop(_savedAlwaysOnTop);
       if (_savedBounds != null) {
@@ -81,6 +87,8 @@ class DesktopPipController extends ChangeNotifier {
       _active = false;
       notifyListeners();
       return false;
+    } finally {
+      _transitioning = false;
     }
   }
 }

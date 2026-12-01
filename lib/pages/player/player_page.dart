@@ -110,7 +110,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class PlayerScreenState extends State<PlayerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, WindowListener {
   late DramaDetail _detail;
   DramaDetail get currentDetail => _detail;
   late final Player _player;
@@ -153,6 +153,9 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _forceOnline = false;
   bool _localFailure = false;
   bool _fullscreen = false;
+  bool _desktopFullscreen = false;
+  bool? _preDesktopWindowFullscreen;
+  bool _enteredDesktopFullscreenFromPlayer = false;
   bool _automaticFullscreenSuppressed = false;
   bool _listeningMode = false;
   bool _panelOpen = false;
@@ -199,6 +202,8 @@ class PlayerScreenState extends State<PlayerScreen>
       !_television &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
+  bool get _isDesktopWindowHost =>
+      !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
   VideoEnhancementController? get _enhancementForUi =>
       _enhancement.supported ? _enhancement : null;
   PlaybackPreferences get _preferences => PlaybackPreferences(
@@ -252,6 +257,25 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     _playbackLease = widget.playbackQueue?.acquire();
     WidgetsBinding.instance.addObserver(this);
+    if (_isDesktopWindowHost && !widget.feed) {
+      windowManager.addListener(this);
+      unawaited(
+        windowManager
+            .isFullScreen()
+            .then((full) {
+              if (mounted && !_closed && full != _desktopFullscreen) {
+                setState(() {
+                  _desktopFullscreen = full;
+                  if (full) {
+                    _preDesktopWindowFullscreen ??= _fullscreen;
+                    _fullscreen = true;
+                  }
+                });
+              }
+            })
+            .catchError((Object _) {}),
+      );
+    }
     _index = widget.initialIndex;
     _profileEpoch = widget.handoff?.profileEpoch ?? widget.store.profileEpoch;
     final preferences = widget.store.playbackPreferences;
@@ -1350,9 +1374,7 @@ class PlayerScreenState extends State<PlayerScreen>
       final fullscreen = _showFullscreen;
     if (_systemFullscreen == fullscreen) return;
       _systemFullscreen = fullscreen;
-      if (fullscreen && widget.initialFullscreen && Platform.isWindows) {
-        unawaited(windowManager.setFullScreen(true));
-      } else if (fullscreen &&
+      if (fullscreen &&
           widget.initialFullscreen &&
           _mobile &&
           !AppDevice.isPadDevice &&
@@ -2279,6 +2301,74 @@ class PlayerScreenState extends State<PlayerScreen>
               MediaQuery.orientationOf(context) == Orientation.landscape &&
               (_aspectRatio >= 1 || _isTablet)));
 
+  @override
+  void onWindowEnterFullScreen() {
+    if (!mounted || _closed) return;
+    setState(() {
+      _preDesktopWindowFullscreen ??= _fullscreen;
+      _desktopFullscreen = true;
+      _fullscreen = true;
+    });
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (!mounted || _closed) return;
+    final restoreFullscreen = _preDesktopWindowFullscreen;
+    setState(() {
+      _desktopFullscreen = false;
+      _enteredDesktopFullscreenFromPlayer = false;
+      if (restoreFullscreen != null) {
+        _fullscreen = restoreFullscreen;
+      }
+      _preDesktopWindowFullscreen = null;
+    });
+  }
+
+  Future<void> _toggleDesktopFullscreen() async {
+    if (!_isDesktopWindowHost || _rotating || _television) {
+      return;
+    }
+    final target = !_desktopFullscreen;
+    final prevDesktop = _desktopFullscreen;
+    final prevFullscreen = _fullscreen;
+    final prevPreFullscreen = _preDesktopWindowFullscreen;
+    final prevEntered = _enteredDesktopFullscreenFromPlayer;
+    _interactions.cancel();
+    _rotating = true;
+    setState(() {
+      if (target) {
+        _preDesktopWindowFullscreen ??= _fullscreen;
+        _desktopFullscreen = true;
+        _fullscreen = true;
+        _enteredDesktopFullscreenFromPlayer = true;
+      } else {
+        _desktopFullscreen = false;
+        _enteredDesktopFullscreenFromPlayer = false;
+        if (_preDesktopWindowFullscreen != null) {
+          _fullscreen = _preDesktopWindowFullscreen!;
+          _preDesktopWindowFullscreen = null;
+        }
+      }
+    });
+    try {
+      await windowManager.setFullScreen(target);
+    } catch (e) {
+      DiaryService.warn('Screen', '全桌面全屏切换失败', e);
+      if (mounted && !_closed) {
+        setState(() {
+          _desktopFullscreen = prevDesktop;
+          _fullscreen = prevFullscreen;
+          _preDesktopWindowFullscreen = prevPreFullscreen;
+          _enteredDesktopFullscreenFromPlayer = prevEntered;
+        });
+        _notice('无法切换桌面全屏，请重试');
+      }
+    } finally {
+      _rotating = false;
+    }
+  }
+
   Future<void> _rotate() async {
     if (_rotating || _television) {
       return;
@@ -2293,9 +2383,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _automaticFullscreenSuppressed = !fullscreen;
     });
     try {
-      if (Platform.isWindows) {
-        await windowManager.setFullScreen(fullscreen);
-      } else if (_mobile) {
+      if (_mobile) {
         if (!AppDevice.isPadDevice && !_isTablet) {
           await (_orientationController?.setPlayback(
                 this,
@@ -2724,7 +2812,9 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   void _back() {
-    if (_showFullscreen && !_television) {
+    if (_desktopFullscreen && !_television) {
+      unawaited(_toggleDesktopFullscreen());
+    } else if (_showFullscreen && !_television) {
       _rotate();
     } else if (_television) {
       Navigator.of(context).pop();
@@ -2763,6 +2853,9 @@ class PlayerScreenState extends State<PlayerScreen>
     BackgroundAudioService.instance.unregisterCallbacks();
     unawaited(BackgroundAudioService.instance.stop());
     WidgetsBinding.instance.removeObserver(this);
+    if (_isDesktopWindowHost && !widget.feed) {
+      windowManager.removeListener(this);
+    }
     _saveTimer?.cancel();
     _saveWarningTimer?.cancel();
     _healthTimer?.cancel();
@@ -2807,8 +2900,8 @@ class PlayerScreenState extends State<PlayerScreen>
         (Object _) {},
       ),
     );
-    if (!widget.feed && Platform.isWindows) {
-      unawaited(windowManager.setFullScreen(false));
+    if (!widget.feed && _isDesktopWindowHost && _enteredDesktopFullscreenFromPlayer) {
+      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
     } else if (!widget.feed && (_mobile || _television && Platform.isAndroid)) {
       unawaited(
         (_orientationController?.releasePlayback(this) ??
@@ -3195,6 +3288,10 @@ class PlayerScreenState extends State<PlayerScreen>
       onSeekTo: _seekTo,
       onPlay: _play,
       onRotate: _rotate,
+      desktopFullscreen: _desktopFullscreen,
+      onDesktopFullscreen: _isDesktopWindowHost && !widget.feed && !_television
+          ? () => unawaited(_toggleDesktopFullscreen())
+          : null,
       onBack: _back,
       onRetry: _retry,
       onSwitchOnline: _switchOnline,

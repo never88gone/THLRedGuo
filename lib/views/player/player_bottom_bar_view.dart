@@ -23,6 +23,8 @@ class PlayerBottomBarView extends StatelessWidget {
     required this.onSpeed,
     required this.onQuality,
     this.onFullscreen,
+    this.desktopFullscreen = false,
+    this.onDesktopFullscreen,
     required this.onSeekStart,
     required this.onSeekChange,
     required this.onSeekEnd,
@@ -48,6 +50,8 @@ class PlayerBottomBarView extends StatelessWidget {
   final bool backgroundAudio;
   final VoidCallback? onToggleBackgroundAudio;
   final VoidCallback? onFullscreen;
+  final bool desktopFullscreen;
+  final VoidCallback? onDesktopFullscreen;
   final VoidCallback? onDismiss;
   final double speed;
   final String qualityLabel;
@@ -382,12 +386,39 @@ class PlayerBottomBarView extends StatelessWidget {
         _toolButton(
           context: context,
           key: const ValueKey('player-fullscreen'),
-          tooltip: fullscreen ? '退出全屏' : '全屏播放',
+          tooltip: isDesktop
+              ? (fullscreen ? '退出窗口全屏' : '窗口全屏')
+              : (fullscreen ? '退出全屏' : '全屏播放'),
           onPressed: enabled ? onFullscreen : null,
           child: Icon(
             fullscreen
                 ? Icons.fullscreen_exit_rounded
                 : Icons.fullscreen_rounded,
+          ),
+        ),
+      if (onDesktopFullscreen != null)
+        _toolButton(
+          context: context,
+          key: const ValueKey('player-desktop-fullscreen'),
+          tooltip: desktopFullscreen ? '退出桌面全屏' : '桌面全屏',
+          selected: desktopFullscreen,
+          visualWidth: 88,
+          onPressed: enabled ? onDesktopFullscreen : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                desktopFullscreen
+                    ? Icons.close_fullscreen_rounded
+                    : Icons.open_in_full_rounded,
+                size: 15,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                desktopFullscreen ? '退出全屏' : '桌面全屏',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
           ),
         ),
     ];

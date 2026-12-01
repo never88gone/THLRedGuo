@@ -32,6 +32,7 @@ import 'package:THLRedLook/pages/privacy/privacy_lock_page.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,16 +46,46 @@ Future<void> main(List<String> arguments) async {
   }
   if (Platform.isWindows || Platform.isMacOS) {
     await windowManager.ensureInitialized();
-    if (Platform.isMacOS) {
-      const windowOptions = WindowOptions(
-        size: Size(1280, 720),
-        minimumSize: Size(960, 540),
-        center: true,
-      );
-      windowManager.waitUntilReadyToShow(windowOptions, () async {
-        await windowManager.show();
-        await windowManager.focus();
-      });
+    if (!Platform.isWindows || arguments.firstOrNull != '--package-smoke') {
+      final prefs = await SharedPreferences.getInstance();
+      final savedWindow = DesktopWindowPersistence.loadSavedState(prefs);
+      final persistence = DesktopWindowPersistence(preferences: prefs);
+      DesktopWindowPersistence.instance = persistence;
+      windowManager.addListener(persistence);
+
+      if (Platform.isMacOS) {
+        final windowOptions = WindowOptions(
+          size: savedWindow.size,
+          minimumSize: DesktopWindowPersistence.minimumWindowSize,
+          center: savedWindow.position == null,
+        );
+        persistence.setRestoring(true);
+        windowManager.waitUntilReadyToShow(windowOptions, () async {
+          await persistence.restoreBounds(savedWindow);
+          await windowManager.show();
+          await windowManager.focus();
+          Future<void>.delayed(
+            const Duration(milliseconds: 500),
+            persistence.completeStartupRestore,
+          );
+        });
+      } else if (Platform.isWindows) {
+        persistence.setRestoring(true);
+        unawaited(
+          Future<void>(() async {
+            if (savedWindow.hasSavedSize) {
+              await windowManager.setMinimumSize(
+                DesktopWindowPersistence.minimumWindowSize,
+              );
+              await persistence.restoreBounds(savedWindow);
+            }
+            Future<void>.delayed(
+              const Duration(milliseconds: 500),
+              persistence.completeStartupRestore,
+            );
+          }),
+        );
+      }
     }
   }
   MediaKit.ensureInitialized();
@@ -93,6 +124,12 @@ class _AppBootstrapState extends State<AppBootstrap>
     MediaLibrary.current = null;
     store?.removeListener(_bindOfficialAccount);
     store?.dispose();
+    final windowPersistence = DesktopWindowPersistence.instance;
+    if (windowPersistence != null) {
+      windowManager.removeListener(windowPersistence);
+      windowPersistence.dispose();
+      DesktopWindowPersistence.instance = null;
+    }
     super.dispose();
   }
 

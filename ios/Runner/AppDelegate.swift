@@ -5,9 +5,10 @@ import AVKit
 import AVFoundation
 import CoreMedia
 import MediaPlayer
+import UniformTypeIdentifiers
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVPictureInPictureControllerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVPictureInPictureControllerDelegate, UIDocumentPickerDelegate {
   private let encryptedMediaStream = EncryptedMediaStream()
   private let airPlayCastBridge = AirPlayCastBridge()
   private var pipController: AVPictureInPictureController?
@@ -31,6 +32,9 @@ import MediaPlayer
   private var pipReplaceStatusObservation: NSKeyValueObservation?
   private var icloudObserver: NSObjectProtocol?
   private var terminateObserver: NSObjectProtocol?
+  private var pendingICloudFolderResult: FlutterResult?
+  private let icloudBookmarkDefaultsKey = "thl_icloud_drive_bookmark_v1"
+  private let icloudFolderNameDefaultsKey = "thl_icloud_drive_folder_name_v1"
   private var pipSessionId: UInt64 = 0
 
   deinit {
@@ -331,11 +335,78 @@ import MediaPlayer
     if let registrar = registry.registrar(forPlugin: "ICloudSync") {
       let icloudChannel = FlutterMethodChannel(name: "duanju/icloud", binaryMessenger: registrar.messenger())
       self.icloudChannel = icloudChannel
-      icloudChannel.setMethodCallHandler { call, result in
+      icloudChannel.setMethodCallHandler { [weak self] call, result in
+        guard let self else {
+          result(false)
+          return
+        }
+
+        switch call.method {
+        case "getCapabilities":
+          result(self.buildICloudCapabilities())
+          return
+
+        case "pickICloudDriveFolder":
+          DispatchQueue.main.async {
+            self.presentICloudFolderPicker(result: result)
+          }
+          return
+
+        case "clearICloudDriveFolder":
+          UserDefaults.standard.removeObject(forKey: self.icloudBookmarkDefaultsKey)
+          UserDefaults.standard.removeObject(forKey: self.icloudFolderNameDefaultsKey)
+          result(self.buildICloudCapabilities())
+          return
+
+        default:
+          break
+        }
+
+        if let driveURL = self.resolveICloudDriveFolderURL() {
+          switch call.method {
+          case "isAvailable":
+            result(true)
+          case "synchronize":
+            let accessed = driveURL.startAccessingSecurityScopedResource()
+            defer {
+              if accessed {
+                driveURL.stopAccessingSecurityScopedResource()
+              }
+            }
+            if let files = try? FileManager.default.contentsOfDirectory(
+              at: driveURL,
+              includingPropertiesForKeys: nil,
+              options: []
+            ) {
+              for item in files where item.lastPathComponent.hasSuffix(".icloud") {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: item)
+              }
+            }
+            var isDir: ObjCBool = false
+            result(FileManager.default.fileExists(atPath: driveURL.path, isDirectory: &isDir) && isDir.boolValue)
+          case "getString":
+            let args = call.arguments as? [String: Any]
+            let key = args?["key"] as? String ?? ""
+            result(self.readICloudDriveString(folderURL: driveURL, key: key))
+          case "setString":
+            let args = call.arguments as? [String: Any]
+            let key = args?["key"] as? String ?? ""
+            let val = args?["value"] as? String ?? ""
+            result(self.writeICloudDriveString(folderURL: driveURL, key: key, value: val))
+          case "remove":
+            let args = call.arguments as? [String: Any]
+            let key = args?["key"] as? String ?? ""
+            result(self.removeICloudDriveString(folderURL: driveURL, key: key))
+          default:
+            result(FlutterMethodNotImplemented)
+          }
+          return
+        }
+
         let kv = NSUbiquitousKeyValueStore.default
         switch call.method {
         case "isAvailable":
-          result(true)
+          result(FileManager.default.ubiquityIdentityToken != nil)
         case "getString":
           let args = call.arguments as? [String: Any]
           let key = args?["key"] as? String ?? ""
@@ -923,5 +994,202 @@ import MediaPlayer
     self.pipTimeoutWorkItem = nil
     self.cleanUpPip()
     deviceChannel?.invokeMethod("pictureInPictureChanged", arguments: ["active": false, "error": error.localizedDescription])
+  }
+
+  private func resolveICloudDriveFolderURL() -> URL? {
+    guard let data = UserDefaults.standard.data(forKey: icloudBookmarkDefaultsKey) else {
+      return nil
+    }
+    var isStale = false
+    do {
+      let url = try URL(
+        resolvingBookmarkData: data,
+        options: [],
+        relativeTo: nil,
+        bookmarkDataIsStale: &isStale
+      )
+      if isStale, let fresh = try? url.bookmarkData(
+        options: [],
+        includingResourceValuesForKeys: nil,
+        relativeTo: nil
+      ) {
+        UserDefaults.standard.set(fresh, forKey: icloudBookmarkDefaultsKey)
+      }
+      let accessed = url.startAccessingSecurityScopedResource()
+      defer {
+        if accessed {
+          url.stopAccessingSecurityScopedResource()
+        }
+      }
+      var isDir: ObjCBool = false
+      if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+        return url
+      }
+      return nil
+    } catch {
+      return nil
+    }
+  }
+
+  private func buildICloudCapabilities() -> [String: Any] {
+    let signedIn = FileManager.default.ubiquityIdentityToken != nil
+    let driveURL = resolveICloudDriveFolderURL()
+    let driveAuthorized = driveURL != nil
+    let drivePath = driveURL?.lastPathComponent ?? UserDefaults.standard.string(forKey: icloudFolderNameDefaultsKey)
+    let mode = driveAuthorized ? "icloud_drive" : (signedIn ? "kvs" : "unavailable")
+    var info: [String: Any] = [
+      "mode": mode,
+      "entitled": true,
+      "signedIn": signedIn,
+      "driveAuthorized": driveAuthorized,
+      "canPickDriveFolder": true,
+    ]
+    if let drivePath {
+      info["drivePath"] = drivePath
+    }
+    if mode == "unavailable" {
+      info["reason"] = "当前设备未登录 Apple ID 或未开启 iCloud"
+    }
+    return info
+  }
+
+  private func topViewControllerForPicker() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let root = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })?.rootViewController
+      ?? scenes.flatMap { $0.windows }.first?.rootViewController
+    var current = root
+    while let presented = current?.presentedViewController {
+      current = presented
+    }
+    return current
+  }
+
+  private func presentICloudFolderPicker(result: @escaping FlutterResult) {
+    guard let presenter = topViewControllerForPicker() else {
+      result(nil)
+      return
+    }
+    pendingICloudFolderResult?(nil)
+    pendingICloudFolderResult = result
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    presenter.present(picker, animated: true)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let callback = pendingICloudFolderResult
+    pendingICloudFolderResult = nil
+    callback?(nil)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    let callback = pendingICloudFolderResult
+    pendingICloudFolderResult = nil
+    guard let url = urls.first else {
+      callback?(nil)
+      return
+    }
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer {
+      if accessed {
+        url.stopAccessingSecurityScopedResource()
+      }
+    }
+    do {
+      let bookmark = try url.bookmarkData(
+        options: [],
+        includingResourceValuesForKeys: nil,
+        relativeTo: nil
+      )
+      UserDefaults.standard.set(bookmark, forKey: icloudBookmarkDefaultsKey)
+      UserDefaults.standard.set(url.lastPathComponent, forKey: icloudFolderNameDefaultsKey)
+      callback?(buildICloudCapabilities())
+    } catch {
+      callback?(
+        FlutterError(
+          code: "ICLOUD_DRIVE_BOOKMARK_ERROR",
+          message: error.localizedDescription,
+          details: nil
+        )
+      )
+    }
+  }
+
+  private func driveFileURL(folderURL: URL, key: String) -> URL {
+    let safeKey = key.replacingOccurrences(of: "/", with: "_")
+    return folderURL.appendingPathComponent("\(safeKey).json", isDirectory: false)
+  }
+
+  private func readICloudDriveString(folderURL: URL, key: String) -> String? {
+    let accessed = folderURL.startAccessingSecurityScopedResource()
+    defer {
+      if accessed {
+        folderURL.stopAccessingSecurityScopedResource()
+      }
+    }
+    let target = driveFileURL(folderURL: folderURL, key: key)
+    let placeholder = folderURL.appendingPathComponent(".\(target.lastPathComponent).icloud")
+    if !FileManager.default.fileExists(atPath: target.path),
+       FileManager.default.fileExists(atPath: placeholder.path) {
+      try? FileManager.default.startDownloadingUbiquitousItem(at: target)
+    }
+    var readError: NSError?
+    var result: String?
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(readingItemAt: target, options: [], error: &readError) { url in
+      if let data = try? Data(contentsOf: url) {
+        result = String(data: data, encoding: .utf8)
+      }
+    }
+    return result
+  }
+
+  private func writeICloudDriveString(folderURL: URL, key: String, value: String) -> Bool {
+    let accessed = folderURL.startAccessingSecurityScopedResource()
+    defer {
+      if accessed {
+        folderURL.stopAccessingSecurityScopedResource()
+      }
+    }
+    let target = driveFileURL(folderURL: folderURL, key: key)
+    guard let data = value.data(using: .utf8) else { return false }
+    var writeError: NSError?
+    var ok = false
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &writeError) { url in
+      do {
+        try data.write(to: url, options: [.atomic])
+        ok = true
+      } catch {
+        ok = false
+      }
+    }
+    return ok && writeError == nil
+  }
+
+  private func removeICloudDriveString(folderURL: URL, key: String) -> Bool {
+    let accessed = folderURL.startAccessingSecurityScopedResource()
+    defer {
+      if accessed {
+        folderURL.stopAccessingSecurityScopedResource()
+      }
+    }
+    let target = driveFileURL(folderURL: folderURL, key: key)
+    guard FileManager.default.fileExists(atPath: target.path) else {
+      return true
+    }
+    var deleteError: NSError?
+    var ok = false
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(writingItemAt: target, options: .forDeleting, error: &deleteError) { url in
+      do {
+        try FileManager.default.removeItem(at: url)
+        ok = true
+      } catch {
+        ok = false
+      }
+    }
+    return ok && deleteError == nil
   }
 }

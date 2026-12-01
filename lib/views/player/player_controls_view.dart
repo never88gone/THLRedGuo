@@ -23,6 +23,8 @@ class PlayerControls extends StatefulWidget {
     required this.fullscreen,
     required this.showOnPlaybackReady,
     required this.onFullscreen,
+    this.desktopFullscreen = false,
+    this.onDesktopFullscreen,
     required this.onBack,
     required this.onPrevious,
     required this.onNext,
@@ -62,6 +64,8 @@ class PlayerControls extends StatefulWidget {
   final bool fullscreen;
   final bool showOnPlaybackReady;
   final VoidCallback onFullscreen;
+  final bool desktopFullscreen;
+  final VoidCallback? onDesktopFullscreen;
   final VoidCallback onBack;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -391,6 +395,8 @@ class _PlayerControlsState extends State<PlayerControls> {
                           onSpeed: () => _panel(widget.onSpeed),
                           onQuality: () => _panel(widget.onQuality),
                           onFullscreen: widget.onFullscreen,
+                          desktopFullscreen: widget.desktopFullscreen,
+                          onDesktopFullscreen: widget.onDesktopFullscreen,
                           onEpisodes: () => _panel(widget.onEpisodes),
                           onComments: widget.onComments != null
                               ? () => _panel(widget.onComments!)
