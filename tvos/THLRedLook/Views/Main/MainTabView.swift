@@ -373,25 +373,27 @@ public struct MainTabView: View {
             handoffPosition = inc.position
             lanService.incomingPlayback = nil
         }
-        .fullScreenCover(item: $handoffDrama) { drama in
-            TVPlayerView(
-                drama: drama,
-                episodes: [Episode(id: "\(drama.id)_ep_\(handoffEpIndex)", title: "第 \(handoffEpIndex) 集", number: handoffEpIndex)],
-                initialEpisodeIndex: handoffEpIndex,
-                initialPosition: handoffPosition
-            )
+        .background {
+            TVColors.clear
+                .fullScreenCover(item: $handoffDrama) { drama in
+                    TVPlayerView(
+                        drama: drama,
+                        episodes: [Episode(id: "\(drama.id)_ep_\(handoffEpIndex)", title: "第 \(handoffEpIndex) 集", number: handoffEpIndex)],
+                        initialEpisodeIndex: handoffEpIndex,
+                        initialPosition: handoffPosition
+                    )
+                }
         }
         .onReceive(pipCoordinator.$shouldRestoreFullScreen) { shouldRestore in
             guard shouldRestore, let session = pipCoordinator.currentSession else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 guard pipCoordinator.shouldRestoreFullScreen else { return }
-                NSLog("🎯 [MainTabView] 兜底处理画中画全屏恢复: drama='%@', episode=%d", session.drama.title, session.episodeIndex)
-                pipCoordinator.markRestoreHandled()
-                self.pipRestoreSession = session
-                self.pipRestoreDrama = session.drama
+                presentPiPRestorePlayer(session: session)
             }
         }
-        .fullScreenCover(item: $pipRestoreDrama) { drama in
+        .fullScreenCover(item: $pipRestoreDrama, onDismiss: {
+            pipRestoreSession = nil
+        }) { drama in
             if let session = pipRestoreSession {
                 TVPlayerView(
                     drama: drama,
@@ -421,6 +423,31 @@ public struct MainTabView: View {
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func presentPiPRestorePlayer(session: TVPictureInPictureSession) {
+        pipCoordinator.markRestoreHandled()
+        guard let rootVC = Self.activeWindowRootViewController() else {
+            pipCoordinator.completeRestore(success: false)
+            return
+        }
+        TVPictureInPictureRestorePresenter.present(
+            session: session,
+            from: rootVC,
+            canUseRootCover: pipRestoreDrama == nil,
+            onUseRootCover: {
+                NSLog("🎯 [MainTabView] 根视图接管画中画全屏恢复: drama='%@', episode=%d", session.drama.title, session.episodeIndex)
+                pipRestoreSession = session
+                pipRestoreDrama = session.drama
+            }
+        )
+    }
+
+    private static func activeWindowRootViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+        return keyWindow?.rootViewController
     }
 
     private func requestFocusSidebar() {
@@ -477,6 +504,66 @@ public struct MainTabView: View {
             settingsSidebarTrigger += 1
         default:
             break
+        }
+    }
+}
+
+private final class TVPiPWeakControllerRef {
+    weak var controller: UIViewController?
+}
+
+public final class TVPiPRestoreHostingController: UIHostingController<TVPlayerView> {}
+
+@MainActor
+public enum TVPictureInPictureRestorePresenter {
+    public static func present(
+        session: TVPictureInPictureSession,
+        from rootVC: UIViewController,
+        canUseRootCover: Bool,
+        onUseRootCover: () -> Void
+    ) {
+        var topVC = rootVC
+        while let presented = topVC.presentedViewController {
+            if presented is TVPiPRestoreHostingController {
+                return
+            }
+            topVC = presented
+        }
+
+        if topVC === rootVC && canUseRootCover {
+            onUseRootCover()
+            return
+        }
+
+        let presentFrom: (UIViewController) -> Void = { hostVC in
+            NSLog("🎯 [TVPiPRestorePresenter] 顶层控制器兜底恢复全屏播放器: drama='%@', episode=%d", session.drama.title, session.episodeIndex)
+            let ref = TVPiPWeakControllerRef()
+            let playerView = TVPlayerView(
+                drama: session.drama,
+                episodes: session.allEpisodes,
+                initialEpisodeIndex: session.episodeIndex,
+                initialPosition: session.currentPosition,
+                onDismiss: {
+                    ref.controller?.dismiss(animated: true)
+                }
+            )
+            let controller = TVPiPRestoreHostingController(rootView: playerView)
+            controller.modalPresentationStyle = .fullScreen
+            ref.controller = controller
+            hostVC.present(controller, animated: true)
+        }
+
+        if topVC.isBeingDismissed, let coordinator = topVC.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in
+                var latest = rootVC
+                while let next = latest.presentedViewController {
+                    if next is TVPiPRestoreHostingController { return }
+                    latest = next
+                }
+                presentFrom(latest)
+            }
+        } else {
+            presentFrom(topVC)
         }
     }
 }

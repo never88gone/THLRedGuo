@@ -21,6 +21,10 @@ final class PlayerPiPCoordinator {
         TVPictureInPictureCoordinator.shared.isStartingPiP
     }
 
+    var isRestoring: Bool {
+        TVPictureInPictureCoordinator.shared.isRestoring
+    }
+
     func register(
         player: AVPlayer?,
         drama: Drama,
@@ -42,25 +46,38 @@ final class PlayerPiPCoordinator {
         }
     }
 
-    func checkRestorePiP(dramaId: String) -> (player: AVPlayer, episode: Int, position: Double, plan: PlaybackPlan?, hasRestoreHandler: Bool)? {
-        guard (isPiPActive || isStartingPiP),
-              let activePipPlayer = TVPictureInPictureCoordinator.shared.activePlayer,
-              let session = TVPictureInPictureCoordinator.shared.currentSession,
+    func registerActiveAudioPlayer(_ player: AVPlayer) {
+        TVPictureInPictureCoordinator.shared.registerActiveAudioPlayer(player)
+    }
+
+    func checkRestorePiP(dramaId: String, requestedEpisodeIndex: Int? = nil) -> (player: AVPlayer, episode: Int, position: Double, plan: PlaybackPlan?, hasRestoreHandler: Bool)? {
+        let coordinator = TVPictureInPictureCoordinator.shared
+        guard (isPiPActive || isStartingPiP || coordinator.isRestoring),
+              let activePipPlayer = coordinator.activePlayer,
+              let session = coordinator.currentSession,
               session.drama.id == dramaId else { return nil }
+
+        // 若并非系统画中画恢复请求，且用户在详情页显式点了另一集，则走切集停止旧小窗，而非强行切回旧集
+        if !coordinator.isRestoring,
+           let requestedEpisodeIndex,
+           requestedEpisodeIndex != session.episodeIndex {
+            return nil
+        }
 
         let currentSeconds = CMTimeGetSeconds(activePipPlayer.currentTime())
         let position = (currentSeconds.isFinite && currentSeconds >= 0) ? currentSeconds : session.currentPosition
-        let hasHandler = TVPictureInPictureCoordinator.shared.hasRestoreCompletionHandler
-        TVPictureInPictureCoordinator.shared.beginRestoreTransfer()
+        let hasHandler = coordinator.hasRestoreCompletionHandler
+        coordinator.beginRestoreTransfer()
         if !hasHandler {
-            TVPictureInPictureCoordinator.shared.stopPictureInPicture(preservePlayerForRestore: true)
+            coordinator.stopPictureInPicture(preservePlayerForRestore: true)
         }
         return (activePipPlayer, session.episodeIndex, position, session.playbackPlan, hasHandler)
     }
 
-    func stopCompetingPiPIfNeeded(forDramaId dramaId: String, activePlayerCandidate: AVPlayer? = nil) {
+    func stopCompetingPiPIfNeeded(forDramaId dramaId: String, episodeIndex: Int? = nil, activePlayerCandidate: AVPlayer? = nil) {
         TVPictureInPictureCoordinator.shared.stopIfActiveForDifferentPlayback(
             dramaId: dramaId,
+            episodeIndex: episodeIndex,
             activePlayerCandidate: activePlayerCandidate
         )
     }

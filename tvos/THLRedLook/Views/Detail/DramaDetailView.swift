@@ -372,10 +372,13 @@ public struct DramaDetailView: View {
             returningEpisode = nil
             DispatchQueue.main.async { returningEpisode = number }
         }) { wrapper in
-            if let detail = viewModel.detail {
+            let sessionFallback = TVPictureInPictureCoordinator.shared.currentSession
+            let resolvedDrama = viewModel.detail?.drama ?? currentDrama
+            let resolvedEpisodes = viewModel.detail?.episodes ?? (sessionFallback?.drama.id == currentDrama.id ? (sessionFallback?.allEpisodes ?? []) : [])
+            if !resolvedEpisodes.isEmpty {
                 TVPlayerView(
-                    drama: detail.drama,
-                    episodes: detail.episodes,
+                    drama: resolvedDrama,
+                    episodes: resolvedEpisodes,
                     initialEpisodeIndex: wrapper.index,
                     initialPosition: resumePosition,
                     onDismiss: {
@@ -401,7 +404,11 @@ public struct DramaDetailView: View {
             }
         }
         .onReceive(TVPictureInPictureCoordinator.shared.$shouldRestoreFullScreen) { shouldRestore in
-            guard shouldRestore, let session = TVPictureInPictureCoordinator.shared.currentSession else { return }
+            guard shouldRestore,
+                  !showingAnchorDetail,
+                  !viewModel.needsLoginForReserve,
+                  playingEpisodeIndex == nil,
+                  let session = TVPictureInPictureCoordinator.shared.currentSession else { return }
             if session.drama.id == viewModel.drama.id {
                 NSLog("🎯 [DramaDetailView] 接管画中画恢复全屏: drama='%@', episode=%d", session.drama.title, session.episodeIndex)
                 TVPictureInPictureCoordinator.shared.markRestoreHandled()
@@ -463,17 +470,23 @@ public struct DramaDetailView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $viewModel.needsLoginForReserve, onDismiss: {
-            if accountLibrary.loggedIn {
-                Task { try? await accountLibrary.loadSocial(currentDrama) }
-            }
-        }) {
-            TVLoginOptionsView()
+        .background {
+            TVColors.clear
+                .fullScreenCover(isPresented: $viewModel.needsLoginForReserve, onDismiss: {
+                    if accountLibrary.loggedIn {
+                        Task { try? await accountLibrary.loadSocial(currentDrama) }
+                    }
+                }) {
+                    TVLoginOptionsView()
+                }
         }
-        .fullScreenCover(isPresented: $showingAnchorDetail) {
-            if let anchor = currentAnchor {
-                AnchorDetailView(anchor: anchor, relatedDrama: currentDrama)
-            }
+        .background {
+            TVColors.clear
+                .fullScreenCover(isPresented: $showingAnchorDetail) {
+                    if let anchor = currentAnchor {
+                        AnchorDetailView(anchor: anchor, relatedDrama: currentDrama)
+                    }
+                }
         }
         .onExitCommand {
             guard playingEpisodeIndex == nil, Date().timeIntervalSince(playerDismissedAt) > 0.5 else { return }

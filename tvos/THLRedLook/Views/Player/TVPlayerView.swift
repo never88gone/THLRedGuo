@@ -205,7 +205,7 @@ public struct TVPlayerView: View {
             }
         }
         .onChange(of: pipCoordinator.isPictureInPictureActive) { _, active in
-            guard active, isPlayerPresented, feedActions == nil,
+            guard active, !pipCoordinator.isRestoring, isPlayerPresented, feedActions == nil,
                   pipCoordinator.currentSession?.drama.id == drama.id else { return }
             handleExit()
         }

@@ -34,8 +34,11 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
     public var hasRestoreCompletionHandler: Bool { restoreCompletionHandler != nil }
 
     private var restoreCompletionHandler: ((Bool) -> Void)?
+    private var restoreTimeoutWorkItem: DispatchWorkItem?
     private var progressSaveTimer: Timer?
     @Published public private(set) var isRestoring: Bool = false
+    @Published public private(set) var hasTransferredPlayerToForeground: Bool = false
+    private weak var activeForegroundPlayer: AVPlayer?
     private var isSwitchingNextEpisodeInPiP: Bool = false
 
     public override init() {
@@ -186,24 +189,46 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
         NSLog("🎬 [TVPiPCoordinator] 通过局部控制器启动系统画中画")
     }
 
-    public func stopIfActiveForDifferentPlayback(dramaId: String, activePlayerCandidate: AVPlayer? = nil) {
-        guard isPictureInPictureActive || isStartingPiP else { return }
-        if isRestoring {
-            if let currentId = currentSession?.drama.id, currentId == dramaId { return }
-            if let candidate = activePlayerCandidate, candidate === activePlayer { return }
+    public func stopIfActiveForDifferentPlayback(
+        dramaId: String,
+        episodeIndex: Int? = nil,
+        activePlayerCandidate: AVPlayer? = nil
+    ) {
+        let hasActiveOrDanglingPiP = isPictureInPictureActive || isStartingPiP || (isRestoring && activePlayer != nil)
+        guard hasActiveOrDanglingPiP else { return }
+        if let candidate = activePlayerCandidate, candidate === activePlayer {
+            if episodeIndex == nil || currentSession?.episodeIndex == episodeIndex {
+                return
+            }
         }
         stopPictureInPicture(preservePlayerForRestore: false)
     }
 
+    /// 注册当前正在前台发声的播放器，并立即关停任何竞争性的其他有声播放器实例
+    public func registerActiveAudioPlayer(_ player: AVPlayer) {
+        if let prevForeground = activeForegroundPlayer, prevForeground !== player {
+            prevForeground.pause()
+            prevForeground.replaceCurrentItem(with: nil)
+        }
+        if let pipPlayer = activePlayer, pipPlayer !== player {
+            stopPictureInPicture(preservePlayerForRestore: false)
+        }
+        activeForegroundPlayer = player
+    }
+
     public func beginRestoreTransfer() {
         isRestoring = true
+        hasTransferredPlayerToForeground = true
+        restoreTimeoutWorkItem?.cancel()
+        restoreTimeoutWorkItem = nil
     }
 
     public func stopPictureInPicture(preservePlayerForRestore: Bool = false) {
         if preservePlayerForRestore {
             isRestoring = true
+            hasTransferredPlayerToForeground = true
         }
-        let restoring = preservePlayerForRestore || isRestoring
+        let restoring = preservePlayerForRestore || (isRestoring && hasTransferredPlayerToForeground)
         globalHostView?.pipController?.stopPictureInPicture()
         if activeController !== globalHostView?.pipController {
             activeController?.stopPictureInPicture()
@@ -212,8 +237,20 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
         isStartingPiP = false
 
         if !restoring {
-            // 主动停止且非全屏恢复时，立即停止音频与播放器，消除残留声音
+            // 主动停止或恢复失败/改播新视频时，立即停止音频、清空回调并释放旧播放器，杜绝双声音
+            restoreTimeoutWorkItem?.cancel()
+            restoreTimeoutWorkItem = nil
+            isRestoring = false
+            hasTransferredPlayerToForeground = false
+            shouldRestoreFullScreen = false
+            if let completion = restoreCompletionHandler {
+                restoreCompletionHandler = nil
+                completion(false)
+            }
             stopPeriodicProgressSaving()
+            if activeForegroundPlayer === activePlayer {
+                activeForegroundPlayer = nil
+            }
             activePlayer?.pause()
             activePlayer?.replaceCurrentItem(with: nil)
             globalHostView?.detachPlayer()
@@ -235,14 +272,18 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
     }
 
     public func completeRestore(success: Bool) {
+        restoreTimeoutWorkItem?.cancel()
+        restoreTimeoutWorkItem = nil
         shouldRestoreFullScreen = false
         if let completion = restoreCompletionHandler {
-            completion(success)
             restoreCompletionHandler = nil
+            completion(success)
         }
-        // 仅当恢复失败时立即重置 isRestoring；成功时保留到 didStopPictureInPicture 回调，防止系统结束小窗时误停新挂载的播放器
-        if !success {
+        if success {
+            hasTransferredPlayerToForeground = true
+        } else {
             isRestoring = false
+            hasTransferredPlayerToForeground = false
         }
     }
 
@@ -328,26 +369,36 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
     }
 
     public func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        NSLog("🎬 [TVPiPCoordinator] 画中画已退出 (isRestoring=%@)", String(describing: isRestoring))
-        let wasRestoring = isRestoring
+        NSLog("🎬 [TVPiPCoordinator] 画中画已退出 (isRestoring=%@, transferred=%@)", String(describing: isRestoring), String(describing: hasTransferredPlayerToForeground))
+        let wasTransferred = isRestoring && hasTransferredPlayerToForeground
+        restoreTimeoutWorkItem?.cancel()
+        restoreTimeoutWorkItem = nil
         isPictureInPictureActive = false
         isStartingPiP = false
         isRestoring = false
+        hasTransferredPlayerToForeground = false
         shouldRestoreFullScreen = false
         stopPeriodicProgressSaving()
         globalHostView?.detachPlayer()
 
         let restoredPlayer = activePlayer
-        if !wasRestoring {
-            // 用户从小窗直接点击关闭或者系统停止小窗，保存历史记录并彻底暂停清理播放器，杜绝声音残留
+        if !wasTransferred {
+            // 若未能成功把播放器移交至前台（用户主动关闭小窗，或系统恢复回调超时/失败），必须暂停并销毁旧播放器
+            if let completion = restoreCompletionHandler {
+                restoreCompletionHandler = nil
+                completion(false)
+            }
             saveCurrentProgressToStore()
+            if activeForegroundPlayer === activePlayer {
+                activeForegroundPlayer = nil
+            }
             activePlayer?.pause()
             activePlayer?.replaceCurrentItem(with: nil)
         }
         activePlayer = nil
         activeController = nil
         currentSession = nil
-        if wasRestoring, let restoredPlayer {
+        if wasTransferred, let restoredPlayer {
             NotificationCenter.default.post(name: Self.didFinishRestoreNotification, object: restoredPlayer)
         }
     }
@@ -357,9 +408,67 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
         NSLog("🎬 [TVPiPCoordinator] 收到从小窗全屏恢复请求")
+        restoreTimeoutWorkItem?.cancel()
         isRestoring = true
+        hasTransferredPlayerToForeground = false
         restoreCompletionHandler = completionHandler
         shouldRestoreFullScreen = true
+
+        let timeout = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRestoring, !self.hasTransferredPlayerToForeground, self.restoreCompletionHandler != nil else { return }
+                NSLog("⚠️ [TVPiPCoordinator] 全屏恢复超时未完成UI切换，终止恢复标记并允许安全重入")
+                self.completeRestore(success: false)
+            }
+        }
+        restoreTimeoutWorkItem = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: timeout)
+    }
+
+    func simulatePiPActiveForTesting() {
+        isStartingPiP = false
+        isPictureInPictureActive = true
+    }
+
+    func simulateRestoreRequestForTesting(_ completionHandler: @escaping (Bool) -> Void) {
+        restoreTimeoutWorkItem?.cancel()
+        isRestoring = true
+        hasTransferredPlayerToForeground = false
+        restoreCompletionHandler = completionHandler
+        shouldRestoreFullScreen = true
+    }
+
+    func simulatePiPDidStopForTesting() {
+        let wasTransferred = isRestoring && hasTransferredPlayerToForeground
+        restoreTimeoutWorkItem?.cancel()
+        restoreTimeoutWorkItem = nil
+        isPictureInPictureActive = false
+        isStartingPiP = false
+        isRestoring = false
+        hasTransferredPlayerToForeground = false
+        shouldRestoreFullScreen = false
+        stopPeriodicProgressSaving()
+        globalHostView?.detachPlayer()
+
+        let restoredPlayer = activePlayer
+        if !wasTransferred {
+            if let completion = restoreCompletionHandler {
+                restoreCompletionHandler = nil
+                completion(false)
+            }
+            saveCurrentProgressToStore()
+            if activeForegroundPlayer === activePlayer {
+                activeForegroundPlayer = nil
+            }
+            activePlayer?.pause()
+            activePlayer?.replaceCurrentItem(with: nil)
+        }
+        activePlayer = nil
+        activeController = nil
+        currentSession = nil
+        if wasTransferred, let restoredPlayer {
+            NotificationCenter.default.post(name: Self.didFinishRestoreNotification, object: restoredPlayer)
+        }
     }
 
     // MARK: - 内部进度保存与生命周期支持

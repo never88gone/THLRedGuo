@@ -160,13 +160,18 @@ public final class PlayerViewModel: ObservableObject {
 
     @discardableResult
     public func restoreFromPictureInPictureIfActive() -> Bool {
-        guard pipCoordinator.isPiPActive || pipCoordinator.isStartingPiP else { return false }
-        guard let restored = pipCoordinator.checkRestorePiP(dramaId: drama.id) else { return false }
+        guard pipCoordinator.isPiPActive || pipCoordinator.isStartingPiP || pipCoordinator.isRestoring else { return false }
+        guard let restored = pipCoordinator.checkRestorePiP(dramaId: drama.id, requestedEpisodeIndex: currentEpisodeIndex) else { return false }
+        playbackGeneration += 1
+        preparationTask?.cancel()
+        preparationTask = nil
+        recoveryCoordinator.cancel()
         currentTime = restored.position
         currentEpisodeIndex = restored.episode
         if let p = restored.plan { plan = p; selectedQuality = p.quality }
         playIntent = true
         isLoading = false; isSeamlessTransitioning = false; errorMessage = nil
+        pipCoordinator.registerActiveAudioPlayer(restored.player)
         startPlaybackWithPlayer(restored.player, seekTo: 0, alreadyPrerolled: true)
         isPlaying = (restored.player.timeControlStatus == .playing)
         if restored.player.timeControlStatus == .paused {
@@ -195,7 +200,7 @@ public final class PlayerViewModel: ObservableObject {
             return
         }
 
-        pipCoordinator.stopCompetingPiPIfNeeded(forDramaId: drama.id)
+        pipCoordinator.stopCompetingPiPIfNeeded(forDramaId: drama.id, episodeIndex: currentEpisodeIndex)
 
         if let preloaded = initialPreloadedPlan, preloaded.isReusable(), !allEpisodes.isEmpty,
            let poolPlayer = VideoCacheManager.shared.takePlayer(for: preloaded.url, namespace: "feed") {
@@ -211,6 +216,10 @@ public final class PlayerViewModel: ObservableObject {
 
     public func onDisappear() {
         if pipCoordinator.isPiPActive || pipCoordinator.isStartingPiP {
+            playbackGeneration += 1; preparationTask?.cancel(); preparationTask = nil
+            recoveryCoordinator.cancel()
+            prefetchCoordinator.clearPreloaded(currentDecryptedURL: decryptedURL)
+            observerManager.release()
             isVisible = false; saveCurrentProgress(force: true)
             progressTracker.stopTimer(); visibilityCoordinator.invalidate()
             return
@@ -240,7 +249,7 @@ public final class PlayerViewModel: ObservableObject {
 
     private func beginPlayback(episodeIndex: Int, seekTo: Double, recovering: Bool, preserveIntent: Bool = false) async {
         guard !closed, episodeIndex > 0, seekTo.isFinite else { return }
-        pipCoordinator.stopCompetingPiPIfNeeded(forDramaId: drama.id, activePlayerCandidate: player)
+        pipCoordinator.stopCompetingPiPIfNeeded(forDramaId: drama.id, episodeIndex: episodeIndex, activePlayerCandidate: player)
         prepareForSeamlessTransition()
         saveCurrentProgress(force: true)
         playbackGeneration += 1
@@ -356,6 +365,7 @@ public final class PlayerViewModel: ObservableObject {
     func startPlaybackWithItem(item: AVPlayerItem, seekTo: Double) {
         observerManager.release()
         let av = player ?? AVPlayer(playerItem: item)
+        pipCoordinator.registerActiveAudioPlayer(av)
         if player != nil { av.pause(); av.rate = 0; av.replaceCurrentItem(with: item) }
         else { av.automaticallyWaitsToMinimizeStalling = true; player = av }
         setupObserver(av: av, item: item, seekTo: seekTo)
@@ -367,6 +377,7 @@ public final class PlayerViewModel: ObservableObject {
             oldPlayer.pause()
             oldPlayer.replaceCurrentItem(with: nil)
         }
+        pipCoordinator.registerActiveAudioPlayer(cachedPlayer)
         cachedPlayer.isMuted = false
         cachedPlayer.volume = 1.0
         cachedPlayer.automaticallyWaitsToMinimizeStalling = true
