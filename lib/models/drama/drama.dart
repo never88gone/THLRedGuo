@@ -53,6 +53,8 @@ class Drama {
     this.onlineDate = '',
     this.tags = const [],
     this.releaseStatus = '',
+    this.contentType,
+    this.itemType,
   }) : vipStatus = vip;
 
   final String id;
@@ -73,6 +75,8 @@ class Drama {
   final String onlineDate;
   final List<String> tags;
   final String releaseStatus;
+  final int? contentType;
+  final int? itemType;
   String get releaseLabel => switch (releaseStatus) {
     'finished' || 'completed' => '已完结',
     'ongoing' => '连载中',
@@ -145,6 +149,8 @@ class Drama {
       onlineDate: json['onlineDate'] as String? ?? '',
       tags: tags,
       releaseStatus: json['releaseStatus'] as String? ?? '',
+      contentType: _positiveIntOrNull(json['contentType']),
+      itemType: _positiveIntOrNull(json['itemType']),
     );
   }
 
@@ -164,6 +170,8 @@ class Drama {
     'onlineDate': onlineDate,
     'tags': tags,
     'releaseStatus': releaseStatus,
+    if (contentType != null) 'contentType': contentType,
+    if (itemType != null) 'itemType': itemType,
   };
 
   Drama merge(Drama fresh) {
@@ -205,7 +213,14 @@ class Drama {
           fresh.releaseStatus.isEmpty || fresh.releaseStatus == 'unknown'
           ? releaseStatus
           : fresh.releaseStatus,
+      contentType: fresh.contentType ?? contentType,
+      itemType: fresh.itemType ?? itemType,
     );
+  }
+
+  static int? _positiveIntOrNull(Object? value) {
+    final parsed = intValue(value);
+    return parsed > 0 ? parsed : null;
   }
 
   static bool _isPlaceholderTitle(String value) {

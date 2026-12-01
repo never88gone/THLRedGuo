@@ -70,19 +70,8 @@ class _AccountScreenState extends State<AccountScreen> {
   late final reservedComing =
       HongguoCollectionController<HongguoSubscribeItem>(
         session: account,
-        request: (offset, _) async {
-          final page = await service.subscribedDramas(
-            offset: offset,
-            isOnline: false,
-          );
-          if (widget.service == null) {
-            HongguoAccountSocial.shared.syncSubscribedItems(
-              page.items,
-              replace: offset == 0,
-            );
-          }
-          return page;
-        },
+        request: (offset, _) =>
+            service.subscribedDramas(offset: offset, isOnline: false),
         keyOf: (row) => '${row.isOnline ? "on" : "pre"}:${row.id}',
       );
   late final reservedOnline = HongguoCollectionController<HongguoSubscribeItem>(

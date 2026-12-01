@@ -1,9 +1,7 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../models/catalog/models.dart';
 import 'hongguo_account_service.dart';
 import 'hongguo_account_session.dart';
-import 'hongguo_collection_models.dart';
 import 'hongguo_social_models.dart';
 
 class HongguoAccountSocial extends ChangeNotifier {
@@ -18,19 +16,12 @@ class HongguoAccountSocial extends ChangeNotifier {
   final _snapshots = <String, HongguoSocialSnapshot>{};
   final _generations = <String, int>{};
   final _pending = <String>{};
-  final _subscribedIds = <String>{};
-  bool _subscribedLoaded = false;
-  Future<void>? _subscribedSync;
   Future<void> _writes = Future.value();
   bool get active => service.session.loggedIn;
   HongguoSocialSnapshot? snapshot(Drama drama) =>
       _snapshots[drama.cleanSourceId];
-  bool isSubscribed(Drama drama) {
-    if (!active) return false;
-    final id = drama.cleanSourceId;
-    return (_snapshots[id]?.onlineSubscribed ?? false) ||
-        _subscribedIds.contains(id);
-  }
+  bool isSubscribed(Drama drama) =>
+      active && (_snapshots[drama.cleanSourceId]?.onlineSubscribed ?? false);
   bool busy(Drama drama) => _pending.contains(drama.cleanSourceId);
   void _changed() {
     if (_revision != service.session.revision) {
@@ -38,45 +29,8 @@ class HongguoAccountSocial extends ChangeNotifier {
       _snapshots.clear();
       _pending.clear();
       _generations.clear();
-      _subscribedIds.clear();
-      _subscribedLoaded = false;
-      _subscribedSync = null;
       notifyListeners();
     }
-  }
-
-  void syncSubscribedItems(
-    Iterable<HongguoSubscribeItem> items, {
-    bool replace = false,
-  }) {
-    if (!active) return;
-    if (replace) {
-      _subscribedIds.clear();
-      _subscribedLoaded = true;
-    }
-    for (final item in items) {
-      if (!item.isOnline && item.subscribed && item.id.isNotEmpty) {
-        _subscribedIds.add(item.id);
-      }
-    }
-    for (final entry in _snapshots.entries.toList()) {
-      final snap = entry.value;
-      if (!snap.isOnline) {
-        final nextSub =
-            _subscribedIds.contains(entry.key) ||
-            (!replace && snap.onlineSubscribed);
-        if (snap.onlineSubscribed != nextSub) {
-          _snapshots[entry.key] = HongguoSocialSnapshot(
-            snap.episodes,
-            snap.creators,
-            creatorError: snap.creatorError,
-            onlineSubscribed: nextSub,
-            isOnline: snap.isOnline,
-          );
-        }
-      }
-    }
-    notifyListeners();
   }
 
   void markUnsubscribedIds(Iterable<String> ids) {
@@ -84,7 +38,6 @@ class HongguoAccountSocial extends ChangeNotifier {
     for (final raw in ids) {
       final id = raw.replaceFirst('hongguo:', '').trim();
       if (id.isEmpty) continue;
-      if (_subscribedIds.remove(id)) changed = true;
       final prev = _snapshots[id];
       if (prev != null && prev.onlineSubscribed) {
         _generations[id] = (_generations[id] ?? 0) + 1;
@@ -101,62 +54,6 @@ class HongguoAccountSocial extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  Future<void> ensureSubscribedIdsLoaded() {
-    if (!active) return Future.value();
-    if (_subscribedLoaded) return Future.value();
-    if (_subscribedSync != null) return _subscribedSync!;
-    final owner = _revision;
-    final task = () async {
-      var offset = 0;
-      final collected = <String>{};
-      for (var pageIndex = 0; pageIndex < 5; pageIndex++) {
-        if (!active || owner != service.session.revision) return;
-        try {
-          final page = await service.subscribedDramas(
-            offset: offset,
-            isOnline: false,
-          );
-          if (!active || owner != service.session.revision) return;
-          for (final item in page.items) {
-            if (!item.isOnline && item.subscribed && item.id.isNotEmpty) {
-              collected.add(item.id);
-            }
-          }
-          final nextOffset = page.nextOffset ?? offset;
-          if (!page.hasMore || nextOffset <= offset || pageIndex == 4) {
-            _subscribedIds
-              ..clear()
-              ..addAll(collected);
-            _subscribedLoaded = true;
-            for (final id in collected) {
-              final prev = _snapshots[id];
-              if (prev != null && !prev.onlineSubscribed) {
-                _snapshots[id] = HongguoSocialSnapshot(
-                  prev.episodes,
-                  prev.creators,
-                  creatorError: prev.creatorError,
-                  onlineSubscribed: true,
-                  isOnline: prev.isOnline,
-                );
-              }
-            }
-            notifyListeners();
-            return;
-          }
-          offset = nextOffset;
-        } catch (_) {
-          return;
-        }
-      }
-    }().whenComplete(() {
-      if (_revision == owner) {
-        _subscribedSync = null;
-      }
-    });
-    _subscribedSync = task;
-    return task;
-  }
-
   void _check(int revision) {
     if (!active || revision != service.session.revision) {
       throw const HongguoAccountFailure('账号已切换，请重新打开', 'CANCELLED');
@@ -166,49 +63,12 @@ class HongguoAccountSocial extends ChangeNotifier {
   Future<void> load(Drama drama) async {
     final owner = _revision, id = drama.cleanSourceId;
     final generation = _generations[id] ?? 0;
-    final isUpcoming =
-        drama.releaseStatus == 'upcoming' || drama.onlineDate.isNotEmpty;
     _check(owner);
-    final syncFuture = ensureSubscribedIdsLoaded();
-    try {
-      final result = await service.social(drama);
-      if (isUpcoming) await syncFuture;
-      _check(owner);
-      if ((_generations[id] ?? 0) == generation) {
-        if (result.onlineSubscribed) _subscribedIds.add(id);
-        final combined =
-            result.onlineSubscribed || _subscribedIds.contains(id);
-        _snapshots[id] = HongguoSocialSnapshot(
-          result.episodes,
-          result.creators,
-          creatorError: result.creatorError,
-          onlineSubscribed: combined,
-          isOnline: result.isOnline,
-        );
-        notifyListeners();
-      }
-      if (!isUpcoming) {
-        unawaited(syncFuture);
-      }
-    } catch (error) {
-      await syncFuture;
-      _check(owner);
-      if (isUpcoming || _subscribedLoaded || _subscribedIds.contains(id)) {
-        if ((_generations[id] ?? 0) == generation) {
-          final prev = _snapshots[id];
-          _snapshots[id] = HongguoSocialSnapshot(
-            prev?.episodes ?? const [],
-            prev?.creators ?? const [],
-            creatorError: prev?.creatorError,
-            onlineSubscribed:
-                _subscribedIds.contains(id) || (prev?.onlineSubscribed ?? false),
-            isOnline: prev?.isOnline ?? !isUpcoming,
-          );
-          notifyListeners();
-        }
-        return;
-      }
-      rethrow;
+    final result = await service.social(drama);
+    _check(owner);
+    if ((_generations[id] ?? 0) == generation) {
+      _snapshots[id] = result;
+      notifyListeners();
     }
   }
 
@@ -262,12 +122,6 @@ class HongguoAccountSocial extends ChangeNotifier {
 
   Future<void> subscribe(Drama drama, bool subscribed) => _write(drama, () async {
     await service.setDramaSubscribed(drama, subscribed);
-    final id = drama.cleanSourceId;
-    if (subscribed) {
-      _subscribedIds.add(id);
-    } else {
-      _subscribedIds.remove(id);
-    }
     final prev = snapshot(drama);
     return HongguoSocialSnapshot(
       prev?.episodes ?? const [],

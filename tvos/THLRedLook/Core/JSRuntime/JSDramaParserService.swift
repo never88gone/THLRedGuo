@@ -54,7 +54,10 @@ final class JSDramaParserService {
             return !lower.contains("vip") && !lower.contains("付费")
         }
 
-        return [
+        let rawContentType = (vod["vod_content_type"] as? NSNumber)?.intValue ?? (vod["content_type"] as? NSNumber)?.intValue ?? 0
+        let rawItemType = (vod["vod_item_type"] as? NSNumber)?.intValue ?? (vod["item_type"] as? NSNumber)?.intValue ?? 0
+
+        var dict: [String: Any] = [
             "id": vid.hasPrefix("\(sourceId):") ? vid : "\(sourceId):\(vid)",
             "source": sourceId,
             "sourceId": vid.hasPrefix("\(sourceId):") ? String(vid.dropFirst(sourceId.count + 1)) : vid,
@@ -70,6 +73,9 @@ final class JSDramaParserService {
             "releaseStatus": vod["vod_release_status"] as? String ?? remark,
             "vip": isHongguo ? false : (vod["vip"] as? Bool ?? false)
         ]
+        if rawContentType > 0 { dict["contentType"] = rawContentType }
+        if rawItemType > 0 { dict["itemType"] = rawItemType }
+        return dict
     }
 
     func playbackFailure(

@@ -214,12 +214,18 @@ final class HongguoAccountSocialService {
         account: HongguoAccountRecord?
     ) async throws {
         guard loggedIn else { throw HongguoAccountError.invalid }
+        let resolvedItemType = drama.itemType ?? (drama.contentType == 1007 ? 14 : 1)
+        var actionPayload: [String: String] = [
+            "itemId": drama.cleanSourceId,
+            "itemType": String(resolvedItemType),
+            "subscribe": subscribed ? "1" : "0"
+        ]
+        if let ct = drama.contentType, ct > 0 {
+            actionPayload["contentType"] = String(ct)
+        }
         _ = try await transportService.call(
             "subscribeAction",
-            payload: [
-                "itemId": drama.cleanSourceId,
-                "subscribe": subscribed ? "1" : "0"
-            ],
+            payload: actionPayload,
             owner: owner,
             attempt: attempt,
             existing: true,
@@ -282,9 +288,19 @@ final class HongguoAccountSocialService {
         account: HongguoAccountRecord?
     ) async throws -> HongguoSocialSnapshot {
         let revision = vault.snapshot.revision
+        var detailPayload: [String: String] = ["id": drama.cleanSourceId]
+        if let ct = drama.contentType, ct > 0 {
+            detailPayload["contentType"] = String(ct)
+        }
+        if drama.releaseStatus == "upcoming" || !drama.onlineDate.isEmpty {
+            detailPayload["isUpcoming"] = "true"
+        }
+        if !drama.releaseStatus.isEmpty {
+            detailPayload["releaseStatus"] = drama.releaseStatus
+        }
         let result = try await transportService.call(
             "socialDetail",
-            payload: ["id": drama.cleanSourceId],
+            payload: detailPayload,
             owner: owner,
             attempt: attempt,
             existing: true,

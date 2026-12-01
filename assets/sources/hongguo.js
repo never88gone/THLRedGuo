@@ -295,22 +295,61 @@ function signGorgon(rawQuery, bodyStr, nowMs) {
   return headers;
 }
 
+function rememberHongguoSeriesHint(id, contentType, itemType) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  if (!/^[1-9]\d{0,29}$/.test(key)) return;
+  const ct = Math.max(0, Math.floor(Number(contentType) || 0));
+  const it = Math.max(0, Math.floor(Number(itemType) || 0));
+  if (!ct && !it) return;
+  const map = (globalThis.__hongguoSeriesHints = globalThis.__hongguoSeriesHints || new Map());
+  const prev = map.get(key) || {};
+  const next = {
+    contentType: ct || prev.contentType || 0,
+    itemType: it || prev.itemType || (ct === 1007 ? 14 : 0)
+  };
+  if (map.has(key)) map.delete(key);
+  map.set(key, next);
+  while (map.size > 200) map.delete(map.keys().next().value);
+}
+
+function readHongguoSeriesHint(id) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  const map = globalThis.__hongguoSeriesHints;
+  return (map && map.get(key)) || null;
+}
+
+function parseHongguoSubscribeTypes(item, sub, isOnline) {
+  const schema = String((item && (item.detail_schema || item.schema)) || '');
+  const schemaMatch = /[?&]video_content_type=(\d+)/.exec(schema);
+  const rawCt = Math.max(0, Math.floor(Number((schemaMatch && schemaMatch[1]) || (sub && sub.content_type) || (item && item.content_type) || 0)));
+  const rawIt = Math.max(0, Math.floor(Number((item && item.item_type) || 0)));
+  const contentType = rawCt || (!isOnline ? (rawIt === 14 ? 1007 : 1002) : 0);
+  const itemType = rawIt || (contentType === 1007 ? 14 : 1);
+  return { contentType, itemType };
+}
+
 // 官方 App API 获取短剧详情及分集列表
-async function fetchAppDetail(seriesId) {
+async function fetchAppDetail(seriesId, contentType = 0) {
   const id = String(seriesId || '');
   if (!/^\d{10,}$/.test(id)) return null;
   const detailCache = (globalThis.__hongguoDetailCache = globalThis.__hongguoDetailCache || new Map());
   const cached = detailCache.get(id) || globalThis.__hongguoFeedDetails?.get(id);
   if (cached && Date.now() - cached.updated < 15 * 60 * 1000 &&
       Array.isArray(cached.data?.video_list) && cached.data.video_list.length >= Number(cached.data.episode_cnt || 1)) return cached.data;
-  const data = await HongguoApp.fetchAppDetailRaw(id);
+  const hint = readHongguoSeriesHint(id);
+  const ct = Math.max(0, Math.floor(Number(contentType || (hint && hint.contentType) || 0)));
+  const data = await HongguoApp.fetchAppDetailRaw(id, ct);
   const hasSeriesMeta = Boolean(data && (data.series_title || data.series_name || data.title));
   const isUpcoming = hasSeriesMeta &&
     Number(data.episode_cnt || 0) === 0 &&
-    Array.isArray(data.video_list) && data.video_list.length === 0 &&
+    (!Array.isArray(data.video_list) || data.video_list.length === 0) &&
     (typeof data.online_subscribed === 'boolean' || Number(data.series_status) === 1 || data.episode_right_text === '全0集');
   if (!data || (!isUpcoming && (!Array.isArray(data.video_list) || !data.video_list.length))) {
     throw Object.assign(new Error('官方接口暂未返回可用分集，请重试'), { code: 'MISSING_EPISODE' });
+  }
+  const respCt = Math.max(0, Math.floor(Number(data.content_type || ct || 0)));
+  if (respCt > 0) {
+    rememberHongguoSeriesHint(id, respCt, respCt === 1007 ? 14 : (hint && hint.itemType) || 1);
   }
   if (!isUpcoming) {
     detailCache.set(id, { data, updated: Date.now() });
@@ -628,41 +667,12 @@ async function detail(id) {
   let detailCategory = "";
   let detailHeat = "";
 
-  // 1. 优先调用官方 App API 获取权威分集数据与精准 vid，对部分报服务异常的待上线剧集回退 multi-detail
-  let appData = null;
-  try {
-    appData = await fetchAppDetail(cleanId);
-  } catch (err) {
-    try {
-      const multiResp = await HongguoApp.fetchAppDiscoveryRaw('/reading/bookapi/multi-detail/v1/', {
-        book_id: String(cleanId),
-        book_type: '2'
-      });
-      const rows = Array.isArray(multiResp && multiResp.data) ? multiResp.data : [];
-      const row = rows.find(r => r && String(r.book_id || r.series_id || '') === String(cleanId)) || rows[0];
-      const looksUpcoming = Boolean(
-        row &&
-        Number(row.serial_count || 0) === 0 &&
-        !String(row.first_chapter_item_id || '').trim() &&
-        (row.reservation_breach_status || row.schedule_publish_time || String(row.estimated_chapter_count || '') === '0')
-      );
-      if (!looksUpcoming) throw err;
-      appData = {
-        series_id: String(cleanId),
-        series_title: row.book_name || row.original_book_name || '',
-        series_cover: row.detail_page_thumb_url || row.thumb_url || '',
-        series_intro: row.book_abstract_v2 || row.abstract || '',
-        episode_cnt: 0,
-        accessible_episode_cnt: 0,
-        video_list: [],
-        series_status: 1,
-        episode_right_text: '全0集',
-        category_schema: row.category_schema || ''
-      };
-    } catch (_) {
-      throw err;
-    }
-  }
+  // 1. 直接调用官方 App API 获取权威详情与预约状态
+  const appData = await fetchAppDetail(cleanId);
+  let detailContentType = Math.max(0, Math.floor(Number(appData && appData.content_type || 0)));
+  const cachedHint = readHongguoSeriesHint(cleanId);
+  if (!detailContentType && cachedHint && cachedHint.contentType > 0) detailContentType = cachedHint.contentType;
+  let detailItemType = (cachedHint && cachedHint.itemType) || (detailContentType === 1007 ? 14 : 1);
   if (appData) {
     title = cleanText(appData.series_title || appData.series_name || appData.title);
     cover = cleanCoverUrl(appData.series_cover || appData.cover || "");
@@ -839,6 +849,8 @@ async function detail(id) {
         vod_category: detailCategory || "短剧",
         vod_tag: detailTags.join(","),
         vod_subscribed: onlineSubscribed,
+        vod_content_type: detailContentType,
+        vod_item_type: detailItemType,
         accessible_count: 0
       }
     ]
@@ -1210,7 +1222,19 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     if(!duration||!episode||count&&episode>count)throw new Error("账号进度参数无效");
     body={books:[{book_id:identity(payload.id),item_id:identity(payload.itemId),vid_index:episode,current_play_time:position,current_total_time:duration,episode_count:count,read_timestamp_ms:integer(payload.updatedAt),book_type:2,progress_rate:String(position/duration)}],write_mode:1};
   }
-  if(action==="socialDetail"||action==="libraryDetail")body={series_id:identity(payload.id)};
+  if(action==="socialDetail"||action==="libraryDetail") {
+    const sid=identity(payload.id);
+    const bizParam={video_id_type:1,source:5,detail_page_version:0};
+    if(action==="socialDetail") {
+      const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(sid):null;
+      const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+      const isUpcoming=payload.isUpcoming===true||String(payload.isUpcoming)==="true"||String(payload.releaseStatus||"").trim()==="upcoming";
+      const ct=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:(isUpcoming?1002:0));
+      body=ct>0?{series_id:sid,content_type:ct,biz_param:bizParam}:{series_id:sid,biz_param:bizParam};
+    } else {
+      body={series_id:sid,biz_param:bizParam};
+    }
+  }
   if(action==="creatorList")Object.assign(params,{series_id:identity(payload.id),list_type:3,count:50,offset:0});
   if(action==="followingCreators") {
     const count=integer(payload.count===undefined?20:payload.count);
@@ -1281,7 +1305,11 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
   }
   if(action==="subscribeAction") {
     const id=identity(payload.id||payload.itemId);
-    const itemType=payload.itemType!==undefined&&payload.itemType!==null&&String(payload.itemType)!==""?integer(payload.itemType):1;
+    const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(id):null;
+    const explicitIt=payload.itemType!==undefined&&payload.itemType!==null&&String(payload.itemType).trim()!==""?integer(payload.itemType):0;
+    const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+    const resolvedCt=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:0);
+    const itemType=explicitIt>0?explicitIt:(hint&&hint.itemType>0?hint.itemType:(resolvedCt===1007?14:1));
     const opType=(String(payload.subscribe)==="0"||String(payload.opType)==="2")?2:1;
     body={item_type:itemType,op_type:opType};
     customWireBody='{"item_id":'+id+',"item_type":'+itemType+',"op_type":'+opType+',"item_id_str":"'+id+'","shark_param":{"enter_from":"detail","previous_page":"detail","page_list":"ShortSeriesDetailActivity"}}';
@@ -1305,7 +1333,7 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
   return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
-},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id){const dev=await Ot();const signed=Ht(JSON.stringify({series_id:String(id)}),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);const result=await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v","/reading/bookapi/multi-detail/v1/"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
+},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id,contentType=0){const dev=await Ot();const biz={video_id_type:1,source:5,detail_page_version:0};const req=async ct=>{const body=ct>0?{series_id:String(id),content_type:ct,biz_param:biz}:{series_id:String(id),biz_param:biz};const signed=Ht(JSON.stringify(body),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);return await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);};const ct=Math.max(0,Math.floor(Number(contentType)||0));let result=await req(ct);if(Number(result.code||0)!==0&&!ct){result=await req(1002);}if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
   const tabs = response.search_tabs || [];
   const type = general ? 11 : 29;
   return tabs.find(tab => Number(tab.tab_type) === type)
@@ -2583,6 +2611,8 @@ spider.danmaku = function (id, startMs, durationMs) {
     const cats = Array.isArray(item.categories) ? item.categories.map(text).filter(Boolean) : [];
     const category = text(item.category) || cats[0] || '短剧';
     const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+    const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+    rememberHongguoSeriesHint(vid, contentType, itemType);
     return {
       vod_id: vid,
       vod_name: name,
@@ -2594,7 +2624,9 @@ spider.danmaku = function (id, startMs, durationMs) {
       vod_heat: reserveHeat,
       vod_category: category,
       vod_tag: tags.join(','),
-      vod_release_status: isOnline ? '' : 'upcoming'
+      vod_release_status: isOnline ? '' : 'upcoming',
+      vod_content_type: contentType,
+      vod_item_type: itemType
     };
   }
 
@@ -2754,11 +2786,15 @@ spider.danmaku = function (id, startMs, durationMs) {
         const upcoming = !episodes && !!video.subscribe_item;
         const playable = video.disable_play !== true && (!upcoming || episodes > 0);
         const status = upcoming ? '待上线' : (video.disable_play === true ? '暂不可播放' : '');
+        const ct = integer(video.content_type) || (upcoming ? 1002 : 0);
+        const it = integer(video.subscribe_item && video.subscribe_item.item_type) || (ct === 1007 ? 14 : 1);
+        if (ct > 0) rememberHongguoSeriesHint(vid, ct, it);
         rows.set(vid, {
           vod_id: vid, vod_name: text(video.title), vod_pic: cleanCoverUrl(text(video.cover)),
           vod_content: text(video.video_desc), vod_episodes: episodes,
           vod_remarks: episodes ? episodes + '集' : status,
           vod_release_status: upcoming ? 'upcoming' : '',
+          vod_content_type: ct, vod_item_type: it,
           season, playable, status
         });
       }
@@ -3182,7 +3218,10 @@ spider.accountParse = function (action, text) {
         || video.has_subscribed === true
         || video.is_subscribed === true
         || Boolean(subItem && (subItem.has_subscribed === true || subItem.is_subscribed === true));
-      return { id, episodes, onlineSubscribed, isOnline };
+      const contentType = Math.max(0, Math.floor(Number(video.content_type) || 0));
+      const itemType = contentType === 1007 ? 14 : 1;
+      if (contentType > 0) rememberHongguoSeriesHint(id, contentType, itemType);
+      return { id, episodes, onlineSubscribed, isOnline, contentType, itemType };
     }
     if (!data || typeof data !== 'object' || !['main_creator_user_list','hot_celebrity_user_list','celebrity_map_list'].some(key => key in data)) throw new Error('创作者列表格式已变化');
     const groups = Array.isArray(data.main_creator_user_list) ? data.main_creator_user_list : [];
@@ -3375,6 +3414,8 @@ spider.accountParse = function (action, text) {
       const cats = Array.isArray(item.categories) ? item.categories.map(plain).filter(Boolean) : [];
       const category = plain(item.category) || cats[0] || '短剧';
       const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+      const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+      rememberHongguoSeriesHint(id, contentType, itemType);
       list.push({
         id,
         title: name,
@@ -3388,7 +3429,9 @@ spider.accountParse = function (action, text) {
         releaseStatus: isOnline ? '' : 'upcoming',
         isOnline,
         subscribed: item.has_subscribed !== false && item.is_subscribed !== false && item.subscribed !== false,
-        schedulePublishTime: integer(item.schedule_publish_time || item.expected_publish_time)
+        schedulePublishTime: integer(item.schedule_publish_time || item.expected_publish_time),
+        contentType,
+        itemType
       });
     }
     return {

@@ -1218,7 +1218,15 @@ class HongguoAccountService {
     final revision = session.revision;
     final result = await _call(
       'socialDetail',
-      {'id': drama.cleanSourceId},
+      {
+        'id': drama.cleanSourceId,
+        if (drama.contentType != null && drama.contentType! > 0)
+          'contentType': drama.contentType,
+        if (drama.releaseStatus == 'upcoming' || drama.onlineDate.isNotEmpty)
+          'isUpcoming': true,
+        if (drama.releaseStatus.isNotEmpty)
+          'releaseStatus': drama.releaseStatus,
+      },
       null,
       revision,
     );
@@ -1296,7 +1304,11 @@ class HongguoAccountService {
       'subscribeAction',
       {
         'id': drama.cleanSourceId,
-        'itemType': 1,
+        'itemType': (drama.itemType != null && drama.itemType! > 0)
+            ? drama.itemType
+            : (drama.contentType == 1007 ? 14 : 1),
+        if (drama.contentType != null && drama.contentType! > 0)
+          'contentType': drama.contentType,
         'subscribe': subscribe ? '1' : '0',
       },
       null,

@@ -15,6 +15,8 @@ public struct Drama: Identifiable, Hashable, Codable {
     public let onlineDate: String
     public let tags: [String]
     public let releaseStatus: String
+    public let contentType: Int?
+    public let itemType: Int?
 
     public init(
         id: String,
@@ -30,7 +32,9 @@ public struct Drama: Identifiable, Hashable, Codable {
         views: String = "",
         onlineDate: String = "",
         tags: [String] = [],
-        releaseStatus: String = ""
+        releaseStatus: String = "",
+        contentType: Int? = nil,
+        itemType: Int? = nil
     ) {
         self.id = id
         self.source = source
@@ -50,6 +54,8 @@ public struct Drama: Identifiable, Hashable, Codable {
             return !lower.contains("vip") && !lower.contains("付费")
         } : tags
         self.releaseStatus = releaseStatus
+        self.contentType = (contentType ?? 0) > 0 ? contentType : nil
+        self.itemType = (itemType ?? 0) > 0 ? itemType : nil
     }
 
     public var cleanSourceId: String {
@@ -171,12 +177,14 @@ public struct Drama: Identifiable, Hashable, Codable {
             views: fresh.views.isEmpty ? views : fresh.views,
             onlineDate: fresh.onlineDate.isEmpty ? onlineDate : fresh.onlineDate,
             tags: mergedTags,
-            releaseStatus: fresh.releaseStatus.isEmpty ? releaseStatus : fresh.releaseStatus
+            releaseStatus: fresh.releaseStatus.isEmpty ? releaseStatus : fresh.releaseStatus,
+            contentType: fresh.contentType ?? contentType,
+            itemType: fresh.itemType ?? itemType
         )
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, source, sourceId, title, description, cover, episodes, category, vip, heat, views, onlineDate, tags, releaseStatus
+        case id, source, sourceId, title, description, cover, episodes, category, vip, heat, views, onlineDate, tags, releaseStatus, contentType, itemType
     }
 
     public init(from decoder: Decoder) throws {
@@ -209,5 +217,9 @@ public struct Drama: Identifiable, Hashable, Codable {
             return !lower.contains("vip") && !lower.contains("付费")
         } : rawTags
         self.releaseStatus = try container.decodeIfPresent(String.self, forKey: .releaseStatus) ?? ""
+        let decodedContentType = try container.decodeIfPresent(Int.self, forKey: .contentType) ?? 0
+        self.contentType = decodedContentType > 0 ? decodedContentType : nil
+        let decodedItemType = try container.decodeIfPresent(Int.self, forKey: .itemType) ?? 0
+        self.itemType = decodedItemType > 0 ? decodedItemType : nil
     }
 }

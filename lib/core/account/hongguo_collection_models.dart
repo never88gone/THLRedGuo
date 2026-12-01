@@ -73,6 +73,8 @@ class HongguoSubscribeItem {
     this.isOnline = false,
     this.subscribed = true,
     this.schedulePublishTime = 0,
+    this.contentType,
+    this.itemType,
   });
 
   final String id;
@@ -88,6 +90,8 @@ class HongguoSubscribeItem {
   final bool isOnline;
   final bool subscribed;
   final int schedulePublishTime;
+  final int? contentType;
+  final int? itemType;
 
   String get subtitle {
     if (isOnline && episodes > 0) return '已上线 · 全 $episodes 集';
@@ -109,6 +113,8 @@ class HongguoSubscribeItem {
     heat: heat,
     onlineDate: onlineDate,
     releaseStatus: isOnline ? '' : (releaseStatus.isEmpty ? 'upcoming' : releaseStatus),
+    contentType: contentType,
+    itemType: itemType,
   );
 
   factory HongguoSubscribeItem.fromJson(Map<String, dynamic> row) =>
@@ -129,5 +135,7 @@ class HongguoSubscribeItem {
         isOnline: row['isOnline'] == true,
         subscribed: row['subscribed'] != false,
         schedulePublishTime: (row['schedulePublishTime'] as num?)?.toInt() ?? 0,
+        contentType: (row['contentType'] as num?)?.toInt(),
+        itemType: (row['itemType'] as num?)?.toInt(),
       );
 }

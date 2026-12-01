@@ -257,28 +257,42 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.id), ["hongguo:f1", "hongguo:o1"])
     }
 
-    func testReservationListSyncOverridesMissingOrFalseSocialState() {
-        let model = HongguoAccountModel.shared
+    func testSubscribeItemAndDramaMergePreserveContentAndItemType() {
         let upcoming = Drama(
             id: "hongguo:7712340773387111448",
             source: "hongguo",
             sourceId: "7712340773387111448",
-            title: "待上线已预约同步测试",
+            title: "待上线预约透传测试",
+            cover: "",
+            episodes: 0,
+            onlineDate: "即将上线",
+            releaseStatus: "upcoming",
+            contentType: 1007,
+            itemType: 14
+        )
+        let detail = Drama(
+            id: "hongguo:7712340773387111448",
+            source: "hongguo",
+            sourceId: "7712340773387111448",
+            title: "待上线预约透传测试",
             cover: "",
             episodes: 0,
             onlineDate: "即将上线",
             releaseStatus: "upcoming"
         )
+        let merged = upcoming.merge(with: detail)
+        XCTAssertEqual(merged.contentType, 1007)
+        XCTAssertEqual(merged.itemType, 14)
+
         let item = HongguoSubscribeItem(row: [
             "id": "7712340773387111448",
-            "title": "待上线已预约同步测试",
+            "title": "待上线预约透传测试",
             "isOnline": false,
-            "subscribed": true
+            "subscribed": true,
+            "contentType": 1007,
+            "itemType": 14
         ])
-        XCTAssertNotNil(item)
-        if let item, model.loggedIn {
-            model.syncSubscribedItems([item], replace: true)
-            XCTAssertTrue(model.isDramaSubscribed(upcoming))
-        }
+        XCTAssertEqual(item?.drama.contentType, 1007)
+        XCTAssertEqual(item?.drama.itemType, 14)
     }
 }

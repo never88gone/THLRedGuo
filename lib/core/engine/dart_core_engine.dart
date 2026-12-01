@@ -767,6 +767,10 @@ class DartCoreEngine {
       'tags': cleanTags,
       'releaseStatus': vod['vod_release_status']?.toString() ?? '',
       'vip': isHongguo ? false : (vod['vip'] == true),
+      if ((intValue(vod['vod_content_type'] ?? vod['content_type'])) > 0)
+        'contentType': intValue(vod['vod_content_type'] ?? vod['content_type']),
+      if ((intValue(vod['vod_item_type'] ?? vod['item_type'])) > 0)
+        'itemType': intValue(vod['vod_item_type'] ?? vod['item_type']),
     };
   }
 
@@ -1009,6 +1013,18 @@ class DartCoreEngine {
       final vodStatus = spiderVod['vod_release_status']?.toString() ?? '';
       if (vodStatus.isNotEmpty) {
         fullDrama['releaseStatus'] = vodStatus;
+      }
+      final vodContentType = intValue(
+        spiderVod['vod_content_type'] ?? spiderVod['content_type'],
+      );
+      if (vodContentType > 0) {
+        fullDrama['contentType'] = vodContentType;
+      }
+      final vodItemType = intValue(
+        spiderVod['vod_item_type'] ?? spiderVod['item_type'],
+      );
+      if (vodItemType > 0) {
+        fullDrama['itemType'] = vodItemType;
       }
       final vodCategory = spiderVod['vod_category']?.toString() ?? '';
       if (vodCategory.isNotEmpty &&

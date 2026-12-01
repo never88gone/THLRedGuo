@@ -56,6 +56,8 @@ struct HongguoSubscribeItem: Identifiable {
         let cover = (row["cover"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let epCount = (row["episodes"] as? NSNumber)?.intValue ?? 0
         let tags = row["tags"] as? [String] ?? []
+        let rawContentType = (row["contentType"] as? NSNumber)?.intValue ?? 0
+        let rawItemType = (row["itemType"] as? NSNumber)?.intValue ?? 0
         drama = Drama(
             id: "hongguo:\(rawId)",
             source: "hongguo",
@@ -68,7 +70,9 @@ struct HongguoSubscribeItem: Identifiable {
             heat: heat,
             onlineDate: date,
             tags: tags,
-            releaseStatus: status
+            releaseStatus: status,
+            contentType: rawContentType > 0 ? rawContentType : nil,
+            itemType: rawItemType > 0 ? rawItemType : nil
         )
     }
 }
