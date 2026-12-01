@@ -25,6 +25,10 @@ final class PlayerPiPCoordinator {
         TVPictureInPictureCoordinator.shared.isRestoring
     }
 
+    var canReplaceContentInActivePiP: Bool {
+        TVPictureInPictureCoordinator.shared.canReplaceContentInActivePiP
+    }
+
     func register(
         player: AVPlayer?,
         drama: Drama,
@@ -48,6 +52,26 @@ final class PlayerPiPCoordinator {
 
     func registerActiveAudioPlayer(_ player: AVPlayer) {
         TVPictureInPictureCoordinator.shared.registerActiveAudioPlayer(player)
+    }
+
+    func replaceActivePiPContent(
+        with newItem: AVPlayerItem,
+        replacingCandidatePlayer: AVPlayer? = nil,
+        drama: Drama,
+        episodeIndex: Int,
+        allEpisodes: [Episode],
+        position: Double,
+        playbackPlan: PlaybackPlan?
+    ) -> AVPlayer? {
+        TVPictureInPictureCoordinator.shared.replaceActivePiPContent(
+            with: newItem,
+            replacingCandidatePlayer: replacingCandidatePlayer,
+            drama: drama,
+            episodeIndex: episodeIndex,
+            allEpisodes: allEpisodes,
+            position: position,
+            playbackPlan: playbackPlan
+        )
     }
 
     func checkRestorePiP(dramaId: String, requestedEpisodeIndex: Int? = nil) -> (player: AVPlayer, episode: Int, position: Double, plan: PlaybackPlan?, hasRestoreHandler: Bool)? {

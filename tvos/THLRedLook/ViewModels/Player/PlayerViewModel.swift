@@ -95,7 +95,8 @@ public final class PlayerViewModel: ObservableObject {
     public func startPictureInPicture() {
         guard isPictureInPictureSupported else { showToast("当前设备不支持系统画中画"); return }
         guard let p = self.player else { showToast("播放器准备中，请稍候..."); return }
-        showToast("已开启画中画，返回主界面可持续悬浮播放")
+        hideControls()
+        showToast("已开启画中画，按 Menu 返回主界面可持续悬浮播放")
         TVPictureInPictureCoordinator.shared.startPictureInPicture(
             player: p, drama: self.drama, currentEpisodeIndex: self.currentEpisodeIndex,
             allEpisodes: self.allEpisodes, initialPosition: self.currentTime, playbackPlan: self.plan
@@ -364,6 +365,19 @@ public final class PlayerViewModel: ObservableObject {
     }
     func startPlaybackWithItem(item: AVPlayerItem, seekTo: Double) {
         observerManager.release()
+        if pipCoordinator.canReplaceContentInActivePiP,
+           let replacedPlayer = pipCoordinator.replaceActivePiPContent(
+               with: item,
+               drama: drama,
+               episodeIndex: currentEpisodeIndex,
+               allEpisodes: allEpisodes,
+               position: seekTo,
+               playbackPlan: plan
+           ) {
+            self.player = replacedPlayer
+            setupObserver(av: replacedPlayer, item: item, seekTo: seekTo)
+            return
+        }
         let av = player ?? AVPlayer(playerItem: item)
         pipCoordinator.registerActiveAudioPlayer(av)
         if player != nil { av.pause(); av.rate = 0; av.replaceCurrentItem(with: item) }
@@ -372,6 +386,27 @@ public final class PlayerViewModel: ObservableObject {
     }
     private func startPlaybackWithPlayer(_ cachedPlayer: AVPlayer, seekTo: Double, alreadyPrerolled: Bool = false) {
         observerManager.release()
+        if pipCoordinator.canReplaceContentInActivePiP,
+           let item = cachedPlayer.currentItem {
+            let oldPlayer = self.player
+            if let oldPlayer, oldPlayer !== TVPictureInPictureCoordinator.shared.activePlayer, oldPlayer !== cachedPlayer {
+                oldPlayer.pause()
+                oldPlayer.replaceCurrentItem(with: nil)
+            }
+            if let replacedPlayer = pipCoordinator.replaceActivePiPContent(
+                with: item,
+                replacingCandidatePlayer: cachedPlayer,
+                drama: drama,
+                episodeIndex: currentEpisodeIndex,
+                allEpisodes: allEpisodes,
+                position: seekTo,
+                playbackPlan: plan
+            ), let replacedItem = replacedPlayer.currentItem {
+                self.player = replacedPlayer
+                setupObserver(av: replacedPlayer, item: replacedItem, seekTo: seekTo, alreadyPrerolled: false)
+                return
+            }
+        }
         let oldPlayer = self.player
         if let oldPlayer, oldPlayer !== cachedPlayer {
             oldPlayer.pause()
@@ -601,6 +636,12 @@ public final class PlayerViewModel: ObservableObject {
                 if let p = player { resumePlayerImmediately(p) }
             }
         } else {
+            if pipCoordinator.isPiPActive || pipCoordinator.isStartingPiP {
+                saveCurrentProgress(force: true)
+                samplePlaybackClock()
+                danmakuManager.updateActiveDanmakus(currentTime: currentTime, duration: duration, plan: plan)
+                return
+            }
             resumeAfterInterruption = playIntent; playIntent = false
             rawBuffering = false; bufferingDebounceTask?.cancel(); bufferingDebounceTask = nil
             player?.pause(); isPlaying = false; isBuffering = false

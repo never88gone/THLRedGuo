@@ -39,6 +39,7 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
     @Published public private(set) var isRestoring: Bool = false
     @Published public private(set) var hasTransferredPlayerToForeground: Bool = false
     private weak var activeForegroundPlayer: AVPlayer?
+    private var foregroundPresentations: [UUID: String] = [:]
     private var isSwitchingNextEpisodeInPiP: Bool = false
 
     public override init() {
@@ -189,13 +190,94 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
         NSLog("🎬 [TVPiPCoordinator] 通过局部控制器启动系统画中画")
     }
 
+    public var canReplaceContentInActivePiP: Bool {
+        (isPictureInPictureActive || isStartingPiP) && !isRestoring && activePlayer != nil
+    }
+
+    public func registerForegroundPresentation(token: UUID, dramaId: String) {
+        foregroundPresentations[token] = dramaId
+    }
+
+    public func unregisterForegroundPresentation(token: UUID) {
+        foregroundPresentations.removeValue(forKey: token)
+    }
+
+    public func hasForegroundPresentation(forDramaId dramaId: String) -> Bool {
+        foregroundPresentations.values.contains(dramaId)
+    }
+
+    /// 使用新播放视频内容无缝替换当前活跃画中画中的视频，保持画中画持续开启且全局仅保留单一播放器
+    @discardableResult
+    public func replaceActivePiPContent(
+        with newItem: AVPlayerItem,
+        replacingCandidatePlayer: AVPlayer? = nil,
+        drama: Drama,
+        episodeIndex: Int,
+        allEpisodes: [Episode],
+        position: Double = 0,
+        playbackPlan: PlaybackPlan? = nil
+    ) -> AVPlayer? {
+        guard canReplaceContentInActivePiP, let hostPlayer = activePlayer else { return nil }
+
+        if currentSession?.drama.id != drama.id || currentSession?.episodeIndex != episodeIndex {
+            saveCurrentProgressToStore()
+        }
+
+        let itemToAttach: AVPlayerItem
+        if let candidate = replacingCandidatePlayer, candidate !== hostPlayer {
+            candidate.pause()
+            candidate.replaceCurrentItem(with: nil)
+            // 同一 AVPlayerItem 实例在 AVFoundation 中终身仅能绑定一个 AVPlayer，从预热/缓存播放器切换进画中画宿主时需基于同源 AVAsset 重建未绑定 item
+            itemToAttach = AVPlayerItem(asset: newItem.asset)
+        } else {
+            itemToAttach = newItem
+        }
+
+        if let prevForeground = activeForegroundPlayer, prevForeground !== hostPlayer {
+            prevForeground.pause()
+            prevForeground.replaceCurrentItem(with: nil)
+        }
+
+        if let host = globalHostView {
+            if host.playerLayer.player !== hostPlayer {
+                host.attachPlayer(hostPlayer)
+            }
+            if let globalPip = host.pipController {
+                self.activeController = globalPip
+                globalPip.delegate = self
+            }
+        }
+
+        hostPlayer.isMuted = false
+        hostPlayer.volume = 1.0
+        hostPlayer.pause()
+        hostPlayer.rate = 0
+        if hostPlayer.currentItem !== itemToAttach {
+            hostPlayer.replaceCurrentItem(with: itemToAttach)
+        }
+
+        currentSession = TVPictureInPictureSession(
+            drama: drama,
+            episodeIndex: episodeIndex,
+            allEpisodes: allEpisodes,
+            currentPosition: position,
+            playbackPlan: playbackPlan
+        )
+        activeForegroundPlayer = hostPlayer
+        NSLog("🎬 [TVPiPCoordinator] 已用新视频替换当前画中画内容: drama='%@', episode=%d", drama.title, episodeIndex)
+        return hostPlayer
+    }
+
     public func stopIfActiveForDifferentPlayback(
         dramaId: String,
         episodeIndex: Int? = nil,
         activePlayerCandidate: AVPlayer? = nil
     ) {
-        let hasActiveOrDanglingPiP = isPictureInPictureActive || isStartingPiP || (isRestoring && activePlayer != nil)
-        guard hasActiveOrDanglingPiP else { return }
+        if canReplaceContentInActivePiP {
+            return
+        }
+        let hasDanglingRestorePiP = isRestoring && activePlayer != nil
+        guard hasDanglingRestorePiP || isPictureInPictureActive || isStartingPiP else { return }
         if let candidate = activePlayerCandidate, candidate === activePlayer {
             if episodeIndex == nil || currentSession?.episodeIndex == episodeIndex {
                 return
@@ -423,6 +505,10 @@ public final class TVPictureInPictureCoordinator: NSObject, ObservableObject, AV
         }
         restoreTimeoutWorkItem = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: timeout)
+    }
+
+    func clearForegroundPresentationsForTesting() {
+        foregroundPresentations.removeAll()
     }
 
     func simulatePiPActiveForTesting() {

@@ -27,6 +27,7 @@ public struct TVPlayerView: View {
     @State private var quickSeekHideWorkItem: DispatchWorkItem?
     @State private var initialScrubPosition: Double = 0
     @State private var isScrubbing: Bool = false
+    @State private var presentationToken = UUID()
 
     public init(
         drama: Drama,
@@ -140,6 +141,7 @@ public struct TVPlayerView: View {
         .focusSection()
         .onAppear {
             isPlayerPresented = true
+            pipCoordinator.registerForegroundPresentation(token: presentationToken, dramaId: drama.id)
             if feedActions != nil {
                 viewModel.restoreSavedProgress()
                 viewModel.onFeedEndReached = { [weak viewModel] in
@@ -151,6 +153,7 @@ public struct TVPlayerView: View {
         }
         .onDisappear {
             isPlayerPresented = false
+            pipCoordinator.unregisterForegroundPresentation(token: presentationToken)
             viewModel.onDisappear()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -187,7 +190,8 @@ public struct TVPlayerView: View {
                 viewModel.showControls()
             }
         }
-        .onChange(of: drama.id) { _, _ in
+        .onChange(of: drama.id) { _, newId in
+            pipCoordinator.registerForegroundPresentation(token: presentationToken, dramaId: newId)
             Task {
                 await viewModel.switchFeedDrama(
                     drama: drama,
@@ -203,11 +207,6 @@ public struct TVPlayerView: View {
                 quickSeekHideWorkItem?.cancel()
                 showQuickSeekIndicator = false
             }
-        }
-        .onChange(of: pipCoordinator.isPictureInPictureActive) { _, active in
-            guard active, !pipCoordinator.isRestoring, isPlayerPresented, feedActions == nil,
-                  pipCoordinator.currentSession?.drama.id == drama.id else { return }
-            handleExit()
         }
         .onReceive(pipCoordinator.$shouldRestoreFullScreen) { shouldRestore in
             guard shouldRestore, isPlayerPresented,

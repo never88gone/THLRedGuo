@@ -408,7 +408,8 @@ public struct DramaDetailView: View {
                   !showingAnchorDetail,
                   !viewModel.needsLoginForReserve,
                   playingEpisodeIndex == nil,
-                  let session = TVPictureInPictureCoordinator.shared.currentSession else { return }
+                  let session = TVPictureInPictureCoordinator.shared.currentSession,
+                  !TVPictureInPictureCoordinator.shared.hasForegroundPresentation(forDramaId: session.drama.id) else { return }
             if session.drama.id == viewModel.drama.id {
                 NSLog("🎯 [DramaDetailView] 接管画中画恢复全屏: drama='%@', episode=%d", session.drama.title, session.episodeIndex)
                 TVPictureInPictureCoordinator.shared.markRestoreHandled()

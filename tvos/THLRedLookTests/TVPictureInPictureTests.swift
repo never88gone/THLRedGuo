@@ -10,6 +10,14 @@ final class TVPictureInPictureTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         coordinator = TVPictureInPictureCoordinator.shared
+        coordinator.stopPictureInPicture(preservePlayerForRestore: false)
+        coordinator.clearForegroundPresentationsForTesting()
+    }
+
+    override func tearDown() async throws {
+        coordinator.stopPictureInPicture(preservePlayerForRestore: false)
+        coordinator.clearForegroundPresentationsForTesting()
+        try await super.tearDown()
     }
 
     func testCoordinatorInitialState() {
@@ -215,39 +223,54 @@ final class TVPictureInPictureTests: XCTestCase {
         XCTAssertNotNil(player.currentItem, "恢复全屏绝不能清空原 AVPlayer 的 currentItem 导致黑屏")
     }
 
-    func testStartingDifferentVideoStopsCompetingPiPToPreventDualPlayback() {
-        let item = AVPlayerItem(url: URL(string: "https://example.com/pip_competing.mp4")!)
-        let player = AVPlayer(playerItem: item)
+    func testPlayingAnotherVideoReplacesActivePiPContentAndKeepsSingleAudio() {
+        let oldItem = AVPlayerItem(url: URL(string: "https://example.com/pip_drama_a.mp4")!)
+        let player = AVPlayer(playerItem: oldItem)
         let hostView = TVGlobalPiPHostUIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         coordinator.bindGlobalHost(view: hostView)
 
         let dramaA = Drama(id: "pip_drama_a", source: "hongguo", title: "剧A", episodes: 2)
-        let layer = AVPlayerLayer(player: player)
-        guard AVPictureInPictureController.isPictureInPictureSupported(),
-              let controller = AVPictureInPictureController(playerLayer: layer) else {
-            return
-        }
-
+        let episodesA = [Episode(id: "a1", title: "第1集", number: 1)]
         coordinator.register(
-            controller: controller,
             player: player,
             drama: dramaA,
             currentEpisodeIndex: 1,
-            allEpisodes: [Episode(id: "1", title: "第1集", number: 1)],
+            allEpisodes: episodesA,
             initialPosition: 5.0
         )
         hostView.attachPlayer(player)
-        coordinator.pictureInPictureControllerWillStartPictureInPicture(controller)
-        coordinator.pictureInPictureControllerDidStartPictureInPicture(controller)
+        coordinator.simulatePiPActiveForTesting()
         XCTAssertTrue(coordinator.isPictureInPictureActive)
+        defer { coordinator.stopPictureInPicture(preservePlayerForRestore: false) }
 
-        // 用户切换到另一部剧 B 播放时，必须立即停掉剧 A 的小窗播放器，避免两个视频同时播放
+        // 用户在画中画活跃期间又播放剧 B，应保持画中画开启并把画面和会话无缝替换成剧 B（同一唯一播放器）
+        let dramaB = Drama(id: "pip_drama_b", source: "hongguo", title: "剧B", episodes: 3)
+        let episodesB = (1...3).map { Episode(id: "b\($0)", title: "第\($0)集", number: $0) }
+        let newItem = AVPlayerItem(url: URL(string: "https://example.com/pip_drama_b.mp4")!)
+        let tempCandidatePlayer = AVPlayer(playerItem: newItem)
+
         let playerPiP = PlayerPiPCoordinator()
-        playerPiP.stopCompetingPiPIfNeeded(forDramaId: "pip_drama_b")
-        XCTAssertFalse(coordinator.isPictureInPictureActive)
-        XCTAssertNil(coordinator.activePlayer)
-        XCTAssertNil(hostView.playerLayer.player)
-        XCTAssertNil(player.currentItem)
+        playerPiP.stopCompetingPiPIfNeeded(forDramaId: dramaB.id, episodeIndex: 2)
+        XCTAssertTrue(playerPiP.canReplaceContentInActivePiP, "活跃画中画在播放新视频时不应先被关闭，而应允许替换内容")
+
+        let reusedPlayer = playerPiP.replaceActivePiPContent(
+            with: newItem,
+            replacingCandidatePlayer: tempCandidatePlayer,
+            drama: dramaB,
+            episodeIndex: 2,
+            allEpisodes: episodesB,
+            position: 18.0,
+            playbackPlan: nil
+        )
+
+        XCTAssertTrue(reusedPlayer === player, "应复用原画中画 AVPlayer，保证只有一个音频源")
+        XCTAssertTrue(coordinator.isPictureInPictureActive, "替换视频后画中画应保持开启")
+        XCTAssertNotNil(player.currentItem)
+        XCTAssertTrue((player.currentItem?.asset as? AVURLAsset)?.url == URL(string: "https://example.com/pip_drama_b.mp4"), "画中画播放器应已切换为新视频资产")
+        XCTAssertNil(tempCandidatePlayer.currentItem, "临时候选播放器应解绑 item 并停播，绝不双声")
+        XCTAssertEqual(coordinator.currentSession?.drama.id, dramaB.id)
+        XCTAssertEqual(coordinator.currentSession?.episodeIndex, 2)
+        XCTAssertTrue(hostView.playerLayer.player === player)
     }
 
     func testFailedRestoreCleansUpAndPreventsDualAudioOnReentry() {
@@ -315,13 +338,13 @@ final class TVPictureInPictureTests: XCTestCase {
         XCTAssertNil(newPlayer.currentItem, "注册新活跃播放器时上一台活跃播放器也必须被清空")
     }
 
-    func testOpeningDifferentEpisodeStopsActivePiPInsteadOfHijacking() {
+    func testOpeningDifferentEpisodeReplacesActivePiPInsteadOfHijacking() {
         let oldItem = AVPlayerItem(url: URL(string: "https://example.com/pip_ep1.mp4")!)
         let oldPlayer = AVPlayer(playerItem: oldItem)
         let hostView = TVGlobalPiPHostUIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         coordinator.bindGlobalHost(view: hostView)
 
-        let drama = Drama(id: "pip_episode_switch", source: "hongguo", title: "同剧切集防双声", episodes: 5)
+        let drama = Drama(id: "pip_episode_switch", source: "hongguo", title: "同剧切集替换画中画", episodes: 5)
         let episodes = (1...5).map { Episode(id: "ep_\($0)", title: "第\($0)集", number: $0) }
 
         coordinator.register(
@@ -333,14 +356,21 @@ final class TVPictureInPictureTests: XCTestCase {
         )
         hostView.attachPlayer(oldPlayer)
         coordinator.simulatePiPActiveForTesting()
+        defer { coordinator.stopPictureInPicture(preservePlayerForRestore: false) }
 
         // 用户在详情页手动点击第 2 集进入播放器（非系统恢复）
         let playerPiP = PlayerPiPCoordinator()
-        XCTAssertNil(playerPiP.checkRestorePiP(dramaId: drama.id, requestedEpisodeIndex: 2), "主动选择不同集数时不应强行接管第1集")
+        XCTAssertNil(playerPiP.checkRestorePiP(dramaId: drama.id, requestedEpisodeIndex: 2), "主动选择不同集数时不应强行接管切回第1集")
+        XCTAssertTrue(playerPiP.canReplaceContentInActivePiP)
 
-        playerPiP.stopCompetingPiPIfNeeded(forDramaId: drama.id, episodeIndex: 2)
-        XCTAssertFalse(coordinator.isPictureInPictureActive)
-        XCTAssertNil(oldPlayer.currentItem)
+        let ep2Item = AVPlayerItem(url: URL(string: "https://example.com/pip_ep2.mp4")!)
+        let model = PlayerViewModel(drama: drama, allEpisodes: episodes, initialEpisodeIndex: 2)
+        model.startPlaybackWithItem(item: ep2Item, seekTo: 0)
+
+        XCTAssertTrue(coordinator.isPictureInPictureActive)
+        XCTAssertTrue(model.player === oldPlayer)
+        XCTAssertTrue(oldPlayer.currentItem === ep2Item)
+        XCTAssertEqual(coordinator.currentSession?.episodeIndex, 2)
     }
 
     func testTopMostRestorePresenterOverChildModalPresentsPlayerAndCompletesRestore() async throws {
@@ -403,5 +433,85 @@ final class TVPictureInPictureTests: XCTestCase {
         XCTAssertEqual(restoredSuccess, true, "呈递后播放器 onAppear 应自动完成画中画恢复回调")
         XCTAssertTrue(coordinator.hasTransferredPlayerToForeground)
         XCTAssertNotNil(player.currentItem)
+    }
+
+    func testStartingPiPKeepsPlayerPageVisibleAndRestoresInPlace() async throws {
+        let item = AVPlayerItem(url: URL(string: "https://example.com/pip_stay_on_page.mp4")!)
+        let player = AVPlayer(playerItem: item)
+        let hostView = TVGlobalPiPHostUIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        coordinator.bindGlobalHost(view: hostView)
+
+        let drama = Drama(id: "pip_stay_drama", source: "hongguo", title: "留在当前页测试", episodes: 3)
+        let episodes = (1...3).map { Episode(id: "ep_\($0)", title: "第\($0)集", number: $0) }
+
+        var dismissCount = 0
+        let playerView = TVPlayerView(
+            drama: drama,
+            episodes: episodes,
+            initialEpisodeIndex: 1,
+            onDismiss: { dismissCount += 1 }
+        )
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        if let scene { window.windowScene = scene }
+        let rootVC = UIHostingController(rootView: playerView)
+        window.rootViewController = rootVC
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            coordinator.stopPictureInPicture(preservePlayerForRestore: false)
+        }
+
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertTrue(coordinator.hasForegroundPresentation(forDramaId: drama.id), "播放器出现后应注册当前前台播放页")
+
+        // 开启画中画后绝不能自动退出当前页面
+        coordinator.register(player: player, drama: drama, currentEpisodeIndex: 1, allEpisodes: episodes, initialPosition: 8.0)
+        hostView.attachPlayer(player)
+        coordinator.simulatePiPActiveForTesting()
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        XCTAssertEqual(dismissCount, 0, "开启画中画后绝不能自动退出当前播放页")
+        XCTAssertTrue(coordinator.hasForegroundPresentation(forDramaId: drama.id))
+
+        // 发起系统画中画恢复：原播放页仍在屏幕上，应就地接管且外层不得重复弹第二个播放器
+        var restoredSuccess: Bool?
+        coordinator.simulateRestoreRequestForTesting { success in
+            restoredSuccess = success
+        }
+        var extraCoverUsed = false
+        TVPictureInPictureRestorePresenter.present(
+            session: try XCTUnwrap(coordinator.currentSession),
+            from: rootVC,
+            canUseRootCover: true,
+            onUseRootCover: { extraCoverUsed = true }
+        )
+        XCTAssertFalse(extraCoverUsed, "原播放页还在前台时不应再弹出重复的播放器页")
+
+        let deadline = Date().addingTimeInterval(2.0)
+        while restoredSuccess == nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(restoredSuccess, true)
+        XCTAssertNil(rootVC.presentedViewController, "应直接回到原本播放页，不额外堆叠新窗口")
+    }
+
+    func testSceneBackgroundDuringActivePiPKeepsPlaybackAlive() {
+        let item = AVPlayerItem(url: URL(string: "https://example.com/pip_bg_keepalive.mp4")!)
+        let hostView = TVGlobalPiPHostUIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        coordinator.bindGlobalHost(view: hostView)
+
+        let drama = Drama(id: "pip_bg_keepalive", source: "hongguo", title: "后台画中画保活", episodes: 2)
+        let episodes = [Episode(id: "1", title: "第1集", number: 1)]
+        let model = PlayerViewModel(drama: drama, allEpisodes: episodes)
+        model.startPlaybackWithItem(item: item, seekTo: 0)
+        coordinator.register(player: model.player!, drama: drama, currentEpisodeIndex: 1, allEpisodes: episodes)
+        coordinator.simulatePiPActiveForTesting()
+        defer { coordinator.stopPictureInPicture(preservePlayerForRestore: false) }
+
+        XCTAssertTrue(model.wantsPlayback)
+        model.setSceneActive(false)
+        XCTAssertTrue(model.wantsPlayback, "画中画活跃期间 App 进入后台时不能暂停画中画播放意图")
     }
 }

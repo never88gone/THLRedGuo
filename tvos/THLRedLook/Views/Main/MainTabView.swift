@@ -387,7 +387,8 @@ public struct MainTabView: View {
         .onReceive(pipCoordinator.$shouldRestoreFullScreen) { shouldRestore in
             guard shouldRestore, let session = pipCoordinator.currentSession else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                guard pipCoordinator.shouldRestoreFullScreen else { return }
+                guard pipCoordinator.shouldRestoreFullScreen,
+                      !pipCoordinator.hasForegroundPresentation(forDramaId: session.drama.id) else { return }
                 presentPiPRestorePlayer(session: session)
             }
         }
@@ -522,6 +523,9 @@ public enum TVPictureInPictureRestorePresenter {
         canUseRootCover: Bool,
         onUseRootCover: () -> Void
     ) {
+        if TVPictureInPictureCoordinator.shared.hasForegroundPresentation(forDramaId: session.drama.id) {
+            return
+        }
         var topVC = rootVC
         while let presented = topVC.presentedViewController {
             if presented is TVPiPRestoreHostingController {
