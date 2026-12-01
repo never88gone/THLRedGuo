@@ -927,133 +927,255 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Widget _buildListeningOverlay(BuildContext context) {
     final episode = _detail.episodes[_index];
-    final playing = _player.state.playing || _playIntent;
     return ColoredBox(
       key: const ValueKey('player-listening-overlay'),
       color: AppColors.black,
       child: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 84,
-                    height: 84,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.hongguoRed.withValues(alpha: 0.16),
-                      border: Border.all(
-                        color: AppColors.hongguoRed.withValues(alpha: 0.55),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Icon(
-                      playing
-                          ? Icons.headphones_rounded
-                          : Icons.headphones_outlined,
-                      size: 40,
-                      color: AppColors.hongguoRed,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    _detail.drama.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '第 ${episode.number} 集 · ${playing ? '后台听剧中（支持熄屏/切应用播放）' : '已暂停'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.white70,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: '上一集',
-                        onPressed: _index > 0 ? () => _play(_index - 1) : null,
-                        icon: const Icon(
-                          Icons.skip_previous_rounded,
-                          size: 32,
-                          color: AppColors.white,
+        child: StreamBuilder<bool>(
+          stream: _player.stream.playing,
+          initialData: _player.state.playing,
+          builder: (context, snapshot) {
+            final playing = (snapshot.data ?? _player.state.playing) ||
+                _playIntent;
+            final statusText = _loading
+                ? '正在加载第 ${episode.number} 集...'
+                : '第 ${episode.number} 集 · ${playing ? '后台听剧中（支持熄屏/切应用播放）' : '已暂停'}';
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final compact =
+                    constraints.maxHeight < 310 || constraints.maxWidth < 340;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 14 : 24,
+                          compact ? 38 : 48,
+                          compact ? 14 : 24,
+                          compact ? 10 : 16,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: compact ? 44 : 80,
+                                height: compact ? 44 : 80,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppColors.hongguoRed.withValues(
+                                    alpha: 0.16,
+                                  ),
+                                  border: Border.all(
+                                    color: AppColors.hongguoRed.withValues(
+                                      alpha: 0.55,
+                                    ),
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Icon(
+                                  playing
+                                      ? Icons.headphones_rounded
+                                      : Icons.headphones_outlined,
+                                  size: compact ? 22 : 38,
+                                  color: AppColors.hongguoRed,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 8 : 14),
+                              Text(
+                                _detail.drama.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.white,
+                                  fontSize: compact ? 15 : 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                statusText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColors.white70,
+                                  fontSize: compact ? 12 : 13,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 10 : 20),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  IconButton(
+                                    tooltip: '上一集',
+                                    onPressed: _index > 0
+                                        ? () => _play(_index - 1)
+                                        : null,
+                                    icon: Icon(
+                                      Icons.skip_previous_rounded,
+                                      size: compact ? 26 : 32,
+                                      color: AppColors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  FilledButton(
+                                    key: const ValueKey(
+                                      'listening-toggle-playback',
+                                    ),
+                                    onPressed: _togglePlayback,
+                                    style: FilledButton.styleFrom(
+                                      shape: const CircleBorder(),
+                                      padding: EdgeInsets.all(
+                                        compact ? 11 : 16,
+                                      ),
+                                      backgroundColor: AppColors.hongguoRed,
+                                    ),
+                                    child: Icon(
+                                      playing
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: compact ? 24 : 32,
+                                      color: AppColors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  IconButton(
+                                    tooltip: '下一集',
+                                    onPressed:
+                                        _index + 1 < _detail.episodes.length
+                                        ? () => _play(_index + 1)
+                                        : null,
+                                    icon: Icon(
+                                      Icons.skip_next_rounded,
+                                      size: compact ? 26 : 32,
+                                      color: AppColors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: compact ? 10 : 18),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  FilledButton.icon(
+                                    key: const ValueKey('listening-exit-mode'),
+                                    onPressed: () =>
+                                        unawaited(_setListeningMode(false)),
+                                    icon: const Icon(
+                                      Icons.ondemand_video_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('切回视频画面'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppColors.hongguoRed,
+                                      foregroundColor: AppColors.white,
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: compact ? 14 : 18,
+                                        vertical: compact ? 8 : 10,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: _back,
+                                    icon: const Icon(
+                                      Icons.arrow_back_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('退出播放'),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppColors.white70,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      FilledButton(
-                        key: const ValueKey('listening-toggle-playback'),
-                        onPressed: _togglePlayback,
-                        style: FilledButton.styleFrom(
-                          shape: const CircleBorder(),
-                          padding: const EdgeInsets.all(16),
-                          backgroundColor: AppColors.hongguoRed,
-                        ),
-                        child: Icon(
-                          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                          size: 32,
-                          color: AppColors.white,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      IconButton(
-                        tooltip: '下一集',
-                        onPressed: _index + 1 < _detail.episodes.length
-                            ? () => _play(_index + 1)
-                            : null,
-                        icon: const Icon(
-                          Icons.skip_next_rounded,
-                          size: 32,
-                          color: AppColors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const ValueKey('listening-exit-mode'),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 10,
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('listening-top-restore-video'),
                         onPressed: () => unawaited(_setListeningMode(false)),
-                        icon: const Icon(Icons.ondemand_video_rounded, size: 18),
-                        label: const Text('切回视频画面'),
-                        style: OutlinedButton.styleFrom(
+                        icon: const Icon(
+                          Icons.ondemand_video_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('恢复视频'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.blackWithAlpha(0.55),
                           foregroundColor: AppColors.white,
-                          side: const BorderSide(color: AppColors.white24),
+                          side: const BorderSide(
+                            color: AppColors.white24,
+                            width: 0.8,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: _back,
-                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                        label: const Text('退出播放'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.white70,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListeningModeBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: const BoxDecoration(
+        color: AppColors.accentSubtle12,
+        border: Border(
+          bottom: BorderSide(color: AppColors.darkBorderSubtle, width: 0.6),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.headphones_rounded,
+            size: 18,
+            color: AppColors.hongguoRed,
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              '当前处于后台听剧模式（画面已隐藏）',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
             ),
           ),
-        ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            key: const ValueKey('panel-restore-video-button'),
+            onPressed: () => unawaited(_setListeningMode(false)),
+            icon: const Icon(Icons.ondemand_video_rounded, size: 15),
+            label: const Text('恢复视频播放', style: TextStyle(fontSize: 12)),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.hongguoRed,
+              foregroundColor: AppColors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2473,6 +2595,9 @@ class PlayerScreenState extends State<PlayerScreen>
     if (qualityChanged) _preloader.clear();
     _syncPreload();
     _menuRevision.value++;
+    if (_listeningMode && !nextPreferences.backgroundAudio) {
+      await _setListeningMode(false);
+    }
     await _interactions.applySpeed();
     _syncDanmaku();
     if (qualityChanged && _plan?.offline != true) {
@@ -2997,6 +3122,19 @@ class PlayerScreenState extends State<PlayerScreen>
                       overflow: TextOverflow.ellipsis,
                     ),
                     actions: [
+                      if (!widget.feed && _listeningMode)
+                        TextButton.icon(
+                          key: const ValueKey('appbar-restore-video-button'),
+                          onPressed: () => unawaited(_setListeningMode(false)),
+                          icon: const Icon(
+                            Icons.ondemand_video_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('恢复视频播放'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.hongguoRed,
+                          ),
+                        ),
                       if (!widget.feed)
                         IconButton(
                           key: const ValueKey('appbar-cast-button'),
@@ -3043,15 +3181,24 @@ class PlayerScreenState extends State<PlayerScreen>
                               ),
                               SizedBox(
                                 width: desktop ? 340 : 220,
-                                child: PlayerDesktopPanelView(
-                                  compact: !desktop,
-                                  episodes: _detail.episodes,
-                                  currentIndex: _index,
-                                  seriesEntries: _currentSeriesEntries,
-                                  currentDramaId: _detail.drama.id,
-                                  onSeasonSelected: _switchSeason,
-                                  onSelectEpisode: (index) => _play(index),
-                                  onFullscreen: _rotate,
+                                child: Column(
+                                  children: [
+                                    if (_listeningMode)
+                                      _buildListeningModeBanner(),
+                                    Expanded(
+                                      child: PlayerDesktopPanelView(
+                                        compact: !desktop,
+                                        episodes: _detail.episodes,
+                                        currentIndex: _index,
+                                        seriesEntries: _currentSeriesEntries,
+                                        currentDramaId: _detail.drama.id,
+                                        onSeasonSelected: _switchSeason,
+                                        onSelectEpisode: (index) =>
+                                            _play(index),
+                                        onFullscreen: _rotate,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -3073,6 +3220,7 @@ class PlayerScreenState extends State<PlayerScreen>
                                   topPadding: topPadding,
                                 ),
                               ),
+                              if (_listeningMode) _buildListeningModeBanner(),
                               Expanded(
                                 child: PlayerMobilePanelView(
                                   detail: _detail,
@@ -3097,6 +3245,7 @@ class PlayerScreenState extends State<PlayerScreen>
                               width: double.infinity,
                               child: _videoPane(context),
                             ),
+                            if (_listeningMode) _buildListeningModeBanner(),
                             Expanded(
                               child: PlayerDesktopPanelView(
                                 episodes: _detail.episodes,
@@ -3269,6 +3418,9 @@ class PlayerScreenState extends State<PlayerScreen>
       listeningMode: _listeningMode,
       listeningOverlay: _listeningMode && !widget.feed
           ? _buildListeningOverlay(context)
+          : null,
+      onExitListeningMode: _listeningMode && !widget.feed
+          ? () => unawaited(_setListeningMode(false))
           : null,
       episodeTransition: widget.store.playbackPreferences.episodeTransition,
       videoCaptureKey: _videoCaptureKey,

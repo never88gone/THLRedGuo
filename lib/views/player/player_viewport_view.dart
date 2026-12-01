@@ -104,6 +104,7 @@ class PlayerViewportView extends StatelessWidget {
     this.onToggleBackgroundAudio,
     this.listeningMode = false,
     this.listeningOverlay,
+    this.onExitListeningMode,
     this.episodeTransition = true,
     this.videoCaptureKey,
     this.transitionSnapshot,
@@ -118,6 +119,7 @@ class PlayerViewportView extends StatelessWidget {
   final bool backgroundAudio;
   final bool listeningMode;
   final Widget? listeningOverlay;
+  final VoidCallback? onExitListeningMode;
   final bool episodeTransition;
   final GlobalKey? videoCaptureKey;
   final ui.Image? transitionSnapshot;
@@ -428,7 +430,6 @@ class PlayerViewportView extends StatelessWidget {
                     if (listeningMode &&
                         listeningOverlay != null &&
                         !hideOverlayForPictureInPicture &&
-                        !loading &&
                         error == null)
                       Positioned.fill(child: listeningOverlay!),
                     if (casting &&
@@ -437,7 +438,9 @@ class PlayerViewportView extends StatelessWidget {
                         !loading &&
                         error == null)
                       Positioned.fill(child: castOverlay!),
-                    if (loading && !hideOverlayForPictureInPicture)
+                    if (loading &&
+                        !listeningMode &&
+                        !hideOverlayForPictureInPicture)
                       PlayerLoadingOverlayView(
                         drama: detail.drama,
                         repository: repository,
@@ -457,6 +460,17 @@ class PlayerViewportView extends StatelessWidget {
                             alignment: WrapAlignment.center,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (listeningMode && onExitListeningMode != null)
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'listening-error-restore-video',
+                                  ),
+                                  onPressed: onExitListeningMode,
+                                  icon: const Icon(
+                                    Icons.ondemand_video_rounded,
+                                  ),
+                                  label: const Text('切回视频画面'),
+                                ),
                               FilledButton.tonalIcon(
                                 onPressed: () => DiaryService.showDiaryDialog(
                                   context,

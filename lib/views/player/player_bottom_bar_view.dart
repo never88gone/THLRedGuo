@@ -227,14 +227,21 @@ class PlayerBottomBarView extends StatelessWidget {
   Widget _clusteredToolRow(List<Widget> tools, {bool desktop = false}) {
     if (tools.isEmpty) return const SizedBox.shrink();
     if (desktop || tools.length <= 5) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          for (int i = 0; i < tools.length; i++) ...[
-            if (i > 0) const SizedBox(width: 4),
-            tools[i],
-          ],
-        ],
+      return Align(
+        alignment: Alignment.centerRight,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              for (int i = 0; i < tools.length; i++) ...[
+                if (i > 0) const SizedBox(width: 4),
+                tools[i],
+              ],
+            ],
+          ),
+        ),
       );
     }
     final leftCount = tools.length ~/ 2;
