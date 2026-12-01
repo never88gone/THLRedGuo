@@ -2311,3 +2311,131 @@ final class RemoteTouchBehaviorTests: XCTestCase {
         XCTAssertEqual(store.remoteTouchBehavior, .showControls)
     }
 }
+
+@MainActor
+final class DrawerEventIsolationTests: XCTestCase {
+    func testAllDrawersBlockWakeAreaAndPictureInteractionCommands() {
+        let suiteName = "DrawerIsolation_\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = LocalStore(defaults: defaults, cloudUpload: { _ in })
+        let drama = Drama(id: "d1", title: "测试短剧")
+        let episodes = [
+            Episode(id: "e1", title: "第 1 集", number: 1),
+            Episode(id: "e2", title: "第 2 集", number: 2),
+        ]
+        let model = PlayerViewModel(
+            drama: drama,
+            allEpisodes: episodes,
+            initialShowControls: false,
+            store: store
+        )
+        defer { model.onDisappear() }
+
+        // 无浮层且控制栏隐藏时允许底层唤醒与画面快捷键
+        XCTAssertFalse(model.isAnyDrawerVisible)
+        XCTAssertTrue(model.shouldShowWakeArea(isInteractive: true, isShowingInPiP: false))
+        XCTAssertTrue(model.canHandlePictureMoveCommand(isInteractive: true, isSwitchingFeed: false))
+        XCTAssertTrue(model.canHandlePicturePanGesture())
+        XCTAssertTrue(model.canHandlePicturePlayPauseCommand())
+
+        let drawerToggles: [(String, (Bool) -> Void)] = [
+            ("episode", { model.isEpisodeDrawerVisible = $0 }),
+            ("comment", { model.isCommentDrawerVisible = $0 }),
+            ("danmaku", { model.isDanmakuSettingsVisible = $0 }),
+            ("speed", { model.isSpeedSheetVisible = $0 }),
+            ("quality", { model.isQualitySheetVisible = $0 }),
+        ]
+
+        for (name, toggle) in drawerToggles {
+            for controlsVisible in [false, true] {
+                model.isControlsVisible = controlsVisible
+                toggle(true)
+
+                XCTAssertTrue(model.isAnyDrawerVisible, "\(name) drawer should activate isAnyDrawerVisible")
+                XCTAssertFalse(model.shouldShowWakeArea(isInteractive: true, isShowingInPiP: false), "\(name) drawer must suppress wake area (controlsVisible=\(controlsVisible))")
+                XCTAssertFalse(model.shouldShowControlsOverlay(isShowingInPiP: false), "\(name) drawer must hide controls overlay focus tree")
+                model.errorMessage = "播放失败"
+                XCTAssertFalse(model.shouldShowErrorOverlay, "\(name) drawer must suppress error overlay focus stealing")
+                model.errorMessage = nil
+                XCTAssertFalse(model.canHandlePictureMoveCommand(isInteractive: true, isSwitchingFeed: false), "\(name) drawer must block picture move command")
+                XCTAssertFalse(model.canHandlePicturePanGesture(), "\(name) drawer must block picture pan scrubbing")
+                XCTAssertFalse(model.canHandlePicturePlayPauseCommand(), "\(name) drawer must block picture play/pause command")
+
+                toggle(false)
+                XCTAssertFalse(model.isAnyDrawerVisible, "\(name) drawer should clear after closing")
+            }
+        }
+
+        // 所有浮层关闭且控制栏隐藏后恢复正常
+        model.isControlsVisible = false
+        XCTAssertTrue(model.shouldShowWakeArea(isInteractive: true, isShowingInPiP: false))
+        XCTAssertTrue(model.canHandlePictureMoveCommand(isInteractive: true, isSwitchingFeed: false))
+        XCTAssertTrue(model.canHandlePicturePanGesture())
+        XCTAssertTrue(model.canHandlePicturePlayPauseCommand())
+    }
+
+    func testPlayerViewWithInitialCommentOrEpisodeDrawerNeverMountsWakeArea() async throws {
+        let drama = Drama(id: "d-host", title: "测试短剧")
+        let episodes = [Episode(id: "e1", title: "第 1 集", number: 1)]
+
+        func findTouchView(in root: UIView) -> TVTouchCapturingView? {
+            if let v = root as? TVTouchCapturingView { return v }
+            for sub in root.subviews {
+                if let found = findTouchView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let hostWindow = scene?.windows.first
+        let fallbackWindow = hostWindow == nil ? UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080)) : nil
+        fallbackWindow?.isHidden = false
+        let window = try XCTUnwrap(hostWindow ?? fallbackWindow)
+        defer { fallbackWindow?.isHidden = true }
+
+        // 1. 评论抽屉初始开启时不挂载唤醒区
+        let commentHost = UIHostingController(rootView: TVPlayerView(
+            drama: drama,
+            episodes: episodes,
+            initialShowControls: false,
+            initialShowCommentDrawer: true
+        ))
+        commentHost.view.frame = window.bounds
+        window.addSubview(commentHost.view)
+        commentHost.view.setNeedsLayout()
+        commentHost.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(findTouchView(in: commentHost.view), "打开评论浮层时绝不能挂载 TVTouchCapturingView")
+        commentHost.view.removeFromSuperview()
+
+        // 2. 选集抽屉初始开启时不挂载唤醒区
+        let episodeHost = UIHostingController(rootView: TVPlayerView(
+            drama: drama,
+            episodes: episodes,
+            initialShowControls: false,
+            initialShowDrawer: true
+        ))
+        episodeHost.view.frame = window.bounds
+        window.addSubview(episodeHost.view)
+        episodeHost.view.setNeedsLayout()
+        episodeHost.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(findTouchView(in: episodeHost.view), "打开选集浮层时绝不能挂载 TVTouchCapturingView")
+        episodeHost.view.removeFromSuperview()
+
+        // 3. 无任何浮层且控制栏隐藏时正常挂载唤醒区
+        let cleanHost = UIHostingController(rootView: TVPlayerView(
+            drama: drama,
+            episodes: episodes,
+            initialShowControls: false
+        ))
+        cleanHost.view.frame = window.bounds
+        window.addSubview(cleanHost.view)
+        cleanHost.view.setNeedsLayout()
+        cleanHost.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNotNil(findTouchView(in: cleanHost.view), "无浮层且无控制栏时应挂载 TVTouchCapturingView")
+        cleanHost.view.removeFromSuperview()
+    }
+}

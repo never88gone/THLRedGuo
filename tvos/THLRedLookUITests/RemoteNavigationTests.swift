@@ -5627,4 +5627,180 @@ extension RemoteNavigationTests {
         print("THL_PLAYBACK_SETTINGS_UI_TEST status=SUCCESS ratesVerified=true")
     }
 
+    func testPlayerDrawersBlockRemotePenetration() throws {
+        continueAfterFailure = false
+        executionTimeAllowance = 240
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launchArguments = ["-testPage", "controls"]
+        app.launch()
+        defer { app.terminate() }
+
+        let playPauseButton = app.buttons["player.playPause"]
+        XCTAssertTrue(playPauseButton.waitForExistence(timeout: 40), "播放器控制栏应正常显示")
+
+        let episodeLabel = app.staticTexts["player.episode"]
+        XCTAssertTrue(episodeLabel.waitForExistence(timeout: 15), "应展示当前剧集编号")
+        let initialEpisodeText = episodeLabel.label
+
+        let quickSeekOverlay = app.descendants(matching: .any)["player.quickSeek"]
+        let wakeButton = app.buttons["player.wake"]
+
+        func ensureControlsVisible() {
+            if !playPauseButton.exists {
+                if wakeButton.exists {
+                    press(.select)
+                } else {
+                    press(.menu)
+                }
+                XCTAssertTrue(playPauseButton.waitForExistence(timeout: 10), "控制栏应恢复显示")
+            }
+        }
+
+        func focusControlButton(_ identifier: String, moveDown: Bool = false) -> XCUIElement {
+            ensureControlsVisible()
+            let target = app.buttons[identifier]
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "应存在控制按钮 \(identifier)")
+            if target.hasFocus { return target }
+            let barControlIds = [
+                "player.seekBackward", "player.playPause", "player.seekForward",
+                "player.prevEpisode", "player.episodeDrawer", "player.nextEpisode",
+                "player.commentDrawer", "player.like", "player.pip",
+                "player.speed", "player.quality", "player.danmaku", "player.danmakuSettings"
+            ]
+            for _ in 0..<4 {
+                if barControlIds.contains(where: { app.buttons[$0].exists && app.buttons[$0].hasFocus }) {
+                    break
+                }
+                press(.down)
+            }
+            if target.hasFocus { return target }
+            if moveDown {
+                press(.down)
+                if target.hasFocus { return target }
+            }
+            for _ in 0..<8 {
+                if target.hasFocus { return target }
+                press(.right)
+            }
+            for _ in 0..<8 {
+                if target.hasFocus { return target }
+                press(.left)
+            }
+            XCTFail("遥控器未能聚焦控制栏按钮 \(identifier)")
+            return target
+        }
+
+        func assertBoundaryRemoteMovesDoNotPenetrate(drawerName: String, stillVisible: () -> Bool) {
+            XCTAssertFalse(wakeButton.exists, "\(drawerName) 打开期间唤醒区绝不能存在")
+            XCTAssertFalse(playPauseButton.exists, "\(drawerName) 打开期间底层控制栏不应残留于焦点树")
+
+            // 沿上下左右四个方向连按，覆盖浮层边界外溢与触发快进/切集的可能路径
+            let boundaryMoves: [XCUIRemote.Button] = [
+                .left, .left, .left,
+                .right, .right, .right,
+                .up, .up, .up,
+                .down, .down, .down,
+                .left, .right, .up, .down
+            ]
+            for dir in boundaryMoves {
+                press(dir)
+                XCTAssertFalse(quickSeekOverlay.exists, "\(drawerName) 内按 \(dir) 绝不能穿透触发快进/快退进度控制")
+                XCTAssertFalse(wakeButton.exists, "\(drawerName) 内按 \(dir) 绝不能穿透唤醒底层播放器")
+                XCTAssertFalse(playPauseButton.exists, "\(drawerName) 内按 \(dir) 绝不能穿透显示底层控制栏")
+                XCTAssertTrue(stillVisible(), "\(drawerName) 在边界方向键操作后应保持打开")
+            }
+        }
+
+        func ensureForeground() {
+            if app.state != .runningForeground {
+                app.activate()
+                _ = app.wait(for: .runningForeground, timeout: 10)
+            }
+        }
+
+        func closeDrawerAndVerifyControls(_ drawerName: String, stillVisible: @escaping () -> Bool) {
+            ensureForeground()
+            press(.menu)
+            if !playPauseButton.waitForExistence(timeout: 3), stillVisible() {
+                Thread.sleep(forTimeInterval: 0.45)
+                ensureForeground()
+                press(.menu)
+            }
+            wait("\(drawerName)关闭恢复控制栏", seconds: 10) { playPauseButton.exists && !stillVisible() }
+            XCTAssertEqual(episodeLabel.label, initialEpisodeText, "\(drawerName)边界按键绝不能触发换集")
+        }
+
+        // 1. 选集抽屉防穿透
+        _ = focusControlButton("player.episodeDrawer")
+        press(.select)
+        let ep1Button = app.buttons["drawer.episode.1"]
+        XCTAssertTrue(ep1Button.waitForExistence(timeout: 10), "选集抽屉应顺利弹出")
+        assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "选集抽屉") {
+            app.staticTexts["剧集列表"].exists || ep1Button.exists
+        }
+        closeDrawerAndVerifyControls("选集抽屉") {
+            self.app.staticTexts["剧集列表"].exists || ep1Button.exists
+        }
+
+        // 2. 评论抽屉防穿透（含等待超过控制栏 5 秒自动隐藏阈值后的再操作）
+        _ = focusControlButton("player.commentDrawer")
+        press(.select)
+        let commentSubtitle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '条评论'")).firstMatch
+        XCTAssertTrue(commentSubtitle.waitForExistence(timeout: 15), "评论抽屉应顺利弹出")
+        Thread.sleep(forTimeInterval: 1.5)
+        ensureForeground()
+        assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "评论抽屉") {
+            commentSubtitle.exists
+        }
+        // 等待超过控制栏原本 5s 自动隐藏周期后再次验证绝不唤醒底层 WakeArea 或触发穿透
+        Thread.sleep(forTimeInterval: 5.5)
+        ensureForeground()
+        assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "评论抽屉(超时后)") {
+            commentSubtitle.exists
+        }
+        closeDrawerAndVerifyControls("评论抽屉") {
+            commentSubtitle.exists
+        }
+
+        // 3. 弹幕设置抽屉防穿透
+        _ = focusControlButton("player.danmakuSettings", moveDown: true)
+        press(.select)
+        let danmakuSwitchOn = app.buttons["danmaku.switch.on"]
+        XCTAssertTrue(danmakuSwitchOn.waitForExistence(timeout: 10), "弹幕设置抽屉应顺利弹出")
+        assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "弹幕设置抽屉") {
+            danmakuSwitchOn.exists
+        }
+        closeDrawerAndVerifyControls("弹幕设置抽屉") {
+            danmakuSwitchOn.exists
+        }
+
+        // 4. 倍速抽屉防穿透
+        _ = focusControlButton("player.speed", moveDown: true)
+        press(.select)
+        let speedNormal = app.buttons["player.speed.1.0"]
+        XCTAssertTrue(speedNormal.waitForExistence(timeout: 10), "倍速抽屉应顺利弹出")
+        assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "倍速抽屉") {
+            speedNormal.exists
+        }
+        closeDrawerAndVerifyControls("倍速抽屉") {
+            speedNormal.exists
+        }
+
+        // 5. 清晰度抽屉防穿透（若当前片源提供了清晰度切换选项）
+        if app.buttons["player.quality"].exists {
+            _ = focusControlButton("player.quality", moveDown: true)
+            press(.select)
+            let qualityLabel = app.staticTexts["player.quality.current"]
+            XCTAssertTrue(qualityLabel.waitForExistence(timeout: 10), "清晰度抽屉应顺利弹出")
+            assertBoundaryRemoteMovesDoNotPenetrate(drawerName: "清晰度抽屉") {
+                qualityLabel.exists
+            }
+            closeDrawerAndVerifyControls("清晰度抽屉") {
+                qualityLabel.exists
+            }
+        }
+
+        print("THL_DRAWER_ISOLATION_UI_TEST status=SUCCESS episodePreserved=\(initialEpisodeText)")
+    }
+
 }

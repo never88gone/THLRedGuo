@@ -143,6 +143,7 @@ public struct TVCommentDrawer: View {
                         .font(.body)
                     Button("重试") { loadInitialComments() }
                         .buttonStyle(TvButtonStyle(variant: .primary, cornerRadius: 12))
+                        .focused($focusedTarget, equals: .retryComments)
                 }
                 .frame(maxWidth: .infinity)
                 Spacer()
@@ -218,6 +219,9 @@ public struct TVCommentDrawer: View {
                 await MainActor.run {
                     self.commentError = "获取评论失败，请重试"
                     self.isLoadingComments = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        self.focusedTarget = .retryComments
+                    }
                 }
             }
         }

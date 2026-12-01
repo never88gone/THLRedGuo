@@ -83,7 +83,7 @@ public struct TVPlayerView: View {
                 isSeamlessTransitioning: viewModel.isSeamlessTransitioning
             )
 
-            if let err = viewModel.errorMessage {
+            if viewModel.shouldShowErrorOverlay, let err = viewModel.errorMessage {
                 TVPlayerErrorOverlay(
                     errorMessage: err,
                     isFeedMode: feedActions != nil,
@@ -99,7 +99,7 @@ public struct TVPlayerView: View {
             toastOverlayView
             quickSeekOverlayView
 
-            if isInteractive && !isShowingThisDramaInPiP && !viewModel.isControlsVisible && !viewModel.isEpisodeDrawerVisible && viewModel.errorMessage == nil {
+            if viewModel.shouldShowWakeArea(isInteractive: isInteractive, isShowingInPiP: isShowingThisDramaInPiP) {
                 TVPlayerWakeAreaView(
                     playbackAccessibilityValue: playbackAccessibilityValue,
                     onQuickSeek: { delta in handleQuickSeek(by: delta) },
@@ -133,7 +133,7 @@ public struct TVPlayerView: View {
             controlsOverlayView
             TVPlayerDrawersOverlay(viewModel: viewModel)
 
-            if viewModel.isControlsVisible, let error = accountLibrary.libraryWriteError {
+            if viewModel.isControlsVisible, !viewModel.isAnyDrawerVisible, let error = accountLibrary.libraryWriteError {
                 VStack { Text(error).font(.system(size: 29)).foregroundStyle(TVColors.orange).padding(24).background(TVColors.black.opacity(0.8)); Spacer() }.padding(.top, 50)
             }
         }
@@ -158,7 +158,7 @@ public struct TVPlayerView: View {
             viewModel.setSceneActive(active)
         }
         .onPlayPauseCommand {
-            guard !viewModel.isControlsVisible else { return }
+            guard viewModel.canHandlePicturePlayPauseCommand() else { return }
             viewModel.togglePlayPause()
         }
         .onExitCommand(perform: onRemoteMenuPressed)
@@ -175,17 +175,17 @@ public struct TVPlayerView: View {
                 presentationMode.wrappedValue.dismiss()
             }
         }
-        .onChange(of: viewModel.isEpisodeDrawerVisible) { _, isVisible in
-            if !isVisible { viewModel.showControls() }
-        }
-        .onChange(of: viewModel.isDanmakuSettingsVisible) { _, isVisible in
-            if !isVisible { viewModel.showControls() }
-        }
-        .onChange(of: viewModel.isSpeedSheetVisible) { _, isVisible in
-            if !isVisible { viewModel.showControls() }
-        }
         .onChange(of: viewModel.isQualitySheetVisible) { _, isVisible in
-            if !isVisible { viewModel.restoreFocusTarget = .quality; viewModel.showControls() }
+            if !isVisible { viewModel.restoreFocusTarget = .quality }
+        }
+        .onChange(of: viewModel.isAnyDrawerVisible) { wasVisible, isVisible in
+            if isVisible {
+                isScrubbing = false
+                quickSeekHideWorkItem?.cancel()
+                showQuickSeekIndicator = false
+            } else if wasVisible {
+                viewModel.showControls()
+            }
         }
         .onChange(of: drama.id) { _, _ in
             Task {
@@ -331,7 +331,7 @@ public struct TVPlayerView: View {
 
     @ViewBuilder
     private var controlsOverlayView: some View {
-        if !isShowingThisDramaInPiP && viewModel.isControlsVisible && (viewModel.errorMessage == nil || viewModel.keepControlsVisible) && !viewModel.isEpisodeDrawerVisible && !viewModel.isDanmakuSettingsVisible && !viewModel.isSpeedSheetVisible && !viewModel.isQualitySheetVisible {
+        if viewModel.shouldShowControlsOverlay(isShowingInPiP: isShowingThisDramaInPiP) {
             TVPlayerControlsOverlay(viewModel: viewModel, forceFocusPlayButton: viewModel.keepControlsVisible, feedActions: playerFeedActions) {
                 handleExit()
             }
@@ -375,9 +375,7 @@ public struct TVPlayerView: View {
     }
 
     private func handlePictureMoveCommand(_ direction: MoveCommandDirection) {
-        guard isInteractive, !isSwitchingFeed,
-              !viewModel.isControlsVisible, !viewModel.isEpisodeDrawerVisible,
-              !viewModel.isDanmakuSettingsVisible, !viewModel.isSpeedSheetVisible && !viewModel.isQualitySheetVisible else { return }
+        guard viewModel.canHandlePictureMoveCommand(isInteractive: isInteractive, isSwitchingFeed: isSwitchingFeed) else { return }
         switch direction {
         case .left:
             handleQuickSeek(by: -10)
@@ -517,7 +515,7 @@ public struct TVPlayerView: View {
     }
 
     private func handlePanBegan() {
-        guard !viewModel.isControlsVisible && !viewModel.isEpisodeDrawerVisible else { return }
+        guard viewModel.canHandlePicturePanGesture() else { return }
         initialScrubPosition = showQuickSeekIndicator ? quickSeekTarget : viewModel.currentTime
         quickSeekTarget = initialScrubPosition
         quickSeekDelta = 0

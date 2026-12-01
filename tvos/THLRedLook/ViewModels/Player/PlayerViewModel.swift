@@ -26,6 +26,37 @@ public final class PlayerViewModel: ObservableObject {
     @Published public var isDanmakuSettingsVisible: Bool = false
     @Published public var isSpeedSheetVisible: Bool = false
     @Published public var isQualitySheetVisible: Bool = false
+    public var isAnyDrawerVisible: Bool {
+        isEpisodeDrawerVisible
+            || isCommentDrawerVisible
+            || isDanmakuSettingsVisible
+            || isSpeedSheetVisible
+            || isQualitySheetVisible
+    }
+
+    public func shouldShowWakeArea(isInteractive: Bool, isShowingInPiP: Bool) -> Bool {
+        isInteractive && !isShowingInPiP && !isControlsVisible && !isAnyDrawerVisible && errorMessage == nil
+    }
+
+    public func shouldShowControlsOverlay(isShowingInPiP: Bool) -> Bool {
+        !isShowingInPiP && isControlsVisible && (errorMessage == nil || keepControlsVisible) && !isAnyDrawerVisible
+    }
+
+    public var shouldShowErrorOverlay: Bool {
+        errorMessage != nil && !isAnyDrawerVisible
+    }
+
+    public func canHandlePictureMoveCommand(isInteractive: Bool, isSwitchingFeed: Bool) -> Bool {
+        isInteractive && !isSwitchingFeed && !isControlsVisible && !isAnyDrawerVisible
+    }
+
+    public func canHandlePicturePanGesture() -> Bool {
+        !isControlsVisible && !isAnyDrawerVisible
+    }
+
+    public func canHandlePicturePlayPauseCommand() -> Bool {
+        !isControlsVisible && !isAnyDrawerVisible
+    }
     @Published public var isLoading: Bool = true
     @Published public var isSeamlessTransitioning: Bool = false
     @Published public var errorMessage: String?
@@ -573,9 +604,19 @@ public final class PlayerViewModel: ObservableObject {
         currentTime = max(0, sec)
     }
 
-    public func showControls() { visibilityCoordinator.showControls(keepControlsVisible: keepControlsVisible) { [weak self] in self?.isPlaying == true } }
+    public func showControls() {
+        visibilityCoordinator.showControls(keepControlsVisible: keepControlsVisible) { [weak self] in
+            guard let self else { return false }
+            return self.isPlaying && !self.isAnyDrawerVisible
+        }
+    }
     public func hideControls() { visibilityCoordinator.hideControls() }
-    private func resetControlsHideTimer() { visibilityCoordinator.resetControlsHideTimer(keepControlsVisible: keepControlsVisible) { [weak self] in self?.isPlaying == true } }
+    private func resetControlsHideTimer() {
+        visibilityCoordinator.resetControlsHideTimer(keepControlsVisible: keepControlsVisible) { [weak self] in
+            guard let self else { return false }
+            return self.isPlaying && !self.isAnyDrawerVisible
+        }
+    }
 
     private func handlePlayEnded() async {
         guard !closed, !reachedEnd else { return }

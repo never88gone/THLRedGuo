@@ -7,7 +7,13 @@ public struct TVQualitySelectionDrawer: View {
 
     public var body: some View {
         ZStack(alignment: .trailing) {
-            TVColors.black.opacity(0.65).ignoresSafeArea()
+            TVColors.black.opacity(0.65)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    viewModel.restoreFocusTarget = .quality
+                    isPresented = false
+                }
             VStack(alignment: .leading, spacing: 24) {
                 Text("播放清晰度").font(.system(size: 42, weight: .bold))
                 Text("当前播放：" + PlaybackPlan.qualityLabel(viewModel.selectedQuality))
