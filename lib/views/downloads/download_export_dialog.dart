@@ -11,17 +11,23 @@ class DownloadExportDialog extends StatefulWidget {
     required this.exporter,
     required this.jobs,
     required this.targetDirectory,
+    this.saveToGallery = false,
+    this.album = '糖葫芦Haw',
   });
 
   final DownloadExporter exporter;
   final List<DownloadJob> jobs;
   final String targetDirectory;
+  final bool saveToGallery;
+  final String album;
 
   static Future<DownloadExportResult?> show({
     required BuildContext context,
     required DownloadExporter exporter,
     required List<DownloadJob> jobs,
     required String targetDirectory,
+    bool saveToGallery = false,
+    String album = '糖葫芦Haw',
   }) {
     return showDialog<DownloadExportResult>(
       context: context,
@@ -30,6 +36,8 @@ class DownloadExportDialog extends StatefulWidget {
         exporter: exporter,
         jobs: jobs,
         targetDirectory: targetDirectory,
+        saveToGallery: saveToGallery,
+        album: album,
       ),
     );
   }
@@ -40,6 +48,7 @@ class DownloadExportDialog extends StatefulWidget {
 
 class _DownloadExportDialogState extends State<DownloadExportDialog> {
   int _current = 0;
+  int _succeeded = 0;
   int _total = 0;
   double _fraction = 0.0;
   String _status = '正在准备导出...';
@@ -55,39 +64,53 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
   }
 
   void _startExport() {
-    widget.exporter
-        .exportJobs(
-          jobs: widget.jobs,
-          targetDirectory: widget.targetDirectory,
-        )
-        .listen(
-          (progress) {
-            if (!mounted) return;
-            setState(() {
-              _current = progress.current;
-              _total = progress.total;
-              _fraction = progress.fraction;
-              _status = progress.status;
-            });
-          },
-          onError: (Object error) {
-            if (!mounted) return;
-            setState(() {
-              _error = error.toString().replaceFirst(RegExp(r'^AppFailure:\s*'), '');
-              _status = '导出失败';
-              _finished = true;
-            });
-          },
-          onDone: () {
-            if (!mounted) return;
-            setState(() {
-              _fraction = 1.0;
-              _status = '全部导出完成！普通播放器可直接播放';
-              _finished = true;
-            });
-          },
-          cancelOnError: true,
-        );
+    final stream = widget.saveToGallery
+        ? widget.exporter.exportToGallery(
+            jobs: widget.jobs,
+            album: widget.album,
+            workingDirectory: widget.targetDirectory.isNotEmpty
+                ? widget.targetDirectory
+                : null,
+          )
+        : widget.exporter.exportJobs(
+            jobs: widget.jobs,
+            targetDirectory: widget.targetDirectory,
+          );
+    stream.listen(
+      (progress) {
+        if (!mounted) return;
+        setState(() {
+          _current = progress.current;
+          _total = progress.total;
+          _fraction = progress.fraction;
+          _status = progress.status;
+          if (progress.completed ||
+              (!progress.status.startsWith('正在') && progress.fraction >= 1.0)) {
+            _succeeded = progress.current;
+          }
+        });
+      },
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() {
+          _error = error.toString().replaceFirst(RegExp(r'^AppFailure:\s*'), '');
+          _status = '导出失败';
+          _finished = true;
+        });
+      },
+      onDone: () {
+        if (!mounted) return;
+        setState(() {
+          _fraction = 1.0;
+          _succeeded = _total;
+          _status = widget.saveToGallery
+              ? '全部导出完成！已在手机系统相册保存'
+              : '全部导出完成！普通播放器可直接播放';
+          _finished = true;
+        });
+      },
+      cancelOnError: true,
+    );
   }
 
   void _onCancel() {
@@ -95,9 +118,11 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
     widget.exporter.cancel();
     Navigator.of(context).pop(
       DownloadExportResult(
-        successCount: _current > 0 ? _current - 1 : 0,
+        successCount: _succeeded,
         failureCount: 0,
-        outputDirectory: widget.targetDirectory,
+        outputDirectory: widget.saveToGallery
+            ? '系统相册：${widget.album}'
+            : widget.targetDirectory,
         cancelled: true,
       ),
     );
@@ -196,7 +221,9 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      widget.targetDirectory,
+                      widget.saveToGallery
+                          ? '系统相册：${widget.album}'
+                          : widget.targetDirectory,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -227,9 +254,11 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
             onPressed: () {
               Navigator.of(context).pop(
                 DownloadExportResult(
-                  successCount: _error == null ? _total : _current,
+                  successCount: _error == null ? _total : _succeeded,
                   failureCount: _error != null ? 1 : 0,
-                  outputDirectory: widget.targetDirectory,
+                  outputDirectory: widget.saveToGallery
+                      ? '系统相册：${widget.album}'
+                      : widget.targetDirectory,
                   errorMessage: _error,
                 ),
               );

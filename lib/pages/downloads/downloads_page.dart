@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -133,7 +134,68 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Future<void> _export(Iterable<DownloadJob> source) async {
     final completed = source.where((job) => job.completed).toList();
     if (completed.isEmpty) return _message('请选择已下载完成的视频进行导出');
-    final targetDir = await DownloadExporter.pickExportDirectory();
+
+    var saveToGallery = false;
+    String? targetDir;
+
+    if (Platform.isAndroid || Platform.isIOS) {
+      final mode = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text('导出 ${completed.length} 集视频'),
+          children: [
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-gallery'),
+              onPressed: () => Navigator.pop(context, 'gallery'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.photo_library_outlined),
+                title: Text('保存到手机系统相册（推荐）'),
+                subtitle: Text('自动解密为标准 MP4，直接在相册和微信等应用查看'),
+              ),
+            ),
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-app-dir'),
+              onPressed: () => Navigator.pop(context, 'app_dir'),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.folder_shared_outlined),
+                title: Text(
+                  Platform.isIOS ? '保存到“文件”App 可见目录' : '保存到应用共享文件目录',
+                ),
+                subtitle: Text(
+                  Platform.isIOS
+                      ? '可在系统“文件”App 内直接管理导出视频'
+                      : '存入应用公共导出文件夹，避免分区存储拒绝访问',
+                ),
+              ),
+            ),
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-pick-dir'),
+              onPressed: () => Navigator.pop(context, 'pick_dir'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.create_new_folder_outlined),
+                title: Text('自定义选择导出目录'),
+                subtitle: Text('指定公共存储路径保存（如系统支持）'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (mode == null || !mounted || !_allowed) return;
+      if (mode == 'gallery') {
+        saveToGallery = true;
+        targetDir = '系统相册：糖葫芦Haw';
+      } else if (mode == 'app_dir') {
+        targetDir = await DownloadExporter.defaultShareableDirectory();
+      } else {
+        targetDir = await DownloadExporter.pickExportDirectory();
+      }
+    } else {
+      targetDir = await DownloadExporter.pickExportDirectory();
+    }
+
     if (targetDir == null || targetDir.isEmpty || !mounted || !_allowed) return;
 
     final result = await DownloadExportDialog.show(
@@ -141,13 +203,18 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       exporter: DownloadExporter(repository: widget.repository),
       jobs: completed,
       targetDirectory: targetDir,
+      saveToGallery: saveToGallery,
     );
     if (!mounted || !_allowed || result == null) return;
-    _message(result.cancelled
-        ? '已取消导出，部分已处理文件已保留'
-        : result.errorMessage != null
-        ? '导出遇到问题：${result.errorMessage}'
-        : '成功解密并导出 ${result.successCount} 集视频');
+    _message(
+      result.cancelled
+          ? '已取消导出，已保留 ${result.successCount} 集完成文件'
+          : result.errorMessage != null
+          ? '导出遇到问题（已完成 ${result.successCount} 集）：${result.errorMessage}'
+          : saveToGallery
+          ? '成功解密并保存 ${result.successCount} 集视频至手机相册'
+          : '成功解密并导出 ${result.successCount} 集视频',
+    );
   }
 
   Future<void> _batch(String command, Iterable<DownloadJob> source) async {
