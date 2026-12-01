@@ -186,7 +186,7 @@ final class HongguoAccountSocialService {
             "subscribeList",
             payload: [
                 "offset": String(offset),
-                "count": "20",
+                "limit": "20",
                 "isOnline": isOnline ? "true" : "false",
                 "tabType": "13"
             ],

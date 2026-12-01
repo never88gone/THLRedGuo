@@ -20,7 +20,7 @@ public struct DramaDetailActionBar: View {
                 let isUpcoming = detail.episodes.isEmpty && (detail.drama.releaseStatus == "upcoming" || !detail.drama.onlineDate.isEmpty)
                 HStack(spacing: 32) {
                     if isUpcoming {
-                        let subscribed = accountLibrary.socialState(detail.drama)?.onlineSubscribed ?? false
+                        let subscribed = accountLibrary.isDramaSubscribed(detail.drama)
                         TVButton(
                             title: viewModel.isReserving ? "处理中..." : (subscribed ? "已预约（点击取消）" : "立即预约"),
                             icon: subscribed ? "bell.fill" : "bell",

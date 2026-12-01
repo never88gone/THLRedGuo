@@ -17,9 +17,12 @@ final class HongguoAccountModel: ObservableObject {
     @Published private(set) var libraryWriteError: String?
     @Published private(set) var socialStates: [String: HongguoSocialSnapshot] = [:]
     @Published private(set) var socialBusy: Set<String> = []
+    @Published private(set) var subscribedDramaIds: Set<String> = []
 
     private var socialOwner: UInt64 = .max
     private var socialGeneration: [String: UInt64] = [:]
+    private var subscribedIdsLoaded = false
+    private var subscribedSyncTask: Task<Void, Never>?
     private var accountWrites: Task<Void, Error>?
     private var socialWrites: Task<Void, Error>?
     private var reportedAt: [String: Date] = [:]
@@ -318,12 +321,99 @@ final class HongguoAccountModel: ObservableObject {
         return socialStates[drama.cleanSourceId]
     }
 
+    func isDramaSubscribed(_ drama: Drama) -> Bool {
+        guard loggedIn else { return false }
+        let id = drama.cleanSourceId
+        if socialOwner == vault.snapshot.revision, let snap = socialStates[id] {
+            return snap.onlineSubscribed || subscribedDramaIds.contains(id)
+        }
+        return subscribedDramaIds.contains(id)
+    }
+
+    func syncSubscribedItems(_ items: [HongguoSubscribeItem], replace: Bool = false) {
+        guard loggedIn else { return }
+        prepareSocialOwner()
+        var next = replace ? Set<String>() : subscribedDramaIds
+        for item in items where !item.isOnline && item.subscribed {
+            next.insert(item.itemId)
+        }
+        subscribedDramaIds = next
+        if replace {
+            subscribedIdsLoaded = true
+        }
+        for (id, snap) in socialStates {
+            let shouldSubscribe = next.contains(id)
+            if snap.onlineSubscribed != shouldSubscribe && !snap.isOnline {
+                socialStates[id] = HongguoSocialSnapshot(
+                    episodes: snap.episodes,
+                    creators: snap.creators,
+                    creatorError: snap.creatorError,
+                    onlineSubscribed: shouldSubscribe || (replace ? false : snap.onlineSubscribed),
+                    isOnline: snap.isOnline
+                )
+            }
+        }
+    }
+
+    func ensureSubscribedIdsLoaded() async {
+        guard loggedIn else { return }
+        prepareSocialOwner()
+        if subscribedIdsLoaded { return }
+        if let existing = subscribedSyncTask {
+            await existing.value
+            return
+        }
+        let revision = vault.snapshot.revision
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.subscribedSyncTask = nil }
+            var offset = 0
+            var collected = Set<String>()
+            for pageIndex in 0..<5 {
+                guard self.loggedIn, self.vault.snapshot.revision == revision else { return }
+                do {
+                    let page = try await self.socialService.subscribedDramas(
+                        offset: offset,
+                        isOnline: false,
+                        loggedIn: self.loggedIn,
+                        attempt: self.attempt,
+                        account: self.account
+                    )
+                    guard self.vault.snapshot.revision == revision else { return }
+                    for item in page.items where !item.isOnline && item.subscribed {
+                        collected.insert(item.itemId)
+                    }
+                    if !page.hasMore || (page.nextOffset ?? offset) <= offset {
+                        self.prepareSocialOwner()
+                        self.subscribedDramaIds = collected
+                        self.subscribedIdsLoaded = true
+                        return
+                    }
+                    offset = page.nextOffset ?? (offset + max(1, page.items.count))
+                    if pageIndex == 4 {
+                        self.prepareSocialOwner()
+                        self.subscribedDramaIds = collected
+                        self.subscribedIdsLoaded = true
+                    }
+                } catch {
+                    return
+                }
+            }
+        }
+        subscribedSyncTask = task
+        await task.value
+    }
+
     private func prepareSocialOwner() {
         if socialOwner != vault.snapshot.revision {
             socialOwner = vault.snapshot.revision
             socialStates = [:]
             socialGeneration = [:]
             socialBusy = []
+            subscribedDramaIds = []
+            subscribedIdsLoaded = false
+            subscribedSyncTask?.cancel()
+            subscribedSyncTask = nil
         }
     }
 
@@ -353,7 +443,12 @@ final class HongguoAccountModel: ObservableObject {
     }
 
     func subscribedDramas(offset: Int = 0, isOnline: Bool = false) async throws -> HongguoCollectionPage<HongguoSubscribeItem> {
-        try await socialService.subscribedDramas(offset: offset, isOnline: isOnline, loggedIn: loggedIn, attempt: attempt, account: account)
+        let revision = vault.snapshot.revision
+        let page = try await socialService.subscribedDramas(offset: offset, isOnline: isOnline, loggedIn: loggedIn, attempt: attempt, account: account)
+        if !isOnline, loggedIn, vault.snapshot.revision == revision {
+            syncSubscribedItems(page.items, replace: offset == 0)
+        }
+        return page
     }
 
     func setDramaSubscribed(_ drama: Drama, subscribed: Bool) async throws {
@@ -375,6 +470,11 @@ final class HongguoAccountModel: ObservableObject {
             )
             guard self.vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
             self.socialGeneration[id] = (self.socialGeneration[id] ?? 0) + 1
+            if subscribed {
+                self.subscribedDramaIds.insert(id)
+            } else {
+                self.subscribedDramaIds.remove(id)
+            }
             let current = self.socialStates[id]
             self.socialStates[id] = HongguoSocialSnapshot(
                 episodes: current?.episodes ?? [],
@@ -388,6 +488,7 @@ final class HongguoAccountModel: ObservableObject {
 
     func deleteSubscribedDramas(_ itemIds: [String], isOnline: Bool = false) async throws {
         guard loggedIn, !itemIds.isEmpty else { throw HongguoAccountError.invalid }
+        prepareSocialOwner()
         let revision = vault.snapshot.revision
         try await enqueueSocialWrite {
             try await self.socialService.deleteSubscribedDramas(
@@ -400,6 +501,7 @@ final class HongguoAccountModel: ObservableObject {
             )
             guard self.vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
             for itemId in itemIds {
+                self.subscribedDramaIds.remove(itemId)
                 if let current = self.socialStates[itemId] {
                     self.socialGeneration[itemId] = (self.socialGeneration[itemId] ?? 0) + 1
                     self.socialStates[itemId] = HongguoSocialSnapshot(
@@ -443,11 +545,43 @@ final class HongguoAccountModel: ObservableObject {
         prepareSocialOwner()
         let revision = vault.snapshot.revision
         let id = drama.cleanSourceId
-        let generation = socialGeneration[drama.cleanSourceId] ?? 0
-        let result = try await socialService.readSocial(drama, owner: attempt, attempt: attempt, account: account)
-        guard vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
-        if socialGeneration[id] ?? 0 == generation {
-            socialStates[id] = result
+        let generation = socialGeneration[id] ?? 0
+        let isUpcoming = drama.releaseStatus == "upcoming" || !drama.onlineDate.isEmpty
+        async let syncTask: Void = ensureSubscribedIdsLoaded()
+        do {
+            let result = try await socialService.readSocial(drama, owner: attempt, attempt: attempt, account: account)
+            await syncTask
+            guard vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
+            if socialGeneration[id] ?? 0 == generation {
+                if result.onlineSubscribed {
+                    subscribedDramaIds.insert(id)
+                }
+                let combinedSubscribed = result.onlineSubscribed || subscribedDramaIds.contains(id)
+                socialStates[id] = HongguoSocialSnapshot(
+                    episodes: result.episodes,
+                    creators: result.creators,
+                    creatorError: result.creatorError,
+                    onlineSubscribed: combinedSubscribed,
+                    isOnline: result.isOnline
+                )
+            }
+        } catch {
+            await syncTask
+            guard vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
+            if isUpcoming || subscribedIdsLoaded || subscribedDramaIds.contains(id) {
+                if socialGeneration[id] ?? 0 == generation {
+                    let prev = socialStates[id]
+                    socialStates[id] = HongguoSocialSnapshot(
+                        episodes: prev?.episodes ?? [],
+                        creators: prev?.creators ?? [],
+                        creatorError: prev?.creatorError,
+                        onlineSubscribed: subscribedDramaIds.contains(id) || (prev?.onlineSubscribed ?? false),
+                        isOnline: prev?.isOnline ?? !isUpcoming
+                    )
+                }
+                return
+            }
+            throw error
         }
     }
 
@@ -525,6 +659,10 @@ final class HongguoAccountModel: ObservableObject {
         message = ""
         socialStates = [:]
         socialBusy = []
+        subscribedDramaIds = []
+        subscribedIdsLoaded = false
+        subscribedSyncTask?.cancel()
+        subscribedSyncTask = nil
         favoriteRevision = nil
         socialService.resetIdentity()
         HongguoAccountLibraryCache.shared.update([], history: true, owner: vault.snapshot.revision)

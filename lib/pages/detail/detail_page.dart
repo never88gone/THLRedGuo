@@ -215,6 +215,13 @@ class _DetailScreenState extends State<DetailScreen> {
             episodePageSize;
       });
       widget.repository.catalogUpdates.publish(merged, retryCover: true);
+      if (HongguoAccountSocial.shared.active && merged.source == 'hongguo') {
+        unawaited(
+          HongguoAccountSocial.shared
+              .load(merged)
+              .catchError((Object _) {}),
+        );
+      }
       unawaited(_supplement(merged, generation));
       unawaited(_discoverSeasons(merged, generation));
       await saveUserChange(context, () => widget.store.refreshDrama(merged));
@@ -324,16 +331,14 @@ class _DetailScreenState extends State<DetailScreen> {
         await HongguoAccountSocial.shared.load(drama);
       } catch (_) {}
       if (!mounted) return;
-      if (HongguoAccountSocial.shared.snapshot(drama)?.onlineSubscribed == true) {
+      if (HongguoAccountSocial.shared.isSubscribed(drama)) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('该剧已在您的预约列表中')));
         return;
       }
     }
-    final nextSubscribed =
-        !(HongguoAccountSocial.shared.snapshot(drama)?.onlineSubscribed ??
-            false);
+    final nextSubscribed = !HongguoAccountSocial.shared.isSubscribed(drama);
     setState(() => _reserving = true);
     try {
       await HongguoAccountSocial.shared.subscribe(drama, nextSubscribed);
@@ -573,6 +578,13 @@ class _DetailScreenState extends State<DetailScreen> {
             episodePageSize;
       });
       widget.repository.catalogUpdates.publish(merged, retryCover: true);
+      if (HongguoAccountSocial.shared.active && merged.source == 'hongguo') {
+        unawaited(
+          HongguoAccountSocial.shared
+              .load(merged)
+              .catchError((Object _) {}),
+        );
+      }
       unawaited(_supplement(merged, generation));
       unawaited(_discoverSeasons(merged, generation));
       await saveUserChange(context, () => widget.store.refreshDrama(merged));
@@ -961,11 +973,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           _error == null &&
                           _isUpcoming(drama, episodes);
                       final subscribed =
-                          HongguoAccountSocial.shared.active &&
-                          (HongguoAccountSocial.shared
-                                  .snapshot(drama)
-                                  ?.onlineSubscribed ??
-                              false);
+                          HongguoAccountSocial.shared.isSubscribed(drama);
                       if (upcoming) {
                         return Row(
                           children: [
@@ -1213,10 +1221,7 @@ class _DetailScreenState extends State<DetailScreen> {
     if (_error == null && _isUpcoming(drama, episodes)) {
       final colors = Theme.of(context).colorScheme;
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      final subscribed =
-          HongguoAccountSocial.shared.active &&
-          (HongguoAccountSocial.shared.snapshot(drama)?.onlineSubscribed ??
-              false);
+      final subscribed = HongguoAccountSocial.shared.isSubscribed(drama);
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),

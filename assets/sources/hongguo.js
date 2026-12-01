@@ -628,8 +628,41 @@ async function detail(id) {
   let detailCategory = "";
   let detailHeat = "";
 
-  // 1. 优先调用官方 App API 获取权威分集数据与精准 vid
-  const appData = await fetchAppDetail(cleanId);
+  // 1. 优先调用官方 App API 获取权威分集数据与精准 vid，对部分报服务异常的待上线剧集回退 multi-detail
+  let appData = null;
+  try {
+    appData = await fetchAppDetail(cleanId);
+  } catch (err) {
+    try {
+      const multiResp = await HongguoApp.fetchAppDiscoveryRaw('/reading/bookapi/multi-detail/v1/', {
+        book_id: String(cleanId),
+        book_type: '2'
+      });
+      const rows = Array.isArray(multiResp && multiResp.data) ? multiResp.data : [];
+      const row = rows.find(r => r && String(r.book_id || r.series_id || '') === String(cleanId)) || rows[0];
+      const looksUpcoming = Boolean(
+        row &&
+        Number(row.serial_count || 0) === 0 &&
+        !String(row.first_chapter_item_id || '').trim() &&
+        (row.reservation_breach_status || row.schedule_publish_time || String(row.estimated_chapter_count || '') === '0')
+      );
+      if (!looksUpcoming) throw err;
+      appData = {
+        series_id: String(cleanId),
+        series_title: row.book_name || row.original_book_name || '',
+        series_cover: row.detail_page_thumb_url || row.thumb_url || '',
+        series_intro: row.book_abstract_v2 || row.abstract || '',
+        episode_cnt: 0,
+        accessible_episode_cnt: 0,
+        video_list: [],
+        series_status: 1,
+        episode_right_text: '全0集',
+        category_schema: row.category_schema || ''
+      };
+    } catch (_) {
+      throw err;
+    }
+  }
   if (appData) {
     title = cleanText(appData.series_title || appData.series_name || appData.title);
     cover = cleanCoverUrl(appData.series_cover || appData.cover || "");
@@ -1232,7 +1265,8 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
   }
   if(action==="subscribeList") {
     const offset=integer(payload.offset===undefined?0:payload.offset);
-    const limit=integer(payload.limit===undefined?20:payload.limit);
+    const rawLimit=payload.limit!==undefined?payload.limit:payload.count;
+    const limit=integer(rawLimit===undefined?20:rawLimit);
     if(limit<1||limit>50)throw new Error("账号列表分页大小无效");
     const tabType=integer(payload.tabType===undefined?13:payload.tabType);
     params.offset=String(offset);
@@ -1267,11 +1301,11 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     dev={...he,iid:String(bound.iid),device_id:String(bound.device_id),cdid:bound.cdid};
   } else dev=await Ot();
   const wireBody=customWireBody!==null?customWireBody:(body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body));
-  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
+  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
   return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
-},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id){const dev=await Ot();const signed=Ht(JSON.stringify({series_id:String(id)}),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);const result=await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
+},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id){const dev=await Ot();const signed=Ht(JSON.stringify({series_id:String(id)}),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);const result=await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v","/reading/bookapi/multi-detail/v1/"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
   const tabs = response.search_tabs || [];
   const type = general ? 11 : 29;
   return tabs.find(tab => Number(tab.tab_type) === type)
@@ -3134,15 +3168,21 @@ spider.accountParse = function (action, text) {
     const identity = value => /^[1-9]\d{0,29}$/.test(String(value || '')) ? String(value) : '';
     if (action === 'socialDetail') {
       const video = data && data.video_data;
-      if (!video || typeof video !== 'object' || !Array.isArray(video.video_list)) throw new Error('账号互动详情格式已变化');
-      const episodes = video.video_list.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
+      if (!video || typeof video !== 'object') throw new Error('账号互动详情格式已变化');
+      const rawList = Array.isArray(video.video_list) ? video.video_list : [];
+      const episodes = rawList.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
         id: identity(item.vid), number: Number(item.vid_index), liked: item.user_digg,
         count: Math.max(0, Number(item.digged_count) || 0)
       })).filter(item => Number.isSafeInteger(item.number) && item.number > 0);
       const id = identity(video.series_id_str || video.series_id);
       if (!id) throw new Error('账号互动剧集编号无效');
-      const isOnline = Number(video.episode_cnt || 0) > 0 || video.video_list.length > 0;
-      return { id, episodes, onlineSubscribed: video.online_subscribed === true, isOnline };
+      const isOnline = Number(video.episode_cnt || 0) > 0 || rawList.length > 0;
+      const subItem = video.subscribe_item && typeof video.subscribe_item === 'object' ? video.subscribe_item : null;
+      const onlineSubscribed = video.online_subscribed === true
+        || video.has_subscribed === true
+        || video.is_subscribed === true
+        || Boolean(subItem && (subItem.has_subscribed === true || subItem.is_subscribed === true));
+      return { id, episodes, onlineSubscribed, isOnline };
     }
     if (!data || typeof data !== 'object' || !['main_creator_user_list','hot_celebrity_user_list','celebrity_map_list'].some(key => key in data)) throw new Error('创作者列表格式已变化');
     const groups = Array.isArray(data.main_creator_user_list) ? data.main_creator_user_list : [];
@@ -3318,15 +3358,15 @@ spider.accountParse = function (action, text) {
     for (const item of rawList) {
       if (!item || typeof item !== 'object') continue;
       const sub = item.subscribe_data && typeof item.subscribe_data === 'object' ? item.subscribe_data : null;
-      const rawId = sub ? (sub.series_id_str || sub.series_id || item.item_id) : item.item_id;
+      const rawId = sub ? (sub.series_id_str || sub.series_id || item.series_id_str || item.series_id || item.item_id) : (item.series_id_str || item.series_id || item.item_id);
       const id = plain(rawId);
       if (!/^[1-9]\d{0,29}$/.test(id) || seen.has(id)) continue;
       seen.add(id);
-      const name = plain(sub ? sub.title : item.name);
+      const name = plain(sub ? (sub.title || sub.series_title || sub.book_name) : (item.name || item.title || item.series_title));
       if (!name) continue;
-      const cover = cleanCoverUrl(plain(sub ? sub.cover : item.cover));
-      const description = plain(sub ? sub.video_desc : item.item_desc);
-      const episodes = sub ? integer(sub.episode_cnt) : 0;
+      const cover = cleanCoverUrl(plain(sub ? (sub.cover || sub.series_cover || sub.thumb_url) : (item.cover || item.thumb_url)));
+      const description = plain(sub ? (sub.video_desc || sub.series_intro) : (item.item_desc || item.desc));
+      const episodes = sub ? integer(sub.episode_cnt) : integer(item.episode_cnt);
       const isOnline = item.is_online === true || episodes > 0;
       const expectedText = plain(item.expected_rec_text || item.sub_info);
       const subtitles = Array.isArray(item.sub_title_list) ? item.sub_title_list.map(x => plain(x && x.content)).filter(Boolean) : [];
@@ -3347,7 +3387,7 @@ spider.accountParse = function (action, text) {
         onlineDate,
         releaseStatus: isOnline ? '' : 'upcoming',
         isOnline,
-        subscribed: item.has_subscribed !== false && item.is_subscribed !== false,
+        subscribed: item.has_subscribed !== false && item.is_subscribed !== false && item.subscribed !== false,
         schedulePublishTime: integer(item.schedule_publish_time || item.expected_publish_time)
       });
     }

@@ -290,7 +290,7 @@ public final class DetailViewModel: ObservableObject {
     }
 
     public var isSubscribed: Bool {
-        HongguoAccountModel.shared.socialState(drama)?.onlineSubscribed ?? false
+        HongguoAccountModel.shared.isDramaSubscribed(drama)
     }
 
     public func toggleReserve() {

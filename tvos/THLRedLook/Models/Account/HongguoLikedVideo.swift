@@ -32,6 +32,7 @@ struct HongguoSubscribeItem: Identifiable {
     let title: String
     let subtitle: String
     let isOnline: Bool
+    let subscribed: Bool
     let drama: Drama
 
     var id: String { key }
@@ -42,6 +43,7 @@ struct HongguoSubscribeItem: Identifiable {
         itemId = rawId
         let online = row["isOnline"] as? Bool ?? isOnlineTab
         isOnline = online
+        subscribed = row["subscribed"] as? Bool ?? true
         key = "\(online ? "on" : "pre"):\(rawId)"
         let rawTitle = (row["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         title = rawTitle.isEmpty ? "待上线短剧" : rawTitle

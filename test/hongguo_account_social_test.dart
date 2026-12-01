@@ -4,18 +4,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:THLRedLook/core/account/hongguo_account_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/account/hongguo_account_social.dart';
+import 'package:THLRedLook/core/account/hongguo_collection_models.dart';
 import 'package:THLRedLook/core/account/hongguo_social_models.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 
 class _Service extends HongguoAccountService {
   _Service(HongguoAccountSession session) : super(session: session);
   bool fail = false;
+  bool failSocial = false;
+  List<HongguoSubscribeItem> reservedItems = const [];
   Completer<HongguoSocialSnapshot>? gate;
   HongguoSocialSnapshot value = const HongguoSocialSnapshot([
     HongguoEpisodeLike('7345678901234567998', 1, false, 10),
   ], []);
   @override
-  Future<HongguoSocialSnapshot> social(Drama drama) async => value;
+  Future<HongguoSocialSnapshot> social(Drama drama) async {
+    if (failSocial) {
+      throw const HongguoAccountFailure('官方详情接口服务异常');
+    }
+    return value;
+  }
+
+  @override
+  Future<HongguoCollectionPage<HongguoSubscribeItem>> subscribedDramas({
+    int offset = 0,
+    bool isOnline = false,
+    int tabType = 13,
+    String sessionId = '',
+  }) async => HongguoCollectionPage(
+    isOnline ? const [] : reservedItems,
+    hasMore: false,
+    nextOffset: reservedItems.length,
+  );
+
+  @override
+  Future<void> setDramaSubscribed(Drama drama, bool subscribe) async {}
   @override
   Future<HongguoSocialSnapshot> setLiked(
     Drama drama,
@@ -99,5 +122,55 @@ void main() {
     await rejected;
     expect(controller.snapshot(drama), isNull);
     expect(controller.busy(drama), false);
+  });
+  test('待上线剧在 socialDetail 失败或返回未预约时，以个人预约列表为准同步为已预约', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final session = HongguoAccountSession();
+    await session.bindProfile('social-subscribe-sync');
+    await login(session, '123');
+    final service = _Service(session);
+    final upcoming = Drama(
+      id: 'hongguo:7712340773387111448',
+      source: 'hongguo',
+      sourceId: '7712340773387111448',
+      title: '待上线官方已预约测试剧',
+      cover: '',
+      description: '',
+      episodes: 0,
+      releaseStatus: 'upcoming',
+      onlineDate: '即将上线',
+    );
+    service.reservedItems = [
+      HongguoSubscribeItem(
+        id: upcoming.cleanSourceId,
+        title: upcoming.title,
+        releaseStatus: 'upcoming',
+        isOnline: false,
+        subscribed: true,
+      ),
+    ];
+    service.failSocial = true;
+
+    final controller = HongguoAccountSocial(service: service);
+    addTearDown(controller.dispose);
+    await controller.load(upcoming);
+    expect(controller.isSubscribed(upcoming), isTrue);
+    expect(controller.snapshot(upcoming)?.onlineSubscribed, isTrue);
+
+    service.failSocial = false;
+    service.value = const HongguoSocialSnapshot(
+      [],
+      [],
+      onlineSubscribed: false,
+      isOnline: false,
+    );
+    await controller.load(upcoming);
+    expect(controller.isSubscribed(upcoming), isTrue);
+
+    await controller.subscribe(upcoming, false);
+    expect(controller.isSubscribed(upcoming), isFalse);
+
+    await session.logout();
+    expect(controller.isSubscribed(upcoming), isFalse);
   });
 }

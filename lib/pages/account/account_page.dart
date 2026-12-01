@@ -13,6 +13,7 @@ import '../anchor/anchor_detail_page.dart';
 export 'qr_login_page.dart';
 import '../../core/account/hongguo_account_session.dart';
 import '../../core/account/hongguo_account_service.dart';
+import '../../core/account/hongguo_account_social.dart';
 import '../../core/bridge/core_bridge.dart';
 import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
@@ -69,8 +70,19 @@ class _AccountScreenState extends State<AccountScreen> {
   late final reservedComing =
       HongguoCollectionController<HongguoSubscribeItem>(
         session: account,
-        request: (offset, _) =>
-            service.subscribedDramas(offset: offset, isOnline: false),
+        request: (offset, _) async {
+          final page = await service.subscribedDramas(
+            offset: offset,
+            isOnline: false,
+          );
+          if (widget.service == null) {
+            HongguoAccountSocial.shared.syncSubscribedItems(
+              page.items,
+              replace: offset == 0,
+            );
+          }
+          return page;
+        },
         keyOf: (row) => '${row.isOnline ? "on" : "pre"}:${row.id}',
       );
   late final reservedOnline = HongguoCollectionController<HongguoSubscribeItem>(
@@ -757,6 +769,9 @@ class _AccountScreenState extends State<AccountScreen> {
         await service.setDramaSubscribed(row.drama, false);
       } else {
         await service.deleteSubscribedDramas([row.id], isOnline: true);
+      }
+      if (widget.service == null) {
+        HongguoAccountSocial.shared.markUnsubscribedIds([row.id]);
       }
       if (!mounted) return;
       _loadActiveReservations(refresh: true);

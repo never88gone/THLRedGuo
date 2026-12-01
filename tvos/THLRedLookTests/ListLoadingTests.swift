@@ -256,4 +256,29 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(model.items.count, 2)
         XCTAssertEqual(model.items.map(\.id), ["hongguo:f1", "hongguo:o1"])
     }
+
+    func testReservationListSyncOverridesMissingOrFalseSocialState() {
+        let model = HongguoAccountModel.shared
+        let upcoming = Drama(
+            id: "hongguo:7712340773387111448",
+            source: "hongguo",
+            sourceId: "7712340773387111448",
+            title: "待上线已预约同步测试",
+            cover: "",
+            episodes: 0,
+            onlineDate: "即将上线",
+            releaseStatus: "upcoming"
+        )
+        let item = HongguoSubscribeItem(row: [
+            "id": "7712340773387111448",
+            "title": "待上线已预约同步测试",
+            "isOnline": false,
+            "subscribed": true
+        ])
+        XCTAssertNotNil(item)
+        if let item, model.loggedIn {
+            model.syncSubscribedItems([item], replace: true)
+            XCTAssertTrue(model.isDramaSubscribed(upcoming))
+        }
+    }
 }

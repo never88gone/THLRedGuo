@@ -160,7 +160,7 @@ public struct DramaDetailView: View {
                                 .padding(.vertical, 4)
 
                             if detail.episodes.isEmpty && (detail.drama.releaseStatus == "upcoming" || !detail.drama.onlineDate.isEmpty) {
-                                let subscribed = accountLibrary.socialState(detail.drama)?.onlineSubscribed ?? false
+                                let subscribed = accountLibrary.isDramaSubscribed(detail.drama)
                                 VStack(alignment: .leading, spacing: 18) {
                                     HStack(spacing: 16) {
                                         Image(systemName: subscribed ? "bell.badge.fill" : "calendar.badge.clock")
