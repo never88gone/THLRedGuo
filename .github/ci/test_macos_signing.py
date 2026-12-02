@@ -44,6 +44,7 @@ class MacOSSigningTests(unittest.TestCase):
             data = plistlib.loads(out_plist.read_bytes())
             self.assertNotIn('com.apple.developer.ubiquity-kvstore-identifier', data)
             self.assertTrue(data.get('com.apple.security.app-sandbox'))
+            self.assertTrue(data.get('com.apple.security.cs.allow-jit'))
 
     def test_resolved_entitlements_expands_variables_for_developer_id(self):
         with tempfile.TemporaryDirectory() as tmp_dir:

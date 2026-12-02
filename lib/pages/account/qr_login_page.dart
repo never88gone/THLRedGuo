@@ -70,7 +70,15 @@ class _HongguoQrLoginScreenState extends State<HongguoQrLoginScreen>
         remaining = next.expiresAt.difference(DateTime.now()).inSeconds;
       });
       timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    } catch (_) {
+    } on HongguoAccountFailure catch (e) {
+      if (mounted && current == generation) {
+        final code = RegExp(r'^[A-Z][A-Z0-9_-]{0,60}$').hasMatch(e.code)
+            ? e.code
+            : 'ACCOUNT_FAILED';
+        setState(() => error = '${e.message}\n诊断码：$code');
+      }
+    } catch (e, st) {
+      debugPrint('[HongguoQrLogin] begin failed: $e\n$st');
       if (mounted && current == generation) {
         setState(() => error = '二维码申请失败，请稍后重试');
       }
@@ -235,6 +243,12 @@ class _HongguoQrLoginScreenState extends State<HongguoQrLoginScreen>
                       padding: const EdgeInsets.all(16),
                       backgroundColor: AppColors.white,
                       semanticsLabel: '红果登录二维码',
+                      errorStateBuilder: (_, err) => const Center(
+                        child: Text(
+                          '二维码生成失败，请点击刷新重试',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
                   )
                 else

@@ -91,7 +91,9 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
       if (!_chromeVisible) {
         _setChromeVisible(true, restartTimer: false);
       }
-    } else if (oldWidget.playing != widget.playing && widget.playing) {
+    } else if (!oldWidget.playing ||
+        !oldWidget.enabled ||
+        (_chromeVisible && (_hideTimer == null || !_hideTimer!.isActive))) {
       _scheduleAutoHide();
     }
   }

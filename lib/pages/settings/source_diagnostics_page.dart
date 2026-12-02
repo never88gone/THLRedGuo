@@ -28,16 +28,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
   String version = '版本信息读取中';
   late final Future<void> _metadata;
   bool _exporting = false;
-  late String sourceHash = () {
-    try {
-      final script = kPresetJsSources
-          .firstWhere((s) => s.id == 'hongguo')
-          .loadScriptSync();
-      return sha256.convert(utf8.encode(script.trimRight())).toString();
-    } catch (_) {
-      return '--------';
-    }
-  }();
+  String sourceHash = '--------';
 
   @override
   void initState() {

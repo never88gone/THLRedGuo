@@ -55,7 +55,8 @@ class _HongguoPhoneLoginScreenState extends State<HongguoPhoneLoginScreen> {
           ? e.code
           : 'ACCOUNT_FAILED';
       if (mounted) setState(() => error = '${e.message}\n诊断码：$code');
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('[HongguoPhoneLogin] request failed: $e\n$st');
       if (mounted) setState(() => error = '登录请求暂时失败，请稍后再试');
     } finally {
       if (mounted) setState(() => busy = false);

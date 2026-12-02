@@ -219,8 +219,10 @@ class SourceDiagnosticRunner extends ChangeNotifier {
       result =
           '检测失败：【$currentStage】阶段发生【${analysis.title}】\n失败原因：${analysis.message}';
     } finally {
-      await network;
-      runtime.dispose();
+      await network.catchError((Object _) {});
+      try {
+        runtime.dispose();
+      } catch (_) {}
       running = false;
       notifyListeners();
     }

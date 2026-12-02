@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/utils/media/video_output_size.dart';
+import 'package:THLRedLook/utils/screen/app_orientation.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
 import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
@@ -39,7 +42,8 @@ class OfflinePlayerPage extends StatefulWidget {
   State<OfflinePlayerPage> createState() => _OfflinePlayerPageState();
 }
 
-class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
+class _OfflinePlayerPageState extends State<OfflinePlayerPage>
+    with WindowListener {
   final EncryptedPlayback _encryptedPlayback = EncryptedPlayback();
   late int _currentIndex;
   int _loadTicket = 0;
@@ -47,13 +51,20 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
   VideoController? _video;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<VideoParams>? _videoParamsSub;
   Timer? _hideControlsTimer;
   bool _controlsVisible = true;
   bool _isSeeking = false;
   double _seekPositionMs = 0;
   bool _isFullScreen = false;
+  bool _enteredDesktopFullScreen = false;
+  bool _rotating = false;
+  double _aspectRatio = 9 / 16;
   String? _loadError;
   bool _loading = true;
+
+  bool get _isDesktopHost =>
+      Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
   DownloadJob get _currentJob => widget.completedJobs[_currentIndex];
 
@@ -61,6 +72,19 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, widget.completedJobs.length - 1);
+    if (_isDesktopHost && widget.videoBuilder == null) {
+      windowManager.addListener(this);
+      unawaited(
+        windowManager
+            .isFullScreen()
+            .then((full) {
+              if (mounted && full != _isFullScreen) {
+                setState(() => _isFullScreen = full);
+              }
+            })
+            .catchError((Object _) {}),
+      );
+    }
     if (widget.videoBuilder == null) {
       _player = widget.player ??
           Player(
@@ -176,6 +200,14 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
         }
       });
 
+      _videoParamsSub?.cancel();
+      _videoParamsSub = player.stream.videoParams.listen((parameters) {
+        final size = videoDisplaySize(parameters);
+        if (size != null && size.height > 0 && mounted) {
+          _aspectRatio = size.width / size.height;
+        }
+      });
+
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       if (mounted) {
@@ -211,12 +243,65 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
     }
   }
 
-  void _toggleFullScreen() {
-    setState(() => _isFullScreen = !_isFullScreen);
-    if (_isFullScreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    } else {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  @override
+  void onWindowEnterFullScreen() {
+    if (!mounted) return;
+    setState(() => _isFullScreen = true);
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (!mounted) return;
+    setState(() {
+      _isFullScreen = false;
+      _enteredDesktopFullScreen = false;
+    });
+  }
+
+  Future<void> _toggleFullScreen() async {
+    if (_rotating) return;
+    final target = !_isFullScreen;
+    final previous = _isFullScreen;
+    final previousEntered = _enteredDesktopFullScreen;
+    _rotating = true;
+    setState(() {
+      _isFullScreen = target;
+      if (_isDesktopHost) {
+        _enteredDesktopFullScreen = target;
+      }
+    });
+    _startHideControlsTimer();
+    try {
+      if (_isDesktopHost) {
+        try {
+          await windowManager.setFullScreen(target);
+        } on MissingPluginException {
+          // 单元测试或无原生窗口宿主环境下保留界面状态。
+        }
+      } else {
+        await SystemChrome.setEnabledSystemUIMode(
+          target ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+        );
+        await SystemChrome.setPreferredOrientations(
+          AppOrientationController.orientations(
+            television: false,
+            fullscreen: target,
+            aspectRatio: _aspectRatio,
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isFullScreen = previous;
+          _enteredDesktopFullScreen = previousEntered;
+        });
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('无法切换全屏，请重试')),
+        );
+      }
+    } finally {
+      _rotating = false;
     }
   }
 
@@ -236,9 +321,26 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
     _hideControlsTimer?.cancel();
     _completedSub?.cancel();
     _positionSub?.cancel();
+    _videoParamsSub?.cancel();
     unawaited(_encryptedPlayback.close());
-    if (_isFullScreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (_isDesktopHost) {
+      if (widget.videoBuilder == null) {
+        windowManager.removeListener(this);
+      }
+      if (_enteredDesktopFullScreen) {
+        unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+      }
+    } else if (_isFullScreen) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.edgeToEdge,
+        ).catchError((Object _) {}),
+      );
+      unawaited(
+        SystemChrome.setPreferredOrientations(
+          DeviceOrientation.values,
+        ).catchError((Object _) {}),
+      );
     }
     _player?.dispose();
     super.dispose();
@@ -351,17 +453,29 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.videoBuilder != null) {
-      return Scaffold(
-        backgroundColor: AppColors.black,
-        body: GestureDetector(
-          onTap: _toggleControls,
-          behavior: HitTestBehavior.opaque,
-          child: widget.videoBuilder!(context, _buildControls(context)),
-        ),
-      );
-    }
+    final child = widget.videoBuilder != null
+        ? Scaffold(
+            backgroundColor: AppColors.black,
+            body: GestureDetector(
+              onTap: _toggleControls,
+              behavior: HitTestBehavior.opaque,
+              child: widget.videoBuilder!(context, _buildControls(context)),
+            ),
+          )
+        : _buildVideoScaffold(context);
 
+    return CallbackShortcuts(
+      bindings: _isDesktopHost && _isFullScreen
+          ? {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  unawaited(_toggleFullScreen()),
+            }
+          : const <ShortcutActivator, VoidCallback>{},
+      child: child,
+    );
+  }
+
+  Widget _buildVideoScaffold(BuildContext context) {
     final player = _player!;
     final video = _video!;
 

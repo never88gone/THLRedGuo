@@ -137,6 +137,7 @@ class HongguoAccountSession extends ChangeNotifier {
             ),
             mOptions: MacOsOptions(
               accessibility: KeychainAccessibility.first_unlock_this_device,
+              usesDataProtectionKeychain: false,
             ),
           );
   final FlutterSecureStorage _storage;
@@ -218,16 +219,26 @@ class HongguoAccountSession extends ChangeNotifier {
         expectedRevision == revision && (isCurrent?.call() ?? true);
     final write = _writes.then((_) async {
       if (!current()) throw const HongguoAccountFailure('登录操作已取消', 'CANCELLED');
-      final previous = await _storage.read(key: key);
-      if (!current()) throw const HongguoAccountFailure('登录操作已取消', 'CANCELLED');
-      await _storage.write(key: key, value: value);
-      if (!current()) {
-        if (previous == null) {
-          await _storage.delete(key: key);
-        } else {
-          await _storage.write(key: key, value: previous);
+      try {
+        final previous = await _storage.read(key: key);
+        if (!current()) throw const HongguoAccountFailure('登录操作已取消', 'CANCELLED');
+        await _storage.write(key: key, value: value);
+        if (!current()) {
+          if (previous == null) {
+            await _storage.delete(key: key);
+          } else {
+            await _storage.write(key: key, value: previous);
+          }
+          throw const HongguoAccountFailure('登录操作已取消', 'CANCELLED');
         }
-        throw const HongguoAccountFailure('登录操作已取消', 'CANCELLED');
+      } on HongguoAccountFailure {
+        rethrow;
+      } catch (e, st) {
+        debugPrint('[HongguoAccountSession] storage write failed: $e\n$st');
+        throw const HongguoAccountFailure(
+          '账号安全存储写入失败，请重试',
+          'KEYCHAIN_ERROR',
+        );
       }
       _cookies = cookies;
       deviceSession = device;

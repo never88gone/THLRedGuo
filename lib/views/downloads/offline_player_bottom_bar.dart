@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
@@ -106,63 +108,129 @@ class OfflinePlayerBottomBar extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final desktop =
+                        Platform.isMacOS ||
+                        Platform.isWindows ||
+                        Platform.isLinux;
+                    final compact = constraints.maxWidth < 380;
+                    final fullscreenLabel = isFullScreen
+                        ? '退出全屏'
+                        : (desktop ? '桌面全屏' : '全屏');
+                    final fullscreenTooltip = isFullScreen
+                        ? (desktop ? '退出桌面全屏' : '退出全屏')
+                        : (desktop ? '桌面全屏' : '全屏播放');
+
+                    return Row(
                       children: [
-                        IconButton(
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: AppColors.white,
-                            size: 32,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: AppColors.white,
+                                size: 30,
+                              ),
+                              onPressed: onPlayPause,
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.replay_10_rounded,
+                                color: AppColors.white,
+                              ),
+                              tooltip: '后退 10 秒',
+                              onPressed: onReplay10,
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.forward_10_rounded,
+                                color: AppColors.white,
+                              ),
+                              tooltip: '快进 10 秒',
+                              onPressed: onForward10,
+                            ),
+                          ],
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (episodeCount > 1)
+                                    TextButton.icon(
+                                      key: const ValueKey(
+                                        'offline-episodes-btn',
+                                      ),
+                                      onPressed: onShowEpisodes,
+                                      icon: const Icon(
+                                        Icons.video_library_outlined,
+                                        color: AppColors.white,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        '选集 ($episodeCount)',
+                                        style: const TextStyle(
+                                          color: AppColors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  Tooltip(
+                                    message: fullscreenTooltip,
+                                    child: TextButton.icon(
+                                      key: const ValueKey(
+                                        'offline-fullscreen-btn',
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppColors.white,
+                                        backgroundColor: isFullScreen
+                                            ? AppColors.hongguoRed.withValues(
+                                                alpha: 0.85,
+                                              )
+                                            : AppColors.whiteWithAlpha(0.14),
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: compact ? 8 : 12,
+                                          vertical: 6,
+                                        ),
+                                        minimumSize: const Size(40, 36),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: onToggleFullScreen,
+                                      icon: Icon(
+                                        isFullScreen
+                                            ? Icons.fullscreen_exit_rounded
+                                            : Icons.fullscreen_rounded,
+                                        size: 20,
+                                      ),
+                                      label: Text(
+                                        fullscreenLabel,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          onPressed: onPlayPause,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.replay_10_rounded, color: AppColors.white),
-                          tooltip: '后退 10 秒',
-                          onPressed: onReplay10,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.forward_10_rounded, color: AppColors.white),
-                          tooltip: '快进 10 秒',
-                          onPressed: onForward10,
                         ),
                       ],
-                    ),
-                    Row(
-                      children: [
-                        if (episodeCount > 1)
-                          TextButton.icon(
-                            key: const ValueKey('offline-episodes-btn'),
-                            onPressed: onShowEpisodes,
-                            icon: const Icon(
-                              Icons.video_library_outlined,
-                              color: AppColors.white,
-                              size: 18,
-                            ),
-                            label: Text(
-                              '选集 ($episodeCount)',
-                              style: const TextStyle(color: AppColors.white),
-                            ),
-                          ),
-                        IconButton(
-                          icon: Icon(
-                            isFullScreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded,
-                            color: AppColors.white,
-                          ),
-                          tooltip: isFullScreen ? '退出全屏' : '全屏',
-                          onPressed: onToggleFullScreen,
-                        ),
-                      ],
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ],

@@ -506,7 +506,19 @@ class HongguoAccountService {
     } on HongguoVerificationChallenge catch (challenge) {
       _checkPhone(attempt);
       if (verify == null) rethrow;
-      final fp = await verify(challenge);
+      String? fp;
+      try {
+        fp = await verify(challenge);
+      } on HongguoAccountFailure {
+        rethrow;
+      } catch (e, st) {
+        debugPrint('[HongguoAccount] verify challenge error=$e\n$st');
+        _trace('$action 安全验证异常', attempt._cookies, code: 'VERIFICATION_FAILED');
+        throw const HongguoAccountFailure(
+          '安全验证组件暂时不可用，请重试或使用红果 App 扫码登录',
+          'VERIFICATION_FAILED',
+        );
+      }
       _checkPhone(attempt);
       if (fp == null) {
         throw const HongguoAccountFailure('安全验证已取消，本次请求未重试', 'CANCELLED');
@@ -550,7 +562,7 @@ class HongguoAccountService {
       'number': attempt.number,
     }, verify);
     _checkPhone(attempt);
-    final seconds = (data['retryAfter'] as num).toInt();
+    final seconds = (data['retryAfter'] as num?)?.toInt() ?? 60;
     attempt.sent = true;
     attempt.retryAt = DateTime.now().add(Duration(seconds: seconds));
     return seconds;

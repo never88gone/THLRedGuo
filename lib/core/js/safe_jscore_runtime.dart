@@ -22,6 +22,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
   late final JSContext context;
 
   final Set<Timer> _timers = {};
+  bool _initialized = false;
   bool _isDisposed = false;
   int _promiseSequence = 0;
 
@@ -32,6 +33,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     _globalContext = jSGlobalContextCreateInGroup(_contextGroup, nullptr);
     _globalObject = jSContextGetGlobalObject(_globalContext);
     context = JSContext(_globalContext);
+    _initialized = true;
     _instances[_globalContext.address] = this;
 
     final funcNameCString = 'sendMessage'.toNativeUtf8();
@@ -126,13 +128,19 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
       );
 
       final exceptionRef = exceptionPtr.value;
-      if (exceptionRef != nullptr &&
-          jSValueIsObject(_globalContext, exceptionRef) == 1) {
-        final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
-        final message = _readObjectStringProperty(exObj, 'message');
-        final stack = _readObjectStringProperty(exObj, 'stack');
+      if (exceptionRef != nullptr) {
+        if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
+          final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
+          final message = _readObjectStringProperty(exObj, 'message');
+          final stack = _readObjectStringProperty(exObj, 'stack');
+          return JsEvalResult(
+            'ERROR: $message \n  at $stack',
+            exceptionRef,
+            isError: true,
+          );
+        }
         return JsEvalResult(
-          'ERROR: $message \n  at $stack',
+          'ERROR: ${_getJsValue(exceptionRef)}',
           exceptionRef,
           isError: true,
         );
@@ -177,8 +185,9 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
       timer.cancel();
     }
     _timers.clear();
-    _instances.remove(_globalContext.address);
     JavascriptRuntime.channelFunctionsRegistered.remove(getEngineInstanceId());
+    if (!_initialized) return;
+    _instances.remove(_globalContext.address);
     jSGlobalContextRelease(_globalContext);
     jSContextGroupRelease(_contextGroup);
   }
@@ -209,6 +218,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     return true;
   }
 
+  @pragma('vm:entry-point')
   static Pointer sendMessageBridgeFunction(
     Pointer ctx,
     Pointer function,
