@@ -17,6 +17,17 @@ export struct HomeDramaCardView {
           .objectFit(ImageFit.Cover)
           .backgroundColor(AppColors.bgCardHover)
 
+        if (this.drama.releaseStatus === 'upcoming') {
+          Text('待上线')
+            .fontSize(10)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppColors.white)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .backgroundColor(AppColors.hongguoRed)
+            .borderRadius({ topLeft: AppDimensions.radiusMd, bottomRight: 6 })
+            .position({ x: 0, y: 0 })
+        }
+
         if (this.drama.remarks) {
           Text(this.drama.remarks)
             .fontSize(10)
@@ -24,6 +35,8 @@ export struct HomeDramaCardView {
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .backgroundColor(AppColors.maskDark65)
             .borderRadius({ topLeft: 4, bottomRight: AppDimensions.radiusMd })
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .width('100%')
@@ -38,10 +51,10 @@ export struct HomeDramaCardView {
         .margin({ top: 6, bottom: 2 })
         .width('100%')
 
-      if (this.drama.intro) {
-        Text(this.drama.intro)
+      if (this.drama.heat || this.drama.intro) {
+        Text(this.drama.heat ? this.drama.heat : (this.drama.intro || ''))
           .fontSize(11)
-          .fontColor(AppColors.textSecondary)
+          .fontColor(this.drama.releaseStatus === 'upcoming' ? AppColors.hongguoGold : AppColors.textSecondary)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')

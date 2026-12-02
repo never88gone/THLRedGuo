@@ -1,7 +1,7 @@
-﻿/**
+/**
  * 官方免费短剧 CatPawOpen Spider (hongguo.js)
  * 适配 CatPawOpen / CatVodOpen 标准规范 v1.0.4
- * 支持官方 App API 与 Web 路由双轨容错解析
+ * 基于官方 App API 协议解析
  */
 
 const meta = {
@@ -16,9 +16,7 @@ const meta = {
 };
 
 const BASE_URL = "https://hongguoduanju.com";
-const APP_API_BASE = "https://api5-normal-sinfonlineb.fqnovel.com";
 const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-const APP_USER_AGENT = "com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)";
 
 function cleanText(text) {
   if (!text) return "";
@@ -42,426 +40,66 @@ function safeJsonParse(text) {
   }
 }
 
-function safeBase64Decode(str) {
-  if (!str || typeof str !== "string") return "";
-  try {
-    const trimmed = str.trim();
-    if (typeof Buffer !== "undefined") {
-      return Buffer.from(trimmed, "base64").toString("utf8");
-    }
-    if (typeof atob === "function") {
-      return atob(trimmed);
-    }
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const normalized = trimmed.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/");
-    if (/[^A-Za-z0-9+/=]/.test(normalized)) return "";
-    let bits = 0;
-    let value = 0;
-    let result = "";
-    for (let i = 0; i < normalized.length && normalized[i] !== "="; i++) {
-      value = (value << 6) | alphabet.indexOf(normalized[i]);
-      bits += 6;
-      if (bits >= 8) {
-        bits -= 8;
-        result += String.fromCharCode((value >>> bits) & 255);
-      }
-    }
-    return result;
-  } catch (_) {}
-  return "";
-}
-
-// 纯 JS MD5 实现（自包含，零外部库依赖）
-function md5(string) {
-  function rotateLeft(lValue, iShiftBits) {
-    return (lValue << iShiftBits) | (lValue >>> (32 - iShiftBits));
-  }
-  function addUnsigned(lX, lY) {
-    var lX4 = lX & 0x40000000;
-    var lY4 = lY & 0x40000000;
-    var lX8 = lX & 0x80000000;
-    var lY8 = lY & 0x80000000;
-    var lResult = (lX & 0x3FFFFFFF) + (lY & 0x3FFFFFFF);
-    if (lX4 & lY4) return lResult ^ 0x80000000 ^ lX8 ^ lY8;
-    if (lX4 | lY4) {
-      if (lResult & 0x40000000) return lResult ^ 0xC0000000 ^ lX8 ^ lY8;
-      else return lResult ^ 0x40000000 ^ lX8 ^ lY8;
-    } else {
-      return lResult ^ lX8 ^ lY8;
-    }
-  }
-  function F(x, y, z) { return (x & y) | ((~x) & z); }
-  function G(x, y, z) { return (x & z) | (y & (~z)); }
-  function H(x, y, z) { return x ^ y ^ z; }
-  function I(x, y, z) { return y ^ (x | (~z)); }
-  function FF(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(F(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function GG(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(G(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function HH(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(H(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function II(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(I(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function convertToWordArray(str) {
-    var lWordCount;
-    var lMessageLength = str.length;
-    var lNumberOfWords_temp1 = lMessageLength + 8;
-    var lNumberOfWords_temp2 = (lNumberOfWords_temp1 - (lNumberOfWords_temp1 % 64)) / 64;
-    var lNumberOfWords = (lNumberOfWords_temp2 + 1) * 16;
-    var lWordArray = Array(lNumberOfWords - 1);
-    var lBytePosition = 0;
-    var lByteCount = 0;
-    while (lByteCount < lMessageLength) {
-      lWordCount = (lByteCount - (lByteCount % 4)) / 4;
-      lBytePosition = (lByteCount % 4) * 8;
-      lWordArray[lWordCount] = (lWordArray[lWordCount] | (str.charCodeAt(lByteCount) << lBytePosition));
-      lByteCount++;
-    }
-    lWordCount = (lByteCount - (lByteCount % 4)) / 4;
-    lBytePosition = (lByteCount % 4) * 8;
-    lWordArray[lWordCount] = lWordArray[lWordCount] | (0x80 << lBytePosition);
-    lWordArray[lNumberOfWords - 2] = lMessageLength << 3;
-    lWordArray[lNumberOfWords - 1] = lMessageLength >>> 29;
-    return lWordArray;
-  }
-  function wordToHex(lValue) {
-    var WordToHexValue = "", WordToHexValue_temp = "", lByte, lCount;
-    for (lCount = 0; lCount <= 3; lCount++) {
-      lByte = (lValue >>> (lCount * 8)) & 255;
-      WordToHexValue_temp = "0" + lByte.toString(16);
-      WordToHexValue = WordToHexValue + WordToHexValue_temp.substr(WordToHexValue_temp.length - 2, 2);
-    }
-    return WordToHexValue;
-  }
-  var x = Array();
-  var k, AA, BB, CC, DD, a, b, c, d;
-  var S11=7, S12=12, S13=17, S14=22;
-  var S21=5, S22=9 , S23=14, S24=20;
-  var S31=4, S32=11, S33=16, S34=23;
-  var S41=6, S42=10, S43=15, S44=21;
-  x = convertToWordArray(unescape(encodeURIComponent(string)));
-  a = 0x67452301; b = 0xEFCDAB89; c = 0x98BADCFE; d = 0x10325476;
-  for (k = 0; k < x.length; k += 16) {
-    AA = a; BB = b; CC = c; DD = d;
-    a = FF(a, b, c, d, x[k + 0], S11, 0xD76AA478);
-    d = FF(d, a, b, c, x[k + 1], S12, 0xE8C7B756);
-    c = FF(c, d, a, b, x[k + 2], S13, 0x242070DB);
-    b = FF(b, c, d, a, x[k + 3], S14, 0xC1BDCEEE);
-    a = FF(a, b, c, d, x[k + 4], S11, 0xF57C0FAF);
-    d = FF(d, a, b, c, x[k + 5], S12, 0x4787C62A);
-    c = FF(c, d, a, b, x[k + 6], S13, 0xA8304613);
-    b = FF(b, c, d, a, x[k + 7], S14, 0xFD469501);
-    a = FF(a, b, c, d, x[k + 8], S11, 0x698098D8);
-    d = FF(d, a, b, c, x[k + 9], S12, 0x8B44F7AF);
-    c = FF(c, d, a, b, x[k + 10], S13, 0xFFFF5BB1);
-    b = FF(b, c, d, a, x[k + 11], S14, 0x895CD7BE);
-    a = FF(a, b, c, d, x[k + 12], S11, 0x6B901122);
-    d = FF(d, a, b, c, x[k + 13], S12, 0xFD987193);
-    c = FF(c, d, a, b, x[k + 14], S13, 0xA679438E);
-    b = FF(b, c, d, a, x[k + 15], S14, 0x49B40821);
-    a = GG(a, b, c, d, x[k + 1], S21, 0xF61E2562);
-    d = GG(d, a, b, c, x[k + 6], S22, 0xC040B340);
-    c = GG(c, d, a, b, x[k + 11], S23, 0x265E5A51);
-    b = GG(b, c, d, a, x[k + 0], S24, 0xE9B6C7AA);
-    a = GG(a, b, c, d, x[k + 5], S21, 0xD62F105D);
-    d = GG(d, a, b, c, x[k + 10], S22, 0x2441453);
-    c = GG(c, d, a, b, x[k + 15], S23, 0xD8A1E681);
-    b = GG(b, c, d, a, x[k + 4], S24, 0xE7D3FBC8);
-    a = GG(a, b, c, d, x[k + 9], S21, 0x21E1CDE6);
-    d = GG(d, a, b, c, x[k + 14], S22, 0xC33707D6);
-    c = GG(c, d, a, b, x[k + 3], S23, 0xF4D50D87);
-    b = GG(b, c, d, a, x[k + 8], S24, 0x455A14ED);
-    a = GG(a, b, c, d, x[k + 13], S21, 0xA9E3E905);
-    d = GG(d, a, b, c, x[k + 2], S22, 0xFCEFA3F8);
-    c = GG(c, d, a, b, x[k + 7], S23, 0x676F02D9);
-    b = GG(b, c, d, a, x[k + 12], S24, 0x8D2A4C8A);
-    a = HH(a, b, c, d, x[k + 5], S31, 0xFFFA3942);
-    d = HH(d, a, b, c, x[k + 8], S32, 0x8771F681);
-    c = HH(c, d, a, b, x[k + 11], S33, 0x6D9D6122);
-    b = HH(b, c, d, a, x[k + 14], S34, 0xFDE5380C);
-    a = HH(a, b, c, d, x[k + 1], S31, 0xA4BEEA44);
-    d = HH(d, a, b, c, x[k + 4], S32, 0x4BDECFA9);
-    c = HH(c, d, a, b, x[k + 7], S33, 0xF6BB4B60);
-    b = HH(b, c, d, a, x[k + 10], S34, 0xBEBFBC70);
-    a = HH(a, b, c, d, x[k + 13], S31, 0x289B7EC6);
-    d = HH(d, a, b, c, x[k + 0], S32, 0xEAA127FA);
-    c = HH(c, d, a, b, x[k + 3], S33, 0xD4EF3085);
-    b = HH(b, c, d, a, x[k + 6], S34, 0x4881D05);
-    a = HH(a, b, c, d, x[k + 9], S31, 0xD9D4D039);
-    d = HH(d, a, b, c, x[k + 12], S32, 0xE6DB99E5);
-    c = HH(c, d, a, b, x[k + 15], S33, 0x1FA27CF8);
-    b = HH(b, c, d, a, x[k + 2], S34, 0xC4AC5665);
-    a = II(a, b, c, d, x[k + 0], S41, 0xF4292244);
-    d = II(d, a, b, c, x[k + 7], S42, 0x432AFF97);
-    c = II(c, d, a, b, x[k + 14], S43, 0xAB9423A7);
-    b = II(b, c, d, a, x[k + 5], S44, 0xFC93A039);
-    a = II(a, b, c, d, x[k + 12], S41, 0x655B59C3);
-    d = II(d, a, b, c, x[k + 3], S42, 0x8F0CCC92);
-    c = II(c, d, a, b, x[k + 10], S43, 0xFFEFF47D);
-    b = II(b, c, d, a, x[k + 1], S44, 0x85845DD1);
-    a = II(a, b, c, d, x[k + 8], S41, 0x6FA87E4F);
-    d = II(d, a, b, c, x[k + 15], S42, 0xFE2CE6E0);
-    c = II(c, d, a, b, x[k + 6], S43, 0xA3014314);
-    b = II(b, c, d, a, x[k + 13], S44, 0x4E0811A1);
-    a = II(a, b, c, d, x[k + 4], S41, 0xF7537E82);
-    d = II(d, a, b, c, x[k + 11], S42, 0xBD3AF235);
-    c = II(c, d, a, b, x[k + 2], S43, 0x2AD7D2BB);
-    b = II(b, c, d, a, x[k + 9], S44, 0xEB86D391);
-    a = addUnsigned(a, AA);
-    b = addUnsigned(b, BB);
-    c = addUnsigned(c, CC);
-    d = addUnsigned(d, DD);
-  }
-  return (wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d)).toLowerCase();
-}
-
-function hexToBytes(hex) {
-  var bytes = [];
-  for (var c = 0; c < hex.length; c += 2)
-    bytes.push(parseInt(hex.substr(c, 2), 16));
-  return bytes;
-}
-
-function bytesToHex(bytes) {
-  var hex = [];
-  for (var i = 0; i < bytes.length; i++) {
-    var current = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
-    hex.push((current >>> 4).toString(16));
-    hex.push((current & 0xF).toString(16));
-  }
-  return hex.join("");
-}
-
-function rotl8(val, n) {
-  val &= 0xFF;
-  return ((val << n) | (val >>> (8 - n))) & 0xFF;
-}
-
-function reverse8(b) {
-  b = ((b & 0xF0) >> 4) | ((b & 0x0F) << 4);
-  b = ((b & 0xCC) >> 2) | ((b & 0x33) << 2);
-  b = ((b & 0xAA) >> 1) | ((b & 0x55) << 1);
-  return b & 0xFF;
-}
-
-// 字节跳动 App API Gorgon 签名生成器
-function signGorgon(rawQuery, bodyStr, nowMs) {
-  var timestamp = Math.floor(nowMs / 1000);
-  var qHash = hexToBytes(md5(rawQuery));
-  var payload = [];
-  for (var i = 0; i < 20; i++) payload.push(0);
-  for (var i = 0; i < 4; i++) payload[i] = qHash[i];
-  var stub = "";
-  if (bodyStr && bodyStr.length > 0) {
-    var bHashHex = md5(bodyStr);
-    var bHash = hexToBytes(bHashHex);
-    for (var i = 0; i < 4; i++) payload[4 + i] = bHash[i];
-    stub = bHashHex.toUpperCase();
-  }
-  payload[12] = 0; payload[13] = 6; payload[14] = 11; payload[15] = 28;
-  payload[16] = (timestamp >>> 24) & 0xFF;
-  payload[17] = (timestamp >>> 16) & 0xFF;
-  payload[18] = (timestamp >>> 8) & 0xFF;
-  payload[19] = timestamp & 0xFF;
-
-  var key = [0x44, 0xb9, 0xb9, 0xd9, 0xa4, 0xae, 0xf9, 0xfc, 0xa4, 0x93, 0xaa, 0x75, 0x7c, 0xa3, 0xc2, 0xc4, 0xa4, 0x96, 0x93, 0x8f];
-  for (var i = 0; i < 20; i++) {
-    payload[i] ^= key[i];
-  }
-  for (var i = 0; i < 20; i++) {
-    var mixed = rotl8(payload[i], 4) ^ payload[(i + 1) % 20];
-    payload[i] = (reverse8(mixed) ^ 0xff ^ 20) & 0xFF;
-  }
-  var prefix = [0x84, 0x04, 0x40, 0x1c, 0, 0];
-  var signature = bytesToHex(prefix.concat(payload));
-
-  var headers = {
-    "X-Khronos": String(timestamp),
-    "X-Gorgon": signature,
-    "X-SS-Req-Ticket": String(nowMs),
-    "X-SS-From-Web": "0",
-    "Sdk-Version": "2",
-    "User-Agent": APP_USER_AGENT
+function rememberHongguoSeriesHint(id, contentType, itemType) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  if (!/^[1-9]\d{0,29}$/.test(key)) return;
+  const ct = Math.max(0, Math.floor(Number(contentType) || 0));
+  const it = Math.max(0, Math.floor(Number(itemType) || 0));
+  if (!ct && !it) return;
+  const map = (globalThis.__hongguoSeriesHints = globalThis.__hongguoSeriesHints || new Map());
+  const prev = map.get(key) || {};
+  const next = {
+    contentType: ct || prev.contentType || 0,
+    itemType: it || prev.itemType || (ct === 1007 ? 14 : 0)
   };
-  if (stub) headers["X-SS-STUB"] = stub;
-  return headers;
+  if (map.has(key)) map.delete(key);
+  map.set(key, next);
+  while (map.size > 200) map.delete(map.keys().next().value);
+}
+
+function readHongguoSeriesHint(id) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  const map = globalThis.__hongguoSeriesHints;
+  return (map && map.get(key)) || null;
+}
+
+function parseHongguoSubscribeTypes(item, sub, isOnline) {
+  const schema = String((item && (item.detail_schema || item.schema)) || '');
+  const schemaMatch = /[?&]video_content_type=(\d+)/.exec(schema);
+  const rawCt = Math.max(0, Math.floor(Number((schemaMatch && schemaMatch[1]) || (sub && sub.content_type) || (item && item.content_type) || 0)));
+  const rawIt = Math.max(0, Math.floor(Number((item && item.item_type) || 0)));
+  const contentType = rawCt || (!isOnline ? (rawIt === 14 ? 1007 : 1002) : 0);
+  const itemType = rawIt || (contentType === 1007 ? 14 : 1);
+  return { contentType, itemType };
 }
 
 // 官方 App API 获取短剧详情及分集列表
-async function fetchAppDetail(seriesId) {
+async function fetchAppDetail(seriesId, contentType = 0) {
   const id = String(seriesId || '');
   if (!/^\d{10,}$/.test(id)) return null;
   const detailCache = (globalThis.__hongguoDetailCache = globalThis.__hongguoDetailCache || new Map());
   const cached = detailCache.get(id) || globalThis.__hongguoFeedDetails?.get(id);
   if (cached && Date.now() - cached.updated < 15 * 60 * 1000 &&
       Array.isArray(cached.data?.video_list) && cached.data.video_list.length >= Number(cached.data.episode_cnt || 1)) return cached.data;
-  const data = await HongguoApp.fetchAppDetailRaw(id);
-  if (!data || !Array.isArray(data.video_list) || !data.video_list.length) {
+  const hint = readHongguoSeriesHint(id);
+  const ct = Math.max(0, Math.floor(Number(contentType || (hint && hint.contentType) || 0)));
+  const data = await HongguoApp.fetchAppDetailRaw(id, ct);
+  const hasSeriesMeta = Boolean(data && (data.series_title || data.series_name || data.title));
+  const isUpcoming = hasSeriesMeta &&
+    Number(data.episode_cnt || 0) === 0 &&
+    (!Array.isArray(data.video_list) || data.video_list.length === 0) &&
+    (typeof data.online_subscribed === 'boolean' || Number(data.series_status) === 1 || data.episode_right_text === '全0集');
+  if (!data || (!isUpcoming && (!Array.isArray(data.video_list) || !data.video_list.length))) {
     throw Object.assign(new Error('官方接口暂未返回可用分集，请重试'), { code: 'MISSING_EPISODE' });
   }
-  detailCache.set(id, { data, updated: Date.now() });
+  const respCt = Math.max(0, Math.floor(Number(data.content_type || ct || 0)));
+  if (respCt > 0) {
+    rememberHongguoSeriesHint(id, respCt, respCt === 1007 ? 14 : (hint && hint.itemType) || 1);
+  }
+  if (!isUpcoming) {
+    detailCache.set(id, { data, updated: Date.now() });
+  }
   return data;
-}
-
-// 官方 App API 获取指定视频的完整播放流模型
-async function fetchAppVideoModel(videoId) {
-  if (!videoId || !/^\d{10,}$/.test(String(videoId))) return null;
-  try {
-    var now = Date.now();
-    var qs = "aid=8662&app_name=novelread&version_code=73532&version_name=7.3.5.32&manifest_version_code=73532&update_version_code=73532&channel=update_64&device_platform=android&os=android&ssmix=a&device_type=25053RT47C&device_brand=Redmi&language=zh&os_api=36&os_version=16&resolution=1280*2772&dpi=520&ac=wifi&device_id=7361909012345678901&iid=7361909012345678902&_rticket=" + now;
-    var body = JSON.stringify({
-      video_id: String(videoId),
-      content_type: 1,
-      biz_param: {
-        need_all_video_definition: true,
-        video_platform: 3
-      }
-    });
-    var headers = signGorgon(qs, body, now);
-    headers["Content-Type"] = "application/json; charset=utf-8";
-
-    var url = APP_API_BASE + "/novel/player/video_model/v1/?" + qs;
-    var resp = await fetch(url, {
-      method: "POST",
-      headers: headers,
-      body: body
-    });
-
-    if (resp) {
-      var raw = typeof resp.text === "function" ? await resp.text() : resp.body;
-      if (raw && typeof raw === "string" && raw.trim().length > 0) {
-        var parsed = safeJsonParse(raw);
-        if (parsed && parsed.data && parsed.data.video_model) {
-          var model = parsed.data.video_model;
-          if (typeof model === "string") {
-            model = safeJsonParse(model);
-          }
-          return model;
-        }
-        return { isError: true, status: resp.status, raw: String(raw).substring(0, 300) };
-      }
-      return { isError: true, status: resp.status, raw: "EMPTY_BODY" };
-    }
-    return { isError: true, status: 0, raw: "NO_RESP" };
-  } catch (err) {
-    return { isError: true, status: -1, raw: String(err) };
-  }
-}
-
-// 从 video_model 中智能提取最佳播放流（自动进行 Base64 解码，优选 H.264 兼容编码）
-function extractStreamFromVideoModel(model) {
-  if (!model) return "";
-  var variants = [];
-  if (Array.isArray(model.video_list)) {
-    variants = model.video_list;
-  } else if (model.video_list && typeof model.video_list === "object") {
-    var keys = Object.keys(model.video_list);
-    for (var i = 0; i < keys.length; i++) {
-      variants.push(model.video_list[keys[i]]);
-    }
-  }
-
-  function resolveAddress(addr) {
-    if (!addr || typeof addr !== "string") return "";
-    var s = addr.trim();
-    if (!s.startsWith("http://") && !s.startsWith("https://")) {
-      var dec = safeBase64Decode(s);
-      if (dec && (dec.startsWith("http://") || dec.startsWith("https://"))) {
-        s = dec.trim();
-      }
-    }
-    if (s.startsWith("http://") || s.startsWith("https://")) {
-      return s;
-    }
-    return "";
-  }
-
-  var candidates = [];
-  for (var i = 0; i < variants.length; i++) {
-    var item = variants[i];
-    if (!item) continue;
-    var meta = item.video_meta || {};
-    var codec = String(meta.codec_type || "").toLowerCase();
-    // 忽略 bytevc2 等部分系统不兼容的编码
-    if (codec.includes("bytevc2")) continue;
-
-    var keys = ["main_url", "backup_url", "backup_url_1", "backup_url_2", "url_list"];
-    for (var j = 0; j < keys.length; j++) {
-      var rawVal = item[keys[j]];
-      if (Array.isArray(rawVal)) {
-        for (var k = 0; k < rawVal.length; k++) {
-          var u = resolveAddress(rawVal[k]);
-          if (u) candidates.push({ url: u, codec: codec });
-        }
-      } else if (typeof rawVal === "string") {
-        var u = resolveAddress(rawVal);
-        if (u) candidates.push({ url: u, codec: codec });
-      }
-    }
-  }
-
-  // 优先选择 h264 / avc1 标准编码
-  for (var i = 0; i < candidates.length; i++) {
-    if (candidates[i].codec === "h264" || candidates[i].codec === "avc1") {
-      return candidates[i].url;
-    }
-  }
-  if (candidates.length > 0) {
-    return candidates[0].url;
-  }
-  return "";
-}
-
-function parseJsonFromHtml(body) {
-  if (!body) return null;
-  const marker = /(?:window\.)?_ROUTER_DATA\s*=\s*(\{)/.exec(body);
-  if (marker) {
-    const startIdx = marker.index + marker[0].length - 1;
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    for (let i = startIdx; i < body.length; i++) {
-      const ch = body[i];
-      if (escape) {
-        escape = false;
-        continue;
-      }
-      if (ch === '\\') {
-        escape = true;
-        continue;
-      }
-      if (ch === '"') {
-        inString = !inString;
-        continue;
-      }
-      if (!inString) {
-        if (ch === '{') depth++;
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0) {
-            const jsonSlice = body.slice(startIdx, i + 1);
-            const parsed = safeJsonParse(jsonSlice);
-            if (parsed) return parsed;
-            break;
-          }
-        }
-      }
-    }
-  }
-  const nextMatch = body.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-  if (nextMatch && nextMatch[1]) {
-    const parsed = safeJsonParse(nextMatch[1]);
-    if (parsed) return parsed;
-  }
-  return null;
 }
 
 function cleanCoverUrl(url) {
@@ -479,121 +117,6 @@ function cleanCoverUrl(url) {
 
 async function init(ext) {
   return true;
-}
-
-async function home(filter) {
-  return {
-    class: [
-      { type_id: "real-drama", type_name: "真人剧" },
-      { type_id: "comic-drama", type_name: "漫剧" },
-      { type_id: "ai-drama", type_name: "AI剧" }
-    ],
-    filters: {}
-  };
-}
-
-async function category(tid, pg, filter, extend) {
-  pg = pg || 1;
-  let route = (!tid || tid === "short_play" || tid === "all") ? "real-drama" : tid;
-  if (route === "comic") {
-    route = "comic-drama";
-  }
-  const url = BASE_URL + "/category/" + route + (pg > 1 ? ("?page=" + pg) : "");
-  let items = [];
-
-  try {
-    const resp = await fetch(url, {
-      headers: {
-        "User-Agent": USER_AGENT,
-        "Referer": BASE_URL + "/"
-      }
-    });
-
-    const body = resp && (typeof resp.text === "function" ? await resp.text() : resp.body);
-    if (body) {
-      const routerData = parseJsonFromHtml(body);
-      if (routerData && routerData.loaderData) {
-        for (const k of Object.keys(routerData.loaderData)) {
-          const lData = routerData.loaderData[k];
-          if (lData && Array.isArray(lData.recommendList) && lData.recommendList.length > 0) {
-            for (let i = 0; i < lData.recommendList.length; i++) {
-              const dr = lData.recommendList[i];
-              const vd = dr.video_data || dr;
-              const id = vd.series_id_str || vd.series_id || dr.series_id_str || dr.series_id || dr.book_id || dr.id;
-              if (!id) continue;
-              const name = cleanText(vd.series_title || vd.series_name || vd.title || dr.series_name || dr.series_title || dr.title || dr.book_name || dr.name);
-              const pic = cleanCoverUrl(vd.series_cover || vd.cover || vd.thumb_url || vd.cover_url || dr.series_cover || dr.cover || "");
-              const epCnt = vd.episode_cnt || dr.episode_cnt || 0;
-              const remark = vd.episode_right_text || dr.episode_right_text || (epCnt ? ("全" + epCnt + "集") : "");
-              const intro = cleanText(vd.series_intro || vd.video_desc || vd.intro || vd.abstract || vd.desc || dr.series_intro || dr.intro || dr.desc);
-              if (name) {
-                items.push({
-                  vod_id: String(id),
-                  vod_name: name,
-                  vod_pic: pic,
-                  vod_remarks: remark,
-                  vod_content: intro || name,
-                  vod_tag: (vd.tags || dr.tags || []).join(","),
-                  vod_year: "2024"
-                });
-              }
-            }
-            if (items.length > 0) break;
-          }
-        }
-      }
-
-      if (items.length === 0 && typeof html !== 'undefined' && html.parse) {
-        const doc = html.parse(body);
-        if (doc) {
-          const cards = doc.find("a[href*='detail'], .pc-card-DQXf3W, .m-card-V7QopP, .drama-card, .book-item");
-          for (let i = 0; i < cards.length; i++) {
-            const el = cards.eq(i);
-            const href = el.attr("href") || "";
-            const idMatch = href.match(/(?:series_id=|\/detail\/|id=)(\d+)/);
-            if (!idMatch) continue;
-            const id = idMatch[1];
-
-            const imgEl = el.find("img");
-            let title = cleanText(el.find("p[class*='title'], .title, h3, .name").text());
-            if (!title && imgEl.length > 0) {
-              title = cleanText(imgEl.attr("alt"));
-            }
-
-            let cover = imgEl.attr("src") || imgEl.attr("data-src") || "";
-            if (!cover) {
-              const srcSet = el.find("source").attr("srcSet") || "";
-              if (srcSet) cover = srcSet.split(" ")[0];
-            }
-
-            const epText = el.find("p[class*='episode'], .episode").text() || "";
-            const epMatch = epText.match(/(\d+)/);
-            const episodes = epMatch ? parseInt(epMatch[1]) : 0;
-            const desc = cleanText(el.find(".desc, .intro, p").text());
-
-            if (id && title) {
-              items.push({
-                vod_id: String(id),
-                vod_name: title,
-                vod_pic: cleanCoverUrl(cover),
-                vod_remarks: episodes ? ("全" + episodes + "集") : "",
-                vod_content: desc || (title + (episodes ? (" · 全" + episodes + "集") : "")),
-                vod_year: "2024"
-              });
-            }
-          }
-        }
-      }
-    }
-  } catch (e) {}
-
-  return {
-    page: pg,
-    pagecount: items.length > 0 ? 99 : 1,
-    limit: 40,
-    total: items.length,
-    list: items
-  };
 }
 
 async function detail(id) {
@@ -615,14 +138,34 @@ async function detail(id) {
   let epTotalCount = 0;
   let accessibleCount = 0;
 
-  // 1. 优先调用官方 App API 获取权威分集数据与精准 vid
+  let isUpcoming = false;
+  let onlineSubscribed = false;
+  let detailTags = [];
+  let detailCategory = "";
+  let detailHeat = "";
+
+  // 直接调用官方 App API 获取权威详情与预约状态
   const appData = await fetchAppDetail(cleanId);
+  let detailContentType = Math.max(0, Math.floor(Number(appData && appData.content_type || 0)));
+  const cachedHint = readHongguoSeriesHint(cleanId);
+  if (!detailContentType && cachedHint && cachedHint.contentType > 0) detailContentType = cachedHint.contentType;
+  let detailItemType = (cachedHint && cachedHint.itemType) || (detailContentType === 1007 ? 14 : 1);
   if (appData) {
     title = cleanText(appData.series_title || appData.series_name || appData.title);
     cover = cleanCoverUrl(appData.series_cover || appData.cover || "");
     desc = cleanText(appData.series_intro || appData.video_desc || appData.intro || appData.desc);
     epTotalCount = Number(appData.episode_cnt || 0);
     accessibleCount = Number(appData.accessible_episode_cnt || appData.accessible_count || 0);
+    onlineSubscribed = appData.online_subscribed === true;
+    if (typeof appData.category_schema === "string" && appData.category_schema.trim()) {
+      try {
+        const parsedCats = JSON.parse(appData.category_schema);
+        if (Array.isArray(parsedCats)) {
+          detailTags = parsedCats.map(c => cleanText(c && c.name)).filter(Boolean);
+          if (detailTags.length > 0) detailCategory = detailTags[0];
+        }
+      } catch (_) {}
+    }
 
     if (Array.isArray(appData.video_list) && appData.video_list.length > 0) {
       for (let i = 0; i < appData.video_list.length; i++) {
@@ -633,109 +176,9 @@ async function detail(id) {
         }
       }
     }
-  }
-
-  // 2. 若 App 接口未返回分集，回退走网页 Web 路由解析
-  if (vidList.length === 0) {
-    try {
-      const url = BASE_URL + "/detail?series_id=" + cleanId;
-      const resp = await fetch(url, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          "Referer": BASE_URL + "/"
-        }
-      });
-
-      const body = resp && (typeof resp.text === "function" ? await resp.text() : resp.body);
-      if (body) {
-        const routerData = parseJsonFromHtml(body);
-        if (routerData && routerData.loaderData) {
-          for (const k of Object.keys(routerData.loaderData)) {
-            const lData = routerData.loaderData[k];
-            const sDetail = lData && (lData.seriesDetail || lData.videoDetail || lData.series_info);
-            if (sDetail) {
-              const sTitle = cleanText(sDetail.series_name || sDetail.series_title || sDetail.title || sDetail.name);
-              if (sTitle && !title) title = sTitle;
-              const sCover = sDetail.series_cover || sDetail.cover || sDetail.cover_url || "";
-              if (sCover && !cover) cover = cleanCoverUrl(sCover);
-              const sDesc = cleanText(sDetail.series_intro || sDetail.intro || sDetail.abstract || sDetail.desc);
-              if (sDesc && !desc) desc = sDesc;
-              accessibleCount = Number(sDetail.accessible_episode_cnt || 0);
-              if (Array.isArray(sDetail.vid_list) && sDetail.vid_list.length > 0) {
-                for (let j = 0; j < sDetail.vid_list.length; j++) {
-                  const v = String(sDetail.vid_list[j]);
-                  if (v) vidList.push(v);
-                }
-                break;
-              }
-              if (sDetail.episode_cnt || sDetail.episode_total_cnt) {
-                epTotalCount = Number(sDetail.episode_cnt || sDetail.episode_total_cnt) || 0;
-              }
-              if (sDetail.accessible_episode_cnt) {
-                accessibleCount = Number(sDetail.accessible_episode_cnt) || 0;
-              }
-            }
-          }
-        }
-
-        if (vidList.length === 0) {
-          const vidMatch = body.match(/vid_list[^:]*:\s*\[([^\]]*)\]/);
-          if (vidMatch && vidMatch[1]) {
-            const ids = vidMatch[1].match(/\d{15,}/g);
-            if (ids && ids.length > 0) {
-              vidList = ids.filter(Boolean);
-            }
-          }
-        }
-
-        const ldMatch = body.match(/<script[^>]*type=[\x27\x22]application\/ld\+json[\x27\x22][^>]*>([\s\S]*?)<\/script>/);
-        if (ldMatch && ldMatch[1]) {
-          try {
-            const ld = JSON.parse(ldMatch[1]);
-            if (ld && ld["@graph"] && Array.isArray(ld["@graph"])) {
-              for (let i = 0; i < ld["@graph"].length; i++) {
-                const node = ld["@graph"][i];
-                if (node.name && !title) title = cleanText(node.name);
-                if (node.description && !desc) desc = cleanText(node.description);
-              }
-            }
-          } catch (e) {}
-        }
-
-        if (typeof html !== 'undefined' && html.parse) {
-          const doc = html.parse(body);
-          if (doc) {
-            const domTitle = cleanText(doc.find("h1, .detail-title, p[class*='title']").text());
-            if (domTitle && !title) title = domTitle;
-            const domCover = doc.find(".detail-cover img, img[class*='image']").attr("src") || "";
-            if (domCover && !cover) cover = cleanCoverUrl(domCover);
-            const domDesc = cleanText(doc.find(".detail-intro, .desc, meta[name='description']").text() || doc.find("meta[name='description']").attr("content") || "");
-            if (domDesc && !desc) desc = domDesc;
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (vidList.length > 0) {
-    try {
-      const detailCache = (globalThis.__hongguoDetailCache = globalThis.__hongguoDetailCache || new Map());
-      const cachedEntry = detailCache.get(String(cleanId));
-      const existingData = (cachedEntry && cachedEntry.data) || {};
-      const videoListFromVids = vidList.map(function (v) { return { vid: String(v), video_id: String(v) }; });
-      detailCache.set(String(cleanId), {
-        data: {
-          ...existingData,
-          series_id: String(cleanId),
-          series_title: title || existingData.series_title || "",
-          series_cover: cover || existingData.series_cover || "",
-          series_intro: desc || existingData.series_intro || "",
-          episode_cnt: epTotalCount || vidList.length,
-          video_list: videoListFromVids
-        },
-        updated: Date.now()
-      });
-    } catch (_) {}
+    if (epTotalCount === 0 && vidList.length === 0 && (typeof appData.online_subscribed === "boolean" || Number(appData.series_status) === 1 || appData.episode_right_text === "全0集")) {
+      isUpcoming = true;
+    }
   }
 
   const epUrls = [];
@@ -743,21 +186,16 @@ async function detail(id) {
     for (let i = 0; i < vidList.length; i++) {
       epUrls.push("第" + (i + 1) + "集$" + BASE_URL + "/player/" + cleanId + "/" + vidList[i]);
     }
-  } else if (epTotalCount > 0) {
-    for (let i = 0; i < epTotalCount; i++) {
-      epUrls.push("第" + (i + 1) + "集$" + cleanId + "_" + (i + 1));
-    }
-  } else if (cleanId) {
-    // 关键保底机制：只要具有有效短剧 ID，即便 Web 端网络抖动未解析出分集，至少提供第1集标准播放路由，确保 vod_play_url 恒有效
-    epUrls.push("第1集$" + BASE_URL + "/player/" + cleanId + "/" + cleanId);
   }
 
-  if (!title && epUrls.length === 0) {
+  if (!title && epUrls.length === 0 && !isUpcoming) {
     return { list: [] };
   }
 
   let remarks = "";
-  if (epUrls.length > 0) {
+  if (isUpcoming) {
+    remarks = "待上线";
+  } else if (epUrls.length > 0) {
     remarks = "全" + epUrls.length + "集";
   } else if (epTotalCount === 0) {
     remarks = "全0集（暂无可用分集）";
@@ -771,8 +209,15 @@ async function detail(id) {
         vod_pic: cover,
         vod_content: desc,
         vod_remarks: remarks,
-        vod_play_from: "官方直链",
+        vod_episodes: isUpcoming ? 0 : epUrls.length,
+        vod_play_from: isUpcoming ? "" : "官方直链",
         vod_play_url: epUrls.join("#"),
+        vod_release_status: isUpcoming ? "upcoming" : "",
+        vod_category: detailCategory || "短剧",
+        vod_tag: detailTags.join(","),
+        vod_subscribed: onlineSubscribed,
+        vod_content_type: detailContentType,
+        vod_item_type: detailItemType,
         accessible_count: 0
       }
     ]
@@ -790,8 +235,6 @@ async function play(flag, id, flags) {
 var spider = {
   meta: meta,
   init: init,
-  home: home,
-  category: category,
   detail: detail,
   play: play
 };
@@ -997,7 +440,7 @@ function createSigningProfile(configuration,sdkVersion){
  return{produce,sign(input){const randoms=Array.from({length:3},()=>K.randomBytes(4).readUInt32LE(0)&2147483647),p=produce({...input,randoms});return{'x-gorgon':PublicProfileGorgon(p.query,p.body,input.epoch,Math.floor(Math.random()*65536)),'x-khronos':String(input.epoch),'x-ladon':gn(input.epoch).toString('base64'),'x-argus':Z(input.epoch).toString('base64'),'x-helios':PublicProfileHelios(input.epoch,configuration.id),'x-medusa':p.signature};}};
 }
 
-const builtInConfiguration={id:"NjQ2NjM3Nzk0",material:"sjwqRwog0QXcP4xEOPgnLtRtbIn/3N7dUQhpjSbpSJ0="};
+const builtInConfiguration={id:"__THL_HONGGUO_SIGNING_ID_BASE64__",material:"__THL_HONGGUO_SIGNING_MATERIAL_BASE64__"};
 const builtInProfile=builtInConfiguration.id.startsWith('__THL_')?null:createSigningProfile({id:S.from(builtInConfiguration.id,'base64'),material:S.from(builtInConfiguration.material,'base64')},'v04.10.03-ml-android');
 globalThis.__hongguoHasBuiltInSigning=true;
 globalThis.__hongguoUseLocalApkProfile=function(){};
@@ -1118,12 +561,13 @@ function ln(model, videoId, downloadQuality) {
   const r = model, e = videoId, t = downloadQuality, n = entries;
 let i,o=[],a=new Set;for(let c of n)try{let s=c.item.spade_a||c.item.encrypt_info?.spade_a,u=s?no(s):null;for(let f of[c.item.main_url,c.item.backup_url,c.item.backup_url_1,c.item.backup_url_2,c.item.backup_url_3,...Array.isArray(c.item.backup_url_list)?c.item.backup_url_list:[]])if(!(typeof f!="string"||!f))try{let h=r.key_seed?io(f,S.from(r.key_seed,"base64")):/^https:\/\//i.test(cn(f))?cn(f):S.from(f,"base64").toString("utf8"),d=lt(h,["qznovelvod.com","fqnovelvod.com","douyinvod.com"]),x=u?u.toString("hex"):null,y=`${d}:${x||""}`;if(a.has(y))continue;a.add(y),o.push({url:d,contentKey:x,codec:c.codec==="bytevc1"?"hevc":c.codec||"auto",source:"app",vid:e,expiresAt:appModelExpiry(r),userAgent:dt,referer:"https://novelquickapp.com/",mediaBytes:Math.max(0,Number(c.item.size||c.item.video_meta?.size||0)),quality:c.quality,width:c.width,height:c.height})}catch(h){i=h}}catch(s){i=s}if(o.length)return o;throw i?.code==="SECURITY_BLOCKED"?i:Object.assign(new Error("\u672C\u96C6\u7247\u6E90\u5730\u5740\u6216\u5BC6\u94A5\u65E0\u6CD5\u89E3\u6790"),{code:"INVALID_RESPONSE"})}
 var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code:"73932",update_version_code:"73932",pv_player:"73932"},Ae;function ao(){let r=K.randomBytes(16);r[6]=r[6]&15|64,r[8]=r[8]&63|128;let e=r.toString("hex");return[e.slice(0,8),e.slice(8,12),e.slice(12,16),e.slice(16,20),e.slice(20)].join("-")}async function Ot(r=1/0){if(globalThis.__hongguoCachedDevice&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.iid))&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.device_id))){globalThis.__hongguoCachedDevice={...globalThis.__hongguoCachedDevice,...he,iid:fe(globalThis.__hongguoCachedDevice.iid),device_id:fe(globalThis.__hongguoCachedDevice.device_id),cdid:fe(globalThis.__hongguoCachedDevice.cdid)||ao()};return globalThis.__hongguoCachedDevice;}return Ae||(Ae=(async()=>{let e=ao(),t={aid:8662,app_name:"novelread",package:"com.phoenix.read",app_version:he.version_name,version_code:73932,update_version_code:73932,manifest_version_code:73932,sdk_version:"6.18.0",device_platform:"android",os:"Android",os_version:he.os_version,os_api:Number(he.os_api),device_model:he.device_type,device_brand:he.device_brand,device_manufacturer:"Xiaomi",density_dpi:Number(he.dpi),display_density:"mdpi",resolution:he.resolution.replace("*","x"),language:"zh",timezone:8,access:"wifi",channel:he.channel,cdid:e,openudid:K.randomBytes(8).toString("hex")},n=await Pe("https://log.snssdk.com/service/2/device_register/?aid=8662&app_name=novelread",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","User-Agent":dt},data:JSON.stringify({magic_tag:"ss_app_log",header:t,_gen_time:Date.now()})},Math.min(Date.now()+12e3,r)),i=fe(n.install_id_str),o=fe(n.device_id_str);if(!/^\d{10,24}$/.test(i)||!/^\d{10,24}$/.test(o))throw Object.assign(new Error("\u65E0\u6CD5\u521D\u59CB\u5316\u5B98\u65B9\u4F1A\u8BDD"),{code:"GUEST_REGISTRATION_FAILED"});let dev={...he,iid:i,device_id:o,cdid:e};globalThis.__hongguoCachedDevice=dev;if(typeof __native_save_device==="function"){try{__native_save_device(JSON.stringify(dev));}catch(_){}}return dev;})().catch(e=>{throw Ae=null,e})),Ae}async function co(r,e={},t=!1){t&&!globalThis.__hongguoAccountActive&&(Ae=null,delete globalThis.__hongguoCachedDevice);let deadline=Math.min(Date.now()+12e3,e.deadline||1/0),n=await Ot(deadline),i={query:r,count:0,offset:e.offset||0,tab_type:e.fallbackToGeneral?11:29,tab_name:e.fallbackToGeneral?"":"feed",search_source:1,use_correct:!1,use_lynx:!1,user_is_login:globalThis.__hongguoAccountActive?1:0,bookshelf_search_plan:4,bookstore_tab:16,is_first_enter_search:!e.offset};e.passback&&(i.passback=e.passback),e.searchId&&(i.search_id=e.searchId);let o=Ht(null,"https://reading.snssdk.com/reading/bookapi/search/tab/v",i,n),a=await Pe(o.url,{headers:{...o.headers,lc:"101"}},deadline);if(Number(a.code)!==0||!Array.isArray(a.search_tabs))throw Object.assign(new Error("\u5B98\u65B9\u641C\u7D22\u672A\u8FD4\u56DE\u6709\u6548\u7ED3\u679C"),{code:"SEARCH_REJECTED",category:"business_reject"});return a}async function so({seriesId:r,videoId:e,startMs:t=0,durationMs:n,cursor:i=""}){if(!/^\d{10,30}$/.test(String(r))||!/^\d{10,30}$/.test(String(e)))throw new Error("\u5F39\u5E55\u5206\u96C6\u7F16\u53F7\u65E0\u6548");let o={comment_source:601,server_channel:1e3,group_id:String(e),group_type:30,comment_type:20,sort:1,business_param:{book_id:String(r),start_offset_time:t,playlet_item_duration:n},count:90,cursor:String(i),aid:8662,compliance_status:0},a=await Ot(),c=Ht(JSON.stringify(o),"https://reading.snssdk.com/novel/commentapi/comment/list/"+e+"/v1/",{},a);return Pe(c.url,{method:"POST",headers:{...c.headers,lc:"101"},data:c.body},Date.now()+5e3)}mn.exports={buildAccountRequest:async function(action="profile",payload={}) {
-  const routes={profile:"/reading/user/info/v1/",favorites:"/reading/bookapi/bookshelf/video/list/v1/",history:"/reading/bookapi/read_progress/list/v1/",libraryDetails:"/reading/bookapi/multi-detail/v1/",libraryDetail:"/novel/player/video_detail/v1/",favoriteUpdate:"/reading/bookapi/bookshelf/video/update/v1/",progressGet:"/reading/bookapi/read_progress/get/v1/",progressUpdate:"/reading/bookapi/read_progress/upload/v1/",socialDetail:"/novel/player/video_detail/v1/",creatorList:"/reading/user/celebrity/list/v1/",likeUpdate:"/reading/ugc/action/set/v1/",creatorFollow:"/novel/commentapi/comment/do_action/v1/",followingCreators:"/novel/commentapi/relation/list/",creatorWorks:"/novel/commentapi/user/profile/",likedVideos:"/reading/ugc/action/mget/v",creatorProfile:"/reading/user/profile/get/v",commentList:"/novel/commentapi/comment/list/",commentReplyList:"/novel/commentapi/reply/list/"};
+  const routes={profile:"/reading/user/info/v1/",favorites:"/reading/bookapi/bookshelf/video/list/v1/",history:"/reading/bookapi/read_progress/list/v1/",libraryDetails:"/reading/bookapi/multi-detail/v1/",libraryDetail:"/novel/player/video_detail/v1/",favoriteUpdate:"/reading/bookapi/bookshelf/video/update/v1/",progressGet:"/reading/bookapi/read_progress/get/v1/",progressUpdate:"/reading/bookapi/read_progress/upload/v1/",socialDetail:"/novel/player/video_detail/v1/",creatorList:"/reading/user/celebrity/list/v1/",likeUpdate:"/reading/ugc/action/set/v1/",creatorFollow:"/novel/commentapi/comment/do_action/v1/",followingCreators:"/novel/commentapi/relation/list/",creatorWorks:"/novel/commentapi/user/profile/",likedVideos:"/reading/ugc/action/mget/v",creatorProfile:"/reading/user/profile/get/v",commentList:"/novel/commentapi/comment/list/",commentReplyList:"/novel/commentapi/reply/list/",subscribeList:"/reading/user/subscribe/list/v",subscribeAction:"/reading/bookapi/search/uncover_subscribe/v",subscribeDelete:"/reading/user/subscribe/delete/v"};
   if(!Object.prototype.hasOwnProperty.call(routes,action))throw new Error("不支持的账号操作");
   const identity=value=>{const id=String(value||"");if(!/^[1-9]\d{0,29}$/.test(id))throw new Error("账号剧集编号无效");return id;};
   const integer=value=>{const n=Number(value);if(!Number.isSafeInteger(n)||n<0)throw new Error("账号进度参数无效");return n;};
   const params=action==="history"?{book_types:"2",limit:"50"}:{};
   let body=null;
+  let customWireBody=null;
   if(action==="libraryDetails") {
     const ids=String(payload.ids||"").split(",");
     if(!ids.length||ids.length>50)throw new Error("账号剧集编号无效");
@@ -1143,7 +587,19 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     if(!duration||!episode||count&&episode>count)throw new Error("账号进度参数无效");
     body={books:[{book_id:identity(payload.id),item_id:identity(payload.itemId),vid_index:episode,current_play_time:position,current_total_time:duration,episode_count:count,read_timestamp_ms:integer(payload.updatedAt),book_type:2,progress_rate:String(position/duration)}],write_mode:1};
   }
-  if(action==="socialDetail"||action==="libraryDetail")body={series_id:identity(payload.id)};
+  if(action==="socialDetail"||action==="libraryDetail") {
+    const sid=identity(payload.id);
+    const bizParam={video_id_type:1,source:5,detail_page_version:0};
+    if(action==="socialDetail") {
+      const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(sid):null;
+      const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+      const isUpcoming=payload.isUpcoming===true||String(payload.isUpcoming)==="true"||String(payload.releaseStatus||"").trim()==="upcoming";
+      const ct=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:(isUpcoming?1002:0));
+      body=ct>0?{series_id:sid,content_type:ct,biz_param:bizParam}:{series_id:sid,biz_param:bizParam};
+    } else {
+      body={series_id:sid,biz_param:bizParam};
+    }
+  }
   if(action==="creatorList")Object.assign(params,{series_id:identity(payload.id),list_type:3,count:50,offset:0});
   if(action==="followingCreators") {
     const count=integer(payload.count===undefined?20:payload.count);
@@ -1196,18 +652,53 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     const serverChannel=payload.serverChannel!==undefined?integer(payload.serverChannel):34;
     body={aid:integer(he.aid),comment_id:commentId,comment_source:commentSource,server_channel:serverChannel,group_id:bookId,group_type:1,comment_type:2,count,cursor,compliance_status:0,business_param:{book_id:bookId,real_level:2}};
   }
+  if(action==="subscribeList") {
+    const offset=integer(payload.offset===undefined?0:payload.offset);
+    const rawLimit=payload.limit!==undefined?payload.limit:payload.count;
+    const limit=integer(rawLimit===undefined?20:rawLimit);
+    if(limit<1||limit>50)throw new Error("账号列表分页大小无效");
+    const tabType=integer(payload.tabType===undefined?13:payload.tabType);
+    params.offset=String(offset);
+    params.limit=String(limit);
+    params.tab_type=String(tabType);
+    if(payload.isOnline!==undefined&&payload.isOnline!==null&&String(payload.isOnline)!=="") {
+      params.is_online=(payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1")?"true":"false";
+    }
+    if(payload.sessionId!==undefined&&payload.sessionId!==null&&String(payload.sessionId)!=="") {
+      params.session_id=String(payload.sessionId);
+    }
+  }
+  if(action==="subscribeAction") {
+    const id=identity(payload.id||payload.itemId);
+    const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(id):null;
+    const explicitIt=payload.itemType!==undefined&&payload.itemType!==null&&String(payload.itemType).trim()!==""?integer(payload.itemType):0;
+    const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+    const resolvedCt=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:0);
+    const itemType=explicitIt>0?explicitIt:(hint&&hint.itemType>0?hint.itemType:(resolvedCt===1007?14:1));
+    const opType=(String(payload.subscribe)==="0"||String(payload.opType)==="2")?2:1;
+    body={item_type:itemType,op_type:opType};
+    customWireBody='{"item_id":'+id+',"item_type":'+itemType+',"op_type":'+opType+',"item_id_str":"'+id+'","shark_param":{"enter_from":"detail","previous_page":"detail","page_list":"ShortSeriesDetailActivity"}}';
+  }
+  if(action==="subscribeDelete") {
+    const rawIds=Array.isArray(payload.itemIds)?payload.itemIds:String(payload.ids||payload.id||"").split(",");
+    const ids=rawIds.map(v=>String(v||"").trim()).filter(Boolean).map(identity);
+    if(!ids.length||ids.length>50)throw new Error("预约删除编号无效");
+    const isOnline=payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1";
+    const tabType=payload.tabType!==undefined&&payload.tabType!==null&&String(payload.tabType)!==""?integer(payload.tabType):13;
+    body={item_id:ids,all_select:false,not_del_item_id:[],is_online:isOnline,tab_type:tabType};
+  }
   let dev;
   if(action==="profile"&&payload.device) {
     let bound;try{bound=JSON.parse(payload.device);}catch(_){throw new Error("账号设备上下文无效");}
     if(!bound||!/^\d{10,24}$/.test(String(bound.iid||""))||!/^\d{10,24}$/.test(String(bound.device_id||""))||typeof bound.cdid!=="string"||bound.cdid.length>80)throw new Error("账号设备上下文无效");
     dev={...he,iid:String(bound.iid),device_id:String(bound.device_id),cdid:bound.cdid};
   } else dev=await Ot();
-  const wireBody=body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body);
-  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
+  const wireBody=customWireBody!==null?customWireBody:(body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body));
+  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
-  return {url:signed.url,method:body===null?"GET":"POST",headers:signed.headers,...(body===null?{}:{body:wireBody})};
-},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id){const dev=await Ot();const signed=Ht(JSON.stringify({series_id:String(id)}),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);const result=await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
+  return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
+},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id,contentType=0){const dev=await Ot();const biz={video_id_type:1,source:5,detail_page_version:0};const req=async ct=>{const body=ct>0?{series_id:String(id),content_type:ct,biz_param:biz}:{series_id:String(id),biz_param:biz};const signed=Ht(JSON.stringify(body),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);return await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);};const ct=Math.max(0,Math.floor(Number(contentType)||0));let result=await req(ct);if(Number(result.code||0)!==0&&!ct){result=await req(1002);}if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
   const tabs = response.search_tabs || [];
   const type = general ? 11 : 29;
   return tabs.find(tab => Number(tab.tab_type) === type)
@@ -2110,48 +1601,9 @@ Public License instead of this License.  But first, please read
     if (!match) {
       const indexed = /^(\d+)[/_](\d{1,5})$/.exec(target);
       if (!indexed) return existingPlay(flag, id, flags);
-      let detail = await fetchAppDetail(indexed[1]);
-      let episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
-      let exactId = episode && String(episode.vid || episode.video_id || "");
-      if (!/^\d+$/.test(exactId || "")) {
-        try {
-          const fullDetail = await spider.detail(indexed[1]);
-          const vod = fullDetail && Array.isArray(fullDetail.list) && fullDetail.list[0];
-          const playUrl = (vod && vod.vod_play_url) || "";
-          if (playUrl) {
-            const epNum = Number(indexed[2]);
-            const entries = playUrl.split("#");
-            let resolvedUrl = "";
-            for (let i = 0; i < entries.length; i++) {
-              const item = entries[i];
-              const parts = item.split("$");
-              if (parts.length >= 2) {
-                const numMatch = parts[0].match(/(\d+)/);
-                if (numMatch && Number(numMatch[1]) === epNum) {
-                  resolvedUrl = parts[1];
-                  break;
-                }
-              }
-            }
-            if (!resolvedUrl && epNum > 0 && epNum <= entries.length) {
-              const parts = entries[epNum - 1].split("$");
-              if (parts.length >= 2) resolvedUrl = parts[1];
-            }
-            if (resolvedUrl && resolvedUrl !== target && !/^\d+[/_]\d{1,5}$/.test(resolvedUrl)) {
-              return spider.play(flag, resolvedUrl, flags);
-            }
-            const exactVidMatch = /\/player\/[^/?#]+\/(\d+)/.exec(resolvedUrl || "") || /^(\d{10,})$/.exec(resolvedUrl || "");
-            if (exactVidMatch) {
-              exactId = exactVidMatch[1];
-            }
-          }
-        } catch (_) {}
-        if (!/^\d+$/.test(exactId || "")) {
-          detail = await fetchAppDetail(indexed[1]);
-          episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
-          exactId = episode && String(episode.vid || episode.video_id || "");
-        }
-      }
+      const detail = await fetchAppDetail(indexed[1]);
+      const episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
+      const exactId = episode && String(episode.vid || episode.video_id || "");
       if (!/^\d+$/.test(exactId || "")) return { parse: 0, url: "", header: {}, error: "MISSING_EPISODE" };
       return spider.play(flag, BASE_URL + "/player/" + indexed[1] + "/" + exactId, flags);
     }
@@ -2434,8 +1886,6 @@ spider.danmaku = function (id, startMs, durationMs) {
     return await savePage(state, page, response.data?.cell_view, response.data || {}, cursor);
   }
 
-  const legacyHome = spider.home;
-  const legacyCategory = spider.category;
   const discoveryGenres = ['all', 'playlet', 'motion_comic', 'ai_playlet'];
 
   let cachedDiscoveryTab = null;
@@ -2456,21 +1906,78 @@ spider.danmaku = function (id, startMs, durationMs) {
     return cachedDiscoveryTab;
   }
 
-  spider.home = async function (filter) {
-    if (!filter) return legacyHome(false);
+  spider.home = async function () {
     const { choices } = await discoveryTab();
-    return { class: choices.filter(item => discoveryGenres.includes(item.selector_item_id)).map(item => ({
-      type_id: 'app:discover:' + item.selector_item_id, type_name: text(item.show_name)
-    })), filters: {} };
+    return { class: [
+      ...choices.filter(item => discoveryGenres.includes(item.selector_item_id)).map(item => ({
+        type_id: 'app:discover:' + item.selector_item_id, type_name: text(item.show_name)
+      })),
+      { type_id: 'app:discover:subscribe', type_name: '新剧预约' }
+    ], filters: {} };
   };
+
+  function mapSubscribeDiscoveryItem(item) {
+    const sub = item && item.subscribe_data && typeof item.subscribe_data === 'object' ? item.subscribe_data : null;
+    const rawId = sub ? (sub.series_id_str || sub.series_id || item.item_id) : item.item_id;
+    const vid = text(rawId);
+    if (!/^[1-9]\d{9,29}$/.test(vid)) return null;
+    const name = text(sub ? sub.title : item.name);
+    if (!name) return null;
+    const cover = cleanCoverUrl(text(sub ? sub.cover : item.cover));
+    const desc = text(sub ? sub.video_desc : item.item_desc);
+    const episodes = sub ? number(sub.episode_cnt) : 0;
+    const isOnline = item.is_online === true && episodes > 0;
+    const expectedText = text(item.expected_rec_text || item.sub_info);
+    const subtitles = Array.isArray(item.sub_title_list) ? item.sub_title_list.map(x => text(x && x.content)).filter(Boolean) : [];
+    const reserveHeat = subtitles.find(s => s.includes('人预约')) || (expectedText.includes('人预约') ? expectedText : '');
+    const onlineDate = subtitles.find(s => s.includes('上线') || s.includes('开播')) || (expectedText && !expectedText.includes('人预约') ? expectedText : '');
+    const cats = Array.isArray(item.categories) ? item.categories.map(text).filter(Boolean) : [];
+    const category = text(item.category) || cats[0] || '短剧';
+    const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+    const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+    rememberHongguoSeriesHint(vid, contentType, itemType);
+    return {
+      vod_id: vid,
+      vod_name: name,
+      vod_pic: cover,
+      vod_content: desc,
+      vod_episodes: episodes,
+      vod_remarks: isOnline ? (episodes + '集') : (onlineDate || text(item.tag_info && item.tag_info.text) || '待上线'),
+      vod_year: onlineDate,
+      vod_heat: reserveHeat,
+      vod_category: category,
+      vod_tag: tags.join(','),
+      vod_release_status: isOnline ? '' : 'upcoming',
+      vod_content_type: contentType,
+      vod_item_type: itemType
+    };
+  }
 
   spider.category = async function (tid, page, filter, extend) {
     const aliases = { '': 'all', all: 'all', short_play: 'all', 'real-drama': 'playlet',
       'comic-drama': 'motion_comic', comic: 'motion_comic', 'ai-drama': 'ai_playlet',
+      'subscribe': 'subscribe', 'app:discover:subscribe': 'subscribe',
       'app:theater:8': 'all', 'app:theater:38': 'playlet', 'app:theater:32': 'motion_comic' };
     const genre = aliases[text(tid)] || text(tid).replace(/^app:discover:/, '');
+    if (genre === 'subscribe') {
+      const p = Math.max(1, number(page));
+      const limit = 20;
+      const offset = (p - 1) * limit;
+      const response = await api('/reading/user/subscribe/list/v', { offset, limit, tab_type: 8 });
+      const items = Array.isArray(response.data?.subscribe_items) ? response.data.subscribe_items : [];
+      const list = [];
+      const seen = new Set();
+      for (const row of items) {
+        const mapped = mapSubscribeDiscoveryItem(row);
+        if (mapped && !seen.has(mapped.vod_id)) {
+          seen.add(mapped.vod_id);
+          list.push(mapped);
+        }
+      }
+      const hasMore = response.data?.has_more === true && list.length > 0;
+      return { page: p, pagecount: hasMore ? p + 1 : p, hasMore, list, updatedText: '' };
+    }
     if (!discoveryGenres.includes(genre)) {
-      if (typeof legacyCategory === 'function') return legacyCategory(tid, page, filter, extend);
       throw failure('分类已更新，请重新选择分类', 'INVALID_CATEGORY');
     }
     return await paged('discover:' + genre, page, async () => {
@@ -2597,11 +2104,15 @@ spider.danmaku = function (id, startMs, durationMs) {
         const upcoming = !episodes && !!video.subscribe_item;
         const playable = video.disable_play !== true && (!upcoming || episodes > 0);
         const status = upcoming ? '待上线' : (video.disable_play === true ? '暂不可播放' : '');
+        const ct = integer(video.content_type) || (upcoming ? 1002 : 0);
+        const it = integer(video.subscribe_item && video.subscribe_item.item_type) || (ct === 1007 ? 14 : 1);
+        if (ct > 0) rememberHongguoSeriesHint(vid, ct, it);
         rows.set(vid, {
           vod_id: vid, vod_name: text(video.title), vod_pic: cleanCoverUrl(text(video.cover)),
           vod_content: text(video.video_desc), vod_episodes: episodes,
           vod_remarks: episodes ? episodes + '集' : status,
           vod_release_status: upcoming ? 'upcoming' : '',
+          vod_content_type: ct, vod_item_type: it,
           season, playable, status
         });
       }
@@ -2776,7 +2287,7 @@ spider.danmaku = function (id, startMs, durationMs) {
 
 spider.accountRequest = async function (action, payload) {
   payload = payload || {};
-  if (['profile', 'favorites', 'history', 'libraryDetails', 'libraryDetail', 'favoriteUpdate', 'progressGet', 'progressUpdate', 'socialDetail', 'creatorList', 'likeUpdate', 'creatorFollow', 'followingCreators', 'creatorWorks', 'likedVideos', 'creatorProfile', 'commentList', 'commentReplyList'].includes(action)) return HongguoApp.buildAccountRequest(action, payload);
+  if (['profile', 'favorites', 'history', 'libraryDetails', 'libraryDetail', 'favoriteUpdate', 'progressGet', 'progressUpdate', 'socialDetail', 'creatorList', 'likeUpdate', 'creatorFollow', 'followingCreators', 'creatorWorks', 'likedVideos', 'creatorProfile', 'commentList', 'commentReplyList', 'subscribeList', 'subscribeAction', 'subscribeDelete'].includes(action)) return HongguoApp.buildAccountRequest(action, payload);
   const paths = { qr: '/passport/web/get_qrcode/', poll: '/passport/web/check_qrconnect/', webInfo: '/passport/account/info/v2/', phoneCode: '/passport/web/send_code/', phoneSms: '/passport/web/sms_login_only/' };
   if (!Object.prototype.hasOwnProperty.call(paths, action)) throw new Error('不支持的账号操作');
   const params = { aid: '513755', passport_jssdk_version: '3.4.10', passport_jssdk_type: 'normal',
@@ -3011,14 +2522,24 @@ spider.accountParse = function (action, text) {
     const identity = value => /^[1-9]\d{0,29}$/.test(String(value || '')) ? String(value) : '';
     if (action === 'socialDetail') {
       const video = data && data.video_data;
-      if (!video || typeof video !== 'object' || !Array.isArray(video.video_list)) throw new Error('账号互动详情格式已变化');
-      const episodes = video.video_list.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
+      if (!video || typeof video !== 'object') throw new Error('账号互动详情格式已变化');
+      const rawList = Array.isArray(video.video_list) ? video.video_list : [];
+      const episodes = rawList.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
         id: identity(item.vid), number: Number(item.vid_index), liked: item.user_digg,
         count: Math.max(0, Number(item.digged_count) || 0)
       })).filter(item => Number.isSafeInteger(item.number) && item.number > 0);
       const id = identity(video.series_id_str || video.series_id);
       if (!id) throw new Error('账号互动剧集编号无效');
-      return { id, episodes };
+      const isOnline = Number(video.episode_cnt || 0) > 0 || rawList.length > 0;
+      const subItem = video.subscribe_item && typeof video.subscribe_item === 'object' ? video.subscribe_item : null;
+      const onlineSubscribed = video.online_subscribed === true
+        || video.has_subscribed === true
+        || video.is_subscribed === true
+        || Boolean(subItem && (subItem.has_subscribed === true || subItem.is_subscribed === true));
+      const contentType = Math.max(0, Math.floor(Number(video.content_type) || 0));
+      const itemType = contentType === 1007 ? 14 : 1;
+      if (contentType > 0) rememberHongguoSeriesHint(id, contentType, itemType);
+      return { id, episodes, onlineSubscribed, isOnline, contentType, itemType };
     }
     if (!data || typeof data !== 'object' || !['main_creator_user_list','hot_celebrity_user_list','celebrity_map_list'].some(key => key in data)) throw new Error('创作者列表格式已变化');
     const groups = Array.isArray(data.main_creator_user_list) ? data.main_creator_user_list : [];
@@ -3183,6 +2704,71 @@ spider.accountParse = function (action, text) {
       list
     };
   }
+  if (action === 'subscribeList') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object') throw new Error('预约列表返回无效数据');
+    const rawList = Array.isArray(data.subscribe_items) ? data.subscribe_items : [];
+    const integer = value => Math.max(0, Math.floor(Number(value) || 0));
+    const plain = value => value == null ? '' : String(value).trim();
+    const list = [];
+    const seen = new Set();
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const sub = item.subscribe_data && typeof item.subscribe_data === 'object' ? item.subscribe_data : null;
+      const rawId = sub ? (sub.series_id_str || sub.series_id || item.series_id_str || item.series_id || item.item_id) : (item.series_id_str || item.series_id || item.item_id);
+      const id = plain(rawId);
+      if (!/^[1-9]\d{0,29}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name = plain(sub ? (sub.title || sub.series_title || sub.book_name) : (item.name || item.title || item.series_title));
+      if (!name) continue;
+      const cover = cleanCoverUrl(plain(sub ? (sub.cover || sub.series_cover || sub.thumb_url) : (item.cover || item.thumb_url)));
+      const description = plain(sub ? (sub.video_desc || sub.series_intro) : (item.item_desc || item.desc));
+      const episodes = sub ? integer(sub.episode_cnt) : integer(item.episode_cnt);
+      const isOnline = item.is_online === true || episodes > 0;
+      const expectedText = plain(item.expected_rec_text || item.sub_info);
+      const subtitles = Array.isArray(item.sub_title_list) ? item.sub_title_list.map(x => plain(x && x.content)).filter(Boolean) : [];
+      const heat = subtitles.find(s => s.includes('人预约')) || (expectedText.includes('人预约') ? expectedText : '');
+      const onlineDate = subtitles.find(s => s.includes('上线') || s.includes('开播')) || (expectedText && !expectedText.includes('人预约') ? expectedText : '');
+      const cats = Array.isArray(item.categories) ? item.categories.map(plain).filter(Boolean) : [];
+      const category = plain(item.category) || cats[0] || '短剧';
+      const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+      const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+      rememberHongguoSeriesHint(id, contentType, itemType);
+      list.push({
+        id,
+        title: name,
+        cover,
+        description,
+        episodes,
+        category,
+        tags,
+        heat,
+        onlineDate,
+        releaseStatus: isOnline ? '' : 'upcoming',
+        isOnline,
+        subscribed: item.has_subscribed !== false && item.is_subscribed !== false && item.subscribed !== false,
+        schedulePublishTime: integer(item.schedule_publish_time || item.expected_publish_time),
+        contentType,
+        itemType
+      });
+    }
+    return {
+      items: list,
+      hasMore: Boolean(data.has_more),
+      nextOffset: integer(data.next_offset),
+      sessionId: plain(data.session_id),
+      onlineTotalCount: integer(data.online_total_count),
+      offlineTotalCount: integer(data.offline_total_count)
+    };
+  }
+  if (action === 'subscribeAction' || action === 'subscribeDelete') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    return {
+      valid: true,
+      isOnline: Boolean(data && data.is_online),
+      needPopup: Boolean(data && data.need_popup)
+    };
+  }
   if (response.message === 'error' && data && data.verify_center_secondary_decision_conf) throw new Error('ACCOUNT_SECONDARY_VERIFICATION_REQUIRED');
   if (response.message === 'error' && data && data.verify_center_decision_conf) {
     if (!['phoneCode', 'phoneSms'].includes(action)) throw new Error('ACCOUNT_CHALLENGE_REQUIRED');
@@ -3206,8 +2792,3 @@ spider.accountParse = function (action, text) {
   if (action === 'poll') return { status: String(data.status || ''), redirect: String(data.redirect_url || '') };
   return { valid: true };
 };
-
-
-export { spider };
-export default spider;
-

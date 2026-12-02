@@ -11,6 +11,9 @@
     "pages/account/LoginPage",
     "pages/downloads/DownloadsPage",
     "pages/settings/SettingsPage",
+    "pages/settings/PlaybackSettingsPage",
+    "pages/settings/PlayerFillSettingsPage",
+    "pages/settings/StorageSettingsPage",
     "pages/about/ContactPage",
     "pages/about/AboutPage",
     "pages/about/ReleaseNotesPage",
@@ -21,6 +24,7 @@
     "pages/settings/JsSourcesPage",
     "pages/settings/BackupSettingsPage",
     "pages/settings/SourceSwitcherPage",
-    "pages/privacy/PrivacySettingsPage"
+    "pages/privacy/PrivacySettingsPage",
+    "pages/anchor/AnchorDetailPage"
   ]
 }

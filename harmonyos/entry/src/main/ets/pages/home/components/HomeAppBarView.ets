@@ -1,5 +1,4 @@
 import router from '@ohos.router';
-import promptAction from '@ohos.promptAction';
 import { AppColors } from '../../../common/AppColors';
 
 @Component
@@ -9,7 +8,6 @@ export struct HomeAppBarView {
 
   build() {
     Row() {
-      // 左侧：数据源切换胶囊 (官方免费短剧 + 下拉箭头)
       Row({ space: 6 }) {
         Image($r('app.media.ic_movie_filter'))
           .width(18)
@@ -30,14 +28,12 @@ export struct HomeAppBarView {
       .backgroundColor(AppColors.darkSurfaceHighest70)
       .borderRadius(12)
       .onClick(() => {
-        promptAction.showToast({ message: '当前数据源：官方免费短剧（独立直连）' });
+        router.pushUrl({ url: 'pages/settings/SourceSwitcherPage' });
       })
 
       Blank()
 
-      // 右侧操作按钮：榜单与搜索
       Row({ space: 8 }) {
-        // 榜单按钮
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_rankings'))
             .width(20)
@@ -51,7 +47,6 @@ export struct HomeAppBarView {
           router.pushUrl({ url: 'pages/rankings/RankingsPage' });
         })
 
-        // 搜索按钮 (折叠/展开搜索栏)
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_search'))
             .width(20)

@@ -9,16 +9,16 @@ const TAG = 'PlayerController';
 const DOMAIN = 0x0000;
 
 export type PlaybackCallback = (state: PlaybackState) => void;
+export type PlaybackErrorCallback = (message: string) => void;
 
-/**
- * 原生视频播放器封装
- * 基于 HarmonyOS NEXT 官方 AVPlayer 媒体框架
- * 支持 CENC AES-128-CTR 硬件加速解密播放与本地极速起播
- */
 export class PlayerController {
   private avPlayer: media.AVPlayer | null = null;
   private surfaceId: string = '';
   private currentFile: fs.File | null = null;
+  private pendingSeekMs: number = 0;
+  private pendingSpeed: number = 1.0;
+  private loadVersion: number = 0;
+  private isReleased: boolean = false;
   private currentState: PlaybackState = {
     dramaId: '',
     dramaTitle: '',
@@ -32,6 +32,7 @@ export class PlayerController {
   };
   private callback: PlaybackCallback | null = null;
   private onCompletedCallback: (() => void) | null = null;
+  private onErrorCallback: PlaybackErrorCallback | null = null;
 
   public setListener(cb: PlaybackCallback): void {
     this.callback = cb;
@@ -41,24 +42,40 @@ export class PlayerController {
     this.onCompletedCallback = cb;
   }
 
+  public setOnError(cb: PlaybackErrorCallback): void {
+    this.onErrorCallback = cb;
+  }
+
+  public setAutoAdvance(enabled: boolean): void {
+    this.currentState.autoAdvance = enabled;
+  }
+
   public setSurfaceId(id: string): void {
     this.surfaceId = id;
-    if (this.avPlayer && id) {
-      this.avPlayer.surfaceId = id;
+    if (this.avPlayer && id && this.avPlayer.state === 'initialized') {
+      try {
+        this.avPlayer.surfaceId = id;
+      } catch (_) {}
     }
   }
 
-  /**
-   * 初始化播放器
-   */
   public async initPlayer(): Promise<void> {
-    if (this.avPlayer) return;
+    if (this.avPlayer || this.isReleased) return;
     try {
       this.avPlayer = await media.createAVPlayer();
       this.bindEvents();
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'Failed to create AVPlayer: %{public}s', JSON.stringify(err));
     }
+  }
+
+  private mapPlaybackSpeed(speed: number): media.PlaybackSpeed {
+    if (speed <= 0.55) return media.PlaybackSpeed.SPEED_FORWARD_0_50_X;
+    if (speed <= 0.8) return media.PlaybackSpeed.SPEED_FORWARD_0_75_X;
+    if (speed <= 1.1) return media.PlaybackSpeed.SPEED_FORWARD_1_00_X;
+    if (speed <= 1.35) return media.PlaybackSpeed.SPEED_FORWARD_1_25_X;
+    if (speed <= 1.65) return media.PlaybackSpeed.SPEED_FORWARD_1_50_X;
+    return media.PlaybackSpeed.SPEED_FORWARD_2_00_X;
   }
 
   private bindEvents(): void {
@@ -68,35 +85,52 @@ export class PlayerController {
       hilog.info(DOMAIN, TAG, 'AVPlayer stateChange: %{public}s', state);
       switch (state) {
         case 'initialized':
+          if (this.isReleased || !this.avPlayer) return;
           if (this.surfaceId) {
-            this.avPlayer!.surfaceId = this.surfaceId;
+            try {
+              this.avPlayer.surfaceId = this.surfaceId;
+            } catch (_) {}
           }
           try {
-            this.avPlayer!.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT;
-          } catch (_) {}
-          await this.avPlayer!.prepare();
+            await this.avPlayer?.prepare();
+          } catch (e) {
+            hilog.error(DOMAIN, TAG, 'prepare error: %{public}s', JSON.stringify(e));
+          }
           break;
         case 'prepared':
-          this.currentState.duration = this.avPlayer!.duration;
-          hilog.info(DOMAIN, TAG, 'AVPlayer prepared, duration: %{public}d ms, calling play()', this.currentState.duration);
-          await this.avPlayer!.play();
+          if (this.isReleased || !this.avPlayer) return;
+          try {
+            this.avPlayer.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT;
+          } catch (_) {}
+          this.currentState.duration = this.avPlayer.duration;
+          if (this.pendingSeekMs > 1500 && this.currentState.duration > 0 && this.pendingSeekMs < this.currentState.duration - 2000) {
+            try {
+              this.avPlayer.seek(this.pendingSeekMs);
+            } catch (_) {}
+          }
+          this.pendingSeekMs = 0;
+          if (this.pendingSpeed !== 1.0) {
+            try {
+              this.avPlayer.setSpeed(this.mapPlaybackSpeed(this.pendingSpeed));
+              this.currentState.speed = this.pendingSpeed;
+            } catch (_) {}
+          }
+          await this.avPlayer.play();
           this.currentState.isPlaying = true;
           this.currentState.isBuffering = false;
+          this.currentState.errorMessage = undefined;
           this.notify();
           break;
         case 'playing':
-          hilog.info(DOMAIN, TAG, 'AVPlayer is PLAYING');
           this.currentState.isPlaying = true;
           this.currentState.isBuffering = false;
           this.notify();
           break;
         case 'paused':
-          hilog.info(DOMAIN, TAG, 'AVPlayer is PAUSED');
           this.currentState.isPlaying = false;
           this.notify();
           break;
         case 'completed':
-          hilog.info(DOMAIN, TAG, 'AVPlayer COMPLETED');
           this.currentState.isPlaying = false;
           this.currentState.isBuffering = false;
           this.notify();
@@ -105,10 +139,13 @@ export class PlayerController {
           }
           break;
         case 'error':
-          hilog.error(DOMAIN, TAG, 'AVPlayer ERROR state');
           this.currentState.isPlaying = false;
           this.currentState.isBuffering = false;
+          this.currentState.errorMessage = '视频解码失败，正在尝试恢复';
           this.notify();
+          if (this.onErrorCallback) {
+            this.onErrorCallback('视频播放遇到错误');
+          }
           break;
       }
     });
@@ -119,7 +156,6 @@ export class PlayerController {
     });
 
     this.avPlayer.on('videoSizeChange', (width: number, height: number) => {
-      hilog.info(DOMAIN, TAG, 'videoSizeChange: width=%{public}d, height=%{public}d', width, height);
       if (width > 0 && height > 0) {
         this.currentState.videoWidth = width;
         this.currentState.videoHeight = height;
@@ -133,19 +169,30 @@ export class PlayerController {
     });
   }
 
-  /**
-   * 加载视频并起播
-   */
-  public async loadMedia(dramaId: string, dramaTitle: string, epIndex: number, playResult: PlayResult): Promise<void> {
+  public async loadMedia(
+    dramaId: string,
+    dramaTitle: string,
+    epIndex: number,
+    playResult: PlayResult,
+    initialPositionMs: number = 0,
+    initialSpeed: number = 1.0
+  ): Promise<void> {
+    if (this.isReleased) return;
+    const version = ++this.loadVersion;
     if (!this.avPlayer) {
       await this.initPlayer();
     }
+    if (this.isReleased || version !== this.loadVersion) return;
+
+    this.pendingSeekMs = initialPositionMs;
+    this.pendingSpeed = initialSpeed;
     this.currentState.dramaId = dramaId;
     this.currentState.dramaTitle = dramaTitle;
     this.currentState.episodeIndex = epIndex;
-    this.currentState.currentPosition = 0;
+    this.currentState.currentPosition = initialPositionMs;
     this.currentState.isPlaying = false;
     this.currentState.isBuffering = true;
+    this.currentState.errorMessage = undefined;
     this.notify();
 
     if (!this.avPlayer) return;
@@ -154,15 +201,23 @@ export class PlayerController {
       if (this.avPlayer.state && this.avPlayer.state !== 'idle') {
         await this.avPlayer.reset();
       }
+      if (version !== this.loadVersion) return;
 
       if (this.currentFile) {
         try { fs.closeSync(this.currentFile); } catch (_) {}
         this.currentFile = null;
       }
 
+      if (playResult.localFilePath && fs.accessSync(playResult.localFilePath)) {
+        const file = fs.openSync(playResult.localFilePath, fs.OpenMode.READ_ONLY);
+        this.currentFile = file;
+        const stat = fs.statSync(playResult.localFilePath);
+        this.avPlayer.fdSrc = { fd: file.fd, offset: 0, length: stat.size };
+        return;
+      }
+
       const ctx = LocalStore.getInstance().getContext();
       if (playResult.decryptionKey && ctx) {
-        hilog.info(DOMAIN, TAG, 'Video requires decryption, preparing local file...');
         const localPath = await CencDecryptor.prepareLocalMedia(
           ctx,
           dramaId,
@@ -171,55 +226,74 @@ export class PlayerController {
           playResult.headers,
           playResult.decryptionKey
         );
-        hilog.info(DOMAIN, TAG, 'Local media ready: %{public}s', localPath);
+        if (version !== this.loadVersion || !this.avPlayer) return;
         const file = fs.openSync(localPath, fs.OpenMode.READ_ONLY);
         this.currentFile = file;
         const stat = fs.statSync(localPath);
         this.avPlayer.fdSrc = { fd: file.fd, offset: 0, length: stat.size };
       } else {
-        hilog.info(DOMAIN, TAG, 'Playing plain url: %{public}s', playResult.url.slice(0, 80));
         this.avPlayer.url = playResult.url;
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadMedia error: %{public}s', JSON.stringify(e));
       this.currentState.isBuffering = false;
+      this.currentState.errorMessage = '视频加载失败';
       this.notify();
+      if (this.onErrorCallback) {
+        this.onErrorCallback('视频流加载失败');
+      }
     }
   }
 
   public async play(): Promise<void> {
     if (this.avPlayer && !this.currentState.isPlaying) {
-      await this.avPlayer.play();
+      try {
+        await this.avPlayer.play();
+      } catch (_) {}
     }
   }
 
   public async pause(): Promise<void> {
     if (this.avPlayer && this.currentState.isPlaying) {
-      await this.avPlayer.pause();
+      try {
+        await this.avPlayer.pause();
+      } catch (_) {}
     }
   }
 
   public async seek(positionMs: number): Promise<void> {
     if (this.avPlayer) {
-      await this.avPlayer.seek(positionMs);
+      try {
+        this.avPlayer.seek(Math.max(0, Math.floor(positionMs)));
+      } catch (_) {}
     }
   }
 
   public async setSpeed(speed: number): Promise<void> {
+    this.pendingSpeed = speed;
+    this.currentState.speed = speed;
     if (this.avPlayer) {
-      await this.avPlayer.setSpeed(speed === 2.0 ? 4 : speed === 1.25 ? 2 : 0);
-      this.currentState.speed = speed;
-      this.notify();
+      try {
+        this.avPlayer.setSpeed(this.mapPlaybackSpeed(speed));
+      } catch (_) {}
     }
+    this.notify();
   }
 
   public release(): void {
+    this.isReleased = true;
+    this.loadVersion++;
+    this.callback = null;
+    this.onCompletedCallback = null;
+    this.onErrorCallback = null;
     if (this.currentFile) {
       try { fs.closeSync(this.currentFile); } catch (_) {}
       this.currentFile = null;
     }
     if (this.avPlayer) {
-      this.avPlayer.release();
+      try {
+        this.avPlayer.release();
+      } catch (_) {}
       this.avPlayer = null;
     }
   }
@@ -244,7 +318,8 @@ export class PlayerController {
         autoAdvance: this.currentState.autoAdvance,
         videoWidth: this.currentState.videoWidth,
         videoHeight: this.currentState.videoHeight,
-        aspectRatio: this.currentState.aspectRatio
+        aspectRatio: this.currentState.aspectRatio,
+        errorMessage: this.currentState.errorMessage
       });
     }
   }

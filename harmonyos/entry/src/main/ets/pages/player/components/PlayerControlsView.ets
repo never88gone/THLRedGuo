@@ -16,6 +16,10 @@ export struct PlayerControlsView {
   @Prop isPlaying: boolean = false;
   @Prop isBuffering: boolean = false;
   @Prop isFullscreen: boolean = false;
+  @Prop isAudioOnly: boolean = false;
+  @Prop isOfflineMode: boolean = false;
+  @Prop danmakuEnabled: boolean = true;
+  @Prop qualityLabel: string = '1080P';
   @Prop speed: number = 1.0;
   @Prop currentPosition: number = 0;
   @Prop duration: number = 0;
@@ -25,12 +29,15 @@ export struct PlayerControlsView {
   onTogglePlay: () => void = () => {};
   onNext: () => void = () => {};
   onCycleSpeed: () => void = () => {};
+  onCycleQuality: () => void = () => {};
+  onToggleDanmaku: () => void = () => {};
+  onToggleAudioOnly: () => void = () => {};
   onToggleFullscreen: () => void = () => {};
   onSeek: (val: number) => void = () => {};
+  onOpenComments: () => void = () => {};
 
   build() {
     Column() {
-      // A. 顶部导航栏 (PlayerTopBarView: 左侧半透明圆形返回按钮 + 剧集标题)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_arrow_back'))
@@ -47,14 +54,27 @@ export struct PlayerControlsView {
         })
 
         Column({ space: 2 }) {
-          Text(this.dramaTitle || '正在播放')
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppColors.textPrimary)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Row({ space: 6 }) {
+            Text(this.dramaTitle || '正在播放')
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.textPrimary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
 
-          Text(`第 ${this.currentEpisodeIndex} 集`)
+            if (this.isOfflineMode) {
+              Text('离线')
+                .fontSize(10)
+                .fontColor(AppColors.white)
+                .backgroundColor(AppColors.hongguoRed)
+                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                .borderRadius(4)
+            }
+          }
+          .width('100%')
+
+          Text(`第 ${this.currentEpisodeIndex} 集${this.isAudioOnly ? ' · 听剧模式' : ''}`)
             .fontSize(11)
             .fontColor(AppColors.textSecondary)
         }
@@ -67,51 +87,50 @@ export struct PlayerControlsView {
 
       Blank()
 
-      // B. 居中操作区 (PlayerCenterView: 上一集 + 播放/暂停 + 下一集)
-      if (!this.isBuffering) {
-        Row({ space: 28 }) {
-          // 上一集
+      if (!this.isBuffering && !this.isAudioOnly) {
+        Row({ space: 24 }) {
           Button({ type: ButtonType.Circle }) {
             Image($r('app.media.ic_skip_previous'))
-              .width(24)
-              .height(24)
+              .width(22)
+              .height(22)
               .fillColor(AppColors.white)
           }
-          .backgroundColor(AppColors.maskDark45)
-          .border({ width: 0.8, color: AppColors.whiteAlpha20 })
-          .width(44)
-          .height(44)
+          .backgroundColor(AppColors.glassSurface)
+          .border({ width: 1.0, color: AppColors.whiteAlpha25 })
+          .width(42)
+          .height(42)
+          .shadow({ radius: 12, color: AppColors.maskDark50 })
           .onClick(() => {
             this.onPrevious();
           })
 
-          // 中央大播放/暂停按键
           Button({ type: ButtonType.Circle }) {
             Image(this.isPlaying ? $r('app.media.ic_pause') : $r('app.media.ic_play_arrow'))
-              .width(32)
-              .height(32)
+              .width(30)
+              .height(30)
               .fillColor(AppColors.white)
+              .margin(this.isPlaying ? { left: 0 } : { left: 2 })
           }
-          .backgroundColor(AppColors.controlsBg)
-          .border({ width: 1.2, color: AppColors.whiteAlpha35 })
-          .width(58)
-          .height(58)
-          .shadow({ radius: 16, color: AppColors.maskDark50 })
+          .backgroundColor(this.isPlaying ? AppColors.glassSurfaceStrong : AppColors.hongguoRed)
+          .border({ width: 1.5, color: this.isPlaying ? AppColors.whiteAlpha35 : AppColors.whiteAlpha45 })
+          .width(56)
+          .height(56)
+          .shadow({ radius: 18, color: this.isPlaying ? AppColors.maskDark65 : AppColors.redAlpha15 })
           .onClick(() => {
             this.onTogglePlay();
           })
 
-          // 下一集
           Button({ type: ButtonType.Circle }) {
             Image($r('app.media.ic_skip_next'))
-              .width(24)
-              .height(24)
+              .width(22)
+              .height(22)
               .fillColor(AppColors.white)
           }
-          .backgroundColor(AppColors.maskDark45)
-          .border({ width: 0.8, color: AppColors.whiteAlpha20 })
-          .width(44)
-          .height(44)
+          .backgroundColor(AppColors.glassSurface)
+          .border({ width: 1.0, color: AppColors.whiteAlpha25 })
+          .width(42)
+          .height(42)
+          .shadow({ radius: 12, color: AppColors.maskDark50 })
           .onClick(() => {
             this.onNext();
           })
@@ -122,45 +141,93 @@ export struct PlayerControlsView {
 
       Blank()
 
-      // C. 底部工具栏与进度条
       Column({ space: 4 }) {
-        // 工具栏行：倍速 + 全屏按钮
-        Row({ space: 10 }) {
+        Row({ space: 6 }) {
+          Button(this.isAudioOnly ? '视频' : '听剧')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.isAudioOnly ? AppColors.hongguoGold : AppColors.white)
+            .backgroundColor(AppColors.glassSurface)
+            .border({ width: 0.8, color: this.isAudioOnly ? AppColors.hongguoGold : AppColors.whiteAlpha20 })
+            .height(26)
+            .padding({ left: 8, right: 8 })
+            .borderRadius(13)
+            .onClick(() => {
+              this.onToggleAudioOnly();
+            })
+
+          if (!this.isOfflineMode) {
+            Button(this.danmakuEnabled ? '弹幕开' : '弹幕关')
+              .fontSize(11)
+              .fontColor(this.danmakuEnabled ? AppColors.white : AppColors.textSecondary)
+              .backgroundColor(AppColors.glassSurface)
+              .border({ width: 0.8, color: AppColors.whiteAlpha20 })
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .borderRadius(13)
+              .onClick(() => {
+                this.onToggleDanmaku();
+              })
+          }
+
           Blank()
 
-          // 倍速切换胶囊
+          if (!this.isOfflineMode) {
+            Button('评论')
+              .fontSize(11)
+              .fontColor(AppColors.white)
+              .backgroundColor(AppColors.glassSurface)
+              .border({ width: 0.8, color: AppColors.whiteAlpha20 })
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .borderRadius(13)
+              .onClick(() => {
+                this.onOpenComments();
+              })
+
+            Button(this.qualityLabel)
+              .fontSize(11)
+              .fontColor(AppColors.white)
+              .backgroundColor(AppColors.glassSurface)
+              .border({ width: 0.8, color: AppColors.whiteAlpha20 })
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .borderRadius(13)
+              .onClick(() => {
+                this.onCycleQuality();
+              })
+          }
+
           Button(`${this.speed}x`)
-            .fontSize(12)
+            .fontSize(11)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppColors.white)
-            .backgroundColor(AppColors.maskDark45)
+            .backgroundColor(AppColors.glassSurface)
             .border({ width: 0.8, color: AppColors.whiteAlpha20 })
-            .height(30)
-            .padding({ left: 12, right: 12 })
-            .borderRadius(15)
+            .height(26)
+            .padding({ left: 8, right: 8 })
+            .borderRadius(13)
             .onClick(() => {
               this.onCycleSpeed();
             })
 
-          // 全屏切换按钮
           Button({ type: ButtonType.Circle }) {
             Image(this.isFullscreen ? $r('app.media.ic_fullscreen_exit') : $r('app.media.ic_fullscreen'))
-              .width(20)
-              .height(20)
+              .width(16)
+              .height(16)
               .fillColor(AppColors.white)
           }
-          .backgroundColor(AppColors.maskDark45)
+          .backgroundColor(AppColors.glassSurface)
           .border({ width: 0.8, color: AppColors.whiteAlpha20 })
-          .width(34)
-          .height(34)
+          .width(30)
+          .height(30)
           .onClick(() => {
             this.onToggleFullscreen();
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16 })
+        .padding({ left: 12, right: 12 })
 
-        // 进度时间行
         Row({ space: 8 }) {
           Text(formatTime(this.currentPosition))
             .fontSize(11)
@@ -190,7 +257,7 @@ export struct PlayerControlsView {
             .width(40)
         }
         .width('100%')
-        .padding({ left: 16, right: 16, bottom: 8 })
+        .padding({ left: 14, right: 14, bottom: 8 })
       }
       .width('100%')
       .backgroundColor(AppColors.maskDark45)

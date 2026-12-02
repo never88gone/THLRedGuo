@@ -10,10 +10,15 @@ import { LocalStore } from '../../core/store/LocalStore';
 export struct SearchPage {
   @State searchText: string = '';
   @State searchResults: DramaItem[] = [];
+  @State suggestions: string[] = [];
   @State recentSearches: string[] = [];
   @State isLoading: boolean = false;
+  @State isLoadingMore: boolean = false;
+  @State hasMore: boolean = true;
+  @State currentPage: number = 1;
   @State hasSearched: boolean = false;
 
+  private suggestTimer: number = -1;
   private hotKeywords: string[] = [
     '战神归来', '豪门千金', '重生逆袭', '顶级神医',
     '龙王赘婿', '闪婚娇妻', '奶爸无敌', '权倾天下'
@@ -26,25 +31,84 @@ export struct SearchPage {
       this.doSearch(this.searchText);
     }
     this.loadRecentSearches();
+    this.fetchSuggestions('');
+  }
+
+  aboutToDisappear(): void {
+    if (this.suggestTimer !== -1) {
+      clearTimeout(this.suggestTimer);
+      this.suggestTimer = -1;
+    }
   }
 
   async loadRecentSearches(): Promise<void> {
     this.recentSearches = await LocalStore.getInstance().getRecentSearches();
   }
 
-  async doSearch(keyword: string): Promise<void> {
+  scheduleSuggestions(text: string): void {
+    if (this.suggestTimer !== -1) {
+      clearTimeout(this.suggestTimer);
+    }
+    this.suggestTimer = setTimeout(() => {
+      this.fetchSuggestions(text);
+    }, 280);
+  }
+
+  async fetchSuggestions(text: string): Promise<void> {
+    try {
+      const items = await CoreEngine.getInstance().getSearchSuggestions(text.trim());
+      if (items.length > 0) {
+        this.suggestions = items;
+      } else if (!text.trim()) {
+        this.suggestions = this.hotKeywords;
+      } else {
+        this.suggestions = [];
+      }
+    } catch (_) {
+      if (!text.trim()) {
+        this.suggestions = this.hotKeywords;
+      }
+    }
+  }
+
+  async doSearch(keyword: string, page: number = 1, append: boolean = false): Promise<void> {
     const query = keyword.trim();
     if (!query) return;
 
-    this.searchText = query;
-    this.isLoading = true;
-    this.hasSearched = true;
+    if (append) {
+      if (this.isLoadingMore || !this.hasMore || this.isLoading) return;
+      this.isLoadingMore = true;
+    } else {
+      this.searchText = query;
+      this.isLoading = true;
+      this.hasSearched = true;
+      this.currentPage = 1;
+      this.hasMore = true;
+      this.suggestions = [];
+      await LocalStore.getInstance().saveRecentSearch(query);
+      this.recentSearches = await LocalStore.getInstance().getRecentSearches();
+    }
 
-    await LocalStore.getInstance().saveRecentSearch(query);
-    this.recentSearches = await LocalStore.getInstance().getRecentSearches();
-
-    this.searchResults = await CoreEngine.getInstance().searchDramas(query);
-    this.isLoading = false;
+    try {
+      const res = await CoreEngine.getInstance().searchDramas(query, page);
+      if (append) {
+        const seen = new Set(this.searchResults.map((d: DramaItem) => d.id));
+        const nextItems = res.filter((d: DramaItem) => !seen.has(d.id));
+        if (nextItems.length > 0) {
+          this.searchResults.push(...nextItems);
+          this.currentPage = page;
+          this.hasMore = true;
+        } else {
+          this.hasMore = false;
+        }
+      } else {
+        this.searchResults = res;
+        this.hasMore = res.length > 0;
+      }
+    } finally {
+      this.isLoading = false;
+      this.isLoadingMore = false;
+    }
   }
 
   async clearRecent(): Promise<void> {
@@ -57,14 +121,15 @@ export struct SearchPage {
       url: 'pages/detail/DramaDetailPage',
       params: {
         dramaId: drama.id,
-        dramaTitle: drama.title
+        dramaTitle: drama.title,
+        coverUrl: drama.coverUrl,
+        releaseStatus: drama.releaseStatus || ''
       }
     });
   }
 
   build() {
     Column() {
-      // 顶部搜索输入栏
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_arrow_back'))
@@ -93,6 +158,9 @@ export struct SearchPage {
                 this.hasSearched = false;
                 this.searchResults = [];
               }
+              if (!this.hasSearched || value.trim().length > 0) {
+                this.scheduleSuggestions(value);
+              }
             })
             .onSubmit(() => {
               this.doSearch(this.searchText);
@@ -109,6 +177,7 @@ export struct SearchPage {
                 this.searchText = '';
                 this.hasSearched = false;
                 this.searchResults = [];
+                this.fetchSuggestions('');
               })
           }
         }
@@ -128,9 +197,8 @@ export struct SearchPage {
           })
       }
       .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .padding({ left: 12, right: 12, top: 38, bottom: 10 })
 
-      // 内容区
       if (this.isLoading) {
         Column({ space: 12 }) {
           LoadingProgress()
@@ -144,7 +212,6 @@ export struct SearchPage {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.hasSearched) {
-        // 搜索结果展示
         if (this.searchResults.length === 0) {
           Column({ space: 10 }) {
             Text('🔍')
@@ -166,7 +233,7 @@ export struct SearchPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(drama.coverUrl)
                       .width('100%')
-                      .height(160)
+                      .height(165)
                       .borderRadius(AppDimensions.radiusMd)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCard)
@@ -178,35 +245,83 @@ export struct SearchPage {
                         .backgroundColor(AppColors.maskDark65)
                         .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                         .borderRadius(4)
-                        .margin(6)
+                        .margin(4)
                     }
                   }
+                  .width('100%')
+                  .height(165)
 
                   Text(drama.title)
-                    .fontSize(13)
+                    .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(AppColors.textPrimary)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
                 }
-                .alignItems(HorizontalAlign.Start)
                 .onClick(() => {
                   this.openDramaDetail(drama);
                 })
               }
-            })
+            }, (drama: DramaItem) => drama.id)
+
+            if (this.isLoadingMore) {
+              GridItem() {
+                Row({ space: 6 }) {
+                  LoadingProgress().width(20).height(20).color(AppColors.hongguoRed)
+                  Text('加载更多...').fontSize(12).fontColor(AppColors.textSecondary)
+                }
+                .width('100%')
+                .justifyContent(FlexAlign.Center)
+                .padding(12)
+              }
+              .columnStart(0)
+              .columnEnd(2)
+            }
           }
           .columnsTemplate('1fr 1fr 1fr')
           .columnsGap(10)
           .rowsGap(14)
-          .padding(AppDimensions.paddingMd)
+          .padding({ left: 16, right: 16, top: 8, bottom: 20 })
           .layoutWeight(1)
+          .width('100%')
+          .onReachEnd(() => {
+            this.doSearch(this.searchText, this.currentPage + 1, true);
+          })
         }
       } else {
-        // 未搜索时显示：历史搜索 + 热门推荐
         Scroll() {
           Column({ space: 20 }) {
-            // 最近搜索
+            if (this.searchText.trim().length > 0 && this.suggestions.length > 0) {
+              Column({ space: 6 }) {
+                Text('搜索建议')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(AppColors.textSecondary)
+                  .width('100%')
+
+                ForEach(this.suggestions, (word: string) => {
+                  Row({ space: 10 }) {
+                    Image($r('app.media.ic_search'))
+                      .width(16)
+                      .height(16)
+                      .fillColor(AppColors.textSecondary)
+                    Text(word)
+                      .fontSize(14)
+                      .fontColor(AppColors.textPrimary)
+                      .layoutWeight(1)
+                  }
+                  .width('100%')
+                  .padding({ top: 10, bottom: 10 })
+                  .border({ width: { bottom: 0.5 }, color: AppColors.divider })
+                  .onClick(() => {
+                    this.doSearch(word);
+                  })
+                }, (word: string) => word)
+              }
+              .width('100%')
+            }
+
             if (this.recentSearches.length > 0) {
               Column({ space: 10 }) {
                 Row() {
@@ -228,59 +343,54 @@ export struct SearchPage {
                 .width('100%')
 
                 Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(this.recentSearches, (keyword: string) => {
-                    Text(keyword)
+                  ForEach(this.recentSearches, (kw: string) => {
+                    Button(kw)
                       .fontSize(12)
                       .fontColor(AppColors.textSecondary)
                       .backgroundColor(AppColors.bgCard)
-                      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-                      .borderRadius(14)
+                      .height(30)
+                      .padding({ left: 12, right: 12 })
+                      .borderRadius(15)
                       .margin({ right: 8, bottom: 8 })
                       .onClick(() => {
-                        this.doSearch(keyword);
+                        this.doSearch(kw);
                       })
-                  })
+                  }, (kw: string) => kw)
                 }
+                .width('100%')
               }
               .width('100%')
-              .alignItems(HorizontalAlign.Start)
             }
 
-            // 热门推荐短剧热搜
             Column({ space: 10 }) {
-              Text('大家都在搜')
+              Text('热门推荐')
                 .fontSize(14)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(AppColors.textPrimary)
+                .width('100%')
 
               Flex({ wrap: FlexWrap.Wrap }) {
-                ForEach(this.hotKeywords, (keyword: string, index: number) => {
-                  Row({ space: 4 }) {
-                    Text(`${index + 1}`)
-                      .fontSize(11)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor(index < 3 ? AppColors.hongguoRed : AppColors.textMuted)
-
-                    Text(keyword)
-                      .fontSize(12)
-                      .fontColor(AppColors.textPrimary)
-                  }
-                  .backgroundColor(AppColors.bgCard)
-                  .padding({ left: 10, right: 12, top: 6, bottom: 6 })
-                  .borderRadius(14)
-                  .margin({ right: 8, bottom: 8 })
-                  .onClick(() => {
-                    this.doSearch(keyword);
-                  })
-                })
+                ForEach(this.suggestions.length > 0 && !this.searchText.trim() ? this.suggestions : this.hotKeywords, (kw: string) => {
+                  Button(kw)
+                    .fontSize(12)
+                    .fontColor(AppColors.textPrimary)
+                    .backgroundColor(AppColors.bgCard)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .borderRadius(15)
+                    .margin({ right: 8, bottom: 8 })
+                    .onClick(() => {
+                      this.doSearch(kw);
+                    })
+                }, (kw: string) => `hot_${kw}`)
               }
+              .width('100%')
             }
             .width('100%')
-            .alignItems(HorizontalAlign.Start)
           }
-          .padding(AppDimensions.paddingMd)
-          .width('100%')
+          .padding(16)
         }
+        .align(Alignment.TopStart)
         .layoutWeight(1)
         .width('100%')
       }

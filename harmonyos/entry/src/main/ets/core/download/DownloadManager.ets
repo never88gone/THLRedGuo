@@ -1,14 +1,24 @@
+import http from '@ohos.net.http';
+import fs from '@ohos.file.fs';
+import hilog from '@ohos.hilog';
 import { DownloadTask, DownloadStatus } from '../../models/Download';
+import { LocalStore } from '../store/LocalStore';
+import { StorageHelper } from '../storage/StorageHelper';
+import { CoreEngine } from '../engine/CoreEngine';
+import { CencDecryptor } from '../player/CencDecryptor';
+
+const TAG = 'DownloadManager';
+const DOMAIN = 0x0000;
 
 export type DownloadListener = (tasks: DownloadTask[]) => void;
 
-/**
- * 离线视频下载管理器
- */
 export class DownloadManager {
   private static instance: DownloadManager;
   private tasks: Map<string, DownloadTask> = new Map();
   private listeners: Set<DownloadListener> = new Set();
+  private activeRequests: Map<string, http.HttpRequest> = new Map();
+  private rawUrlMap: Map<string, string> = new Map();
+  private initialized: boolean = false;
 
   public static getInstance(): DownloadManager {
     if (!DownloadManager.instance) {
@@ -17,9 +27,32 @@ export class DownloadManager {
     return DownloadManager.instance;
   }
 
+  public async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    const saved = await LocalStore.getInstance().getSavedDownloadTasks();
+    for (let i = 0; i < saved.length; i++) {
+      const t = saved[i];
+      if (t.status === DownloadStatus.DOWNLOADING) {
+        t.status = DownloadStatus.PAUSED;
+        t.speed = '已暂停';
+      }
+      if (t.status === DownloadStatus.COMPLETED && t.localFilePath) {
+        try {
+          if (!fs.accessSync(t.localFilePath)) {
+            t.status = DownloadStatus.FAILED;
+            t.errorMessage = '本地文件已移除';
+          }
+        } catch (_) {}
+      }
+      this.tasks.set(t.id, t);
+    }
+    this.notify();
+  }
+
   public addListener(listener: DownloadListener): void {
     this.listeners.add(listener);
-    listener(Array.from(this.tasks.values()));
+    listener(this.getTasks());
   }
 
   public removeListener(listener: DownloadListener): void {
@@ -27,65 +60,244 @@ export class DownloadManager {
   }
 
   public getTasks(): DownloadTask[] {
-    return Array.from(this.tasks.values());
+    const arr: DownloadTask[] = [];
+    this.tasks.forEach((task: DownloadTask) => {
+      arr.push({
+        id: task.id,
+        dramaId: task.dramaId,
+        dramaTitle: task.dramaTitle,
+        dramaCover: task.dramaCover,
+        episodeIndex: task.episodeIndex,
+        episodeTitle: task.episodeTitle,
+        mediaUrl: task.mediaUrl,
+        localFilePath: task.localFilePath,
+        status: task.status,
+        progress: task.progress,
+        totalBytes: task.totalBytes,
+        receivedBytes: task.receivedBytes,
+        speed: task.speed,
+        errorMessage: task.errorMessage
+      });
+    });
+    return arr;
   }
 
-  /**
-   * 提交下载任务
-   */
+  public getCompletedFileForEpisode(dramaId: string, episodeIndex: number): string {
+    const taskId = `${dramaId}_${episodeIndex}`;
+    const task = this.tasks.get(taskId);
+    if (task && task.status === DownloadStatus.COMPLETED && task.localFilePath) {
+      try {
+        if (fs.accessSync(task.localFilePath)) {
+          return task.localFilePath;
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
   public enqueue(
     dramaId: string,
     dramaTitle: string,
     dramaCover: string,
     episodeIndex: number,
     episodeTitle: string,
-    mediaUrl: string
+    rawEpisodeUrl: string
   ): void {
     const taskId = `${dramaId}_${episodeIndex}`;
-    if (this.tasks.has(taskId)) return;
+    const existing = this.tasks.get(taskId);
+    if (existing && (existing.status === DownloadStatus.DOWNLOADING || existing.status === DownloadStatus.COMPLETED)) {
+      return;
+    }
 
     const task: DownloadTask = {
       id: taskId,
-      dramaId,
-      dramaTitle,
-      dramaCover,
-      episodeIndex,
-      episodeTitle,
-      mediaUrl,
+      dramaId: dramaId,
+      dramaTitle: dramaTitle,
+      dramaCover: dramaCover,
+      episodeIndex: episodeIndex,
+      episodeTitle: episodeTitle,
+      mediaUrl: rawEpisodeUrl,
       status: DownloadStatus.DOWNLOADING,
       progress: 0,
       totalBytes: 0,
       receivedBytes: 0,
-      speed: '0 KB/s'
+      speed: '解析中...'
     };
 
+    this.rawUrlMap.set(taskId, rawEpisodeUrl);
     this.tasks.set(taskId, task);
-    this.notify();
+    this.notifyAndPersist();
+    this.startDownloadWorker(taskId);
+  }
+
+  private async startDownloadWorker(taskId: string): Promise<void> {
+    const task = this.tasks.get(taskId);
+    if (!task || task.status !== DownloadStatus.DOWNLOADING) return;
+
+    const ctx = LocalStore.getInstance().getContext();
+    if (!ctx) {
+      task.status = DownloadStatus.FAILED;
+      task.errorMessage = '存储未就绪';
+      this.notifyAndPersist();
+      return;
+    }
+
+    try {
+      const prefs = LocalStore.getInstance().getPlaybackPreferences();
+      const rawUrl = this.rawUrlMap.get(taskId) || task.mediaUrl;
+      const playResult = await CoreEngine.getInstance().resolvePlayback('hongguo', rawUrl, prefs.quality, task.dramaId);
+      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING) return;
+      if (!playResult || !playResult.url) {
+        task.status = DownloadStatus.FAILED;
+        task.speed = '解析失败';
+        task.errorMessage = '未获取到视频地址';
+        this.notifyAndPersist();
+        return;
+      }
+
+      const downloadsDir = StorageHelper.getDownloadsDir(ctx);
+      const safeDrama = task.dramaId.replace(/[^a-zA-Z0-9_]/g, '_');
+      const targetPath = `${downloadsDir}/${safeDrama}_ep${task.episodeIndex}.mp4`;
+
+      const req = http.createHttp();
+      this.activeRequests.set(taskId, req);
+      const reqHeaders: Record<string, string> = {};
+      reqHeaders['User-Agent'] = 'com.phoenix.read/71332';
+      if (playResult.headers) {
+        const keys = Object.keys(playResult.headers);
+        for (let i = 0; i < keys.length; i++) {
+          reqHeaders[keys[i]] = playResult.headers[keys[i]];
+        }
+      }
+
+      task.speed = '下载中...';
+      task.progress = 8;
+      this.notify();
+
+      const startTime = Date.now();
+      const resp = await req.request(playResult.url, {
+        method: http.RequestMethod.GET,
+        header: reqHeaders,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: 15000,
+        readTimeout: 60000
+      });
+      this.activeRequests.delete(taskId);
+      try { req.destroy(); } catch (_) {}
+
+      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING) return;
+
+      if (resp.responseCode !== 200 || !(resp.result instanceof ArrayBuffer)) {
+        task.status = DownloadStatus.FAILED;
+        task.speed = '下载失败';
+        task.errorMessage = `HTTP ${resp.responseCode}`;
+        this.notifyAndPersist();
+        return;
+      }
+
+      let arrayBuf = resp.result as ArrayBuffer;
+      const totalLen = arrayBuf.byteLength;
+      const elapsedSec = Math.max(0.2, (Date.now() - startTime) / 1000);
+      const speedKbps = Math.round((totalLen / 1024) / elapsedSec);
+      task.totalBytes = totalLen;
+      task.receivedBytes = totalLen;
+      task.progress = playResult.decryptionKey ? 82 : 95;
+      task.speed = playResult.decryptionKey
+        ? '解密封装中...'
+        : (speedKbps > 1024 ? `${(speedKbps / 1024).toFixed(1)} MB/s` : `${speedKbps} KB/s`);
+      this.notify();
+
+      if (playResult.decryptionKey) {
+        arrayBuf = await CencDecryptor.decryptArrayBuffer(arrayBuf, playResult.decryptionKey);
+      }
+
+      const file = fs.openSync(targetPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+      fs.writeSync(file.fd, arrayBuf);
+      fs.closeSync(file);
+
+      task.localFilePath = targetPath;
+      task.progress = 100;
+      task.status = DownloadStatus.COMPLETED;
+      task.speed = `${(totalLen / (1024 * 1024)).toFixed(1)} MB`;
+      task.errorMessage = undefined;
+      hilog.info(DOMAIN, TAG, 'Download completed: %{public}s (%{public}d bytes)', targetPath, totalLen);
+      this.notifyAndPersist();
+    } catch (e) {
+      this.activeRequests.delete(taskId);
+      if (task.status === DownloadStatus.DOWNLOADING) {
+        task.status = DownloadStatus.FAILED;
+        task.speed = '下载失败';
+        task.errorMessage = e instanceof Error ? e.message : '网络异常';
+        this.notifyAndPersist();
+      }
+    }
   }
 
   public pause(taskId: string): void {
     const task = this.tasks.get(taskId);
     if (task && task.status === DownloadStatus.DOWNLOADING) {
       task.status = DownloadStatus.PAUSED;
-      this.notify();
+      task.speed = '已暂停';
+      const active = this.activeRequests.get(taskId);
+      if (active) {
+        try { active.destroy(); } catch (_) {}
+        this.activeRequests.delete(taskId);
+      }
+      this.notifyAndPersist();
     }
   }
 
   public resume(taskId: string): void {
     const task = this.tasks.get(taskId);
-    if (task && task.status === DownloadStatus.PAUSED) {
+    if (task && (task.status === DownloadStatus.PAUSED || task.status === DownloadStatus.FAILED)) {
       task.status = DownloadStatus.DOWNLOADING;
-      this.notify();
+      task.progress = 0;
+      task.speed = '重新连接...';
+      task.errorMessage = undefined;
+      this.notifyAndPersist();
+      this.startDownloadWorker(taskId);
     }
   }
 
   public delete(taskId: string): void {
+    const task = this.tasks.get(taskId);
+    const active = this.activeRequests.get(taskId);
+    if (active) {
+      try { active.destroy(); } catch (_) {}
+      this.activeRequests.delete(taskId);
+    }
+    if (task && task.localFilePath) {
+      try {
+        if (fs.accessSync(task.localFilePath)) {
+          fs.unlinkSync(task.localFilePath);
+        }
+      } catch (_) {}
+    }
     this.tasks.delete(taskId);
-    this.notify();
+    this.rawUrlMap.delete(taskId);
+    this.notifyAndPersist();
+  }
+
+  public deleteDrama(dramaId: string): void {
+    const idsToDelete: string[] = [];
+    this.tasks.forEach((task: DownloadTask) => {
+      if (task.dramaId === dramaId) {
+        idsToDelete.push(task.id);
+      }
+    });
+    for (let i = 0; i < idsToDelete.length; i++) {
+      this.delete(idsToDelete[i]);
+    }
   }
 
   private notify(): void {
-    const list = Array.from(this.tasks.values());
-    this.listeners.forEach(l => l(list));
+    const list = this.getTasks();
+    this.listeners.forEach((listener: DownloadListener) => listener(list));
+  }
+
+  private notifyAndPersist(): void {
+    const list = this.getTasks();
+    this.listeners.forEach((listener: DownloadListener) => listener(list));
+    LocalStore.getInstance().saveDownloadTasks(list);
   }
 }

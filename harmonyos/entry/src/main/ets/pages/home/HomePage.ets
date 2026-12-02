@@ -21,15 +21,12 @@ export struct HomePage {
   @State dramas: DramaItem[] = [];
   @State isLoading: boolean = false;
 
-  // 分页相关状态
   @State page: number = 1;
   @State isLoadingMore: boolean = false;
   @State hasMore: boolean = true;
 
-  // 搜索相关状态
   @State isSearchVisible: boolean = false;
   @State searchQuery: string = '';
-  @State isSearching: boolean = false;
   @State searchActiveKeyword: string = '';
   @State recentSearches: string[] = [];
 
@@ -45,10 +42,11 @@ export struct HomePage {
 
     if (this.categories.length === 0) {
       this.categories = [
-        { typeId: 'all', typeName: '全部', isSelected: true },
-        { typeId: 'real-drama', typeName: '真人剧', isSelected: false },
-        { typeId: 'comic-drama', typeName: '动漫剧', isSelected: false },
-        { typeId: 'ai-drama', typeName: 'AI短剧', isSelected: false }
+        { typeId: 'app:discover:all', typeName: '全部', isSelected: true },
+        { typeId: 'app:discover:playlet', typeName: '真人剧', isSelected: false },
+        { typeId: 'app:discover:motion_comic', typeName: '漫剧', isSelected: false },
+        { typeId: 'app:discover:ai_playlet', typeName: 'AI剧', isSelected: false },
+        { typeId: 'app:discover:subscribe', typeName: '新剧预约', isSelected: false }
       ];
     }
     this.loadDramas(1, false);
@@ -67,14 +65,14 @@ export struct HomePage {
 
     try {
       const cat = this.categories[this.selectedCategoryIndex];
-      const tid = cat ? cat.typeId : 'hot';
+      const tid = cat ? cat.typeId : 'app:discover:all';
       hilog.info(DOMAIN, TAG, 'loadDramas: tid=%{public}s, page=%{public}d, isMore=%{public}s', tid, page, String(isMore));
       const results = await CoreEngine.getInstance().loadCategoryDramas(tid, page);
 
       if (isMore) {
         if (results && results.length > 0) {
-          const existingIds = new Set(this.dramas.map(d => d.id));
-          const newItems = results.filter(d => !existingIds.has(d.id));
+          const existingIds = new Set(this.dramas.map((d: DramaItem) => d.id));
+          const newItems = results.filter((d: DramaItem) => !existingIds.has(d.id));
           if (newItems.length > 0) {
             this.dramas.push(...newItems);
             this.page = page;
@@ -82,15 +80,13 @@ export struct HomePage {
           } else {
             this.hasMore = false;
           }
-          hilog.info(DOMAIN, TAG, 'loadDramas more: added %{public}d items, total: %{public}d, hasMore: %{public}s', newItems.length, this.dramas.length, String(this.hasMore));
         } else {
           this.hasMore = false;
         }
       } else {
         this.dramas = results || [];
         this.page = 1;
-        this.hasMore = (results && results.length > 0);
-        hilog.info(DOMAIN, TAG, 'loadDramas first: %{public}d items, hasMore: %{public}s', this.dramas.length, String(this.hasMore));
+        this.hasMore = results !== null && results.length > 0;
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadDramas error: %{public}s', JSON.stringify(e));
@@ -106,7 +102,6 @@ export struct HomePage {
 
   async loadMore(): Promise<void> {
     if (this.isLoading || this.isLoadingMore || !this.hasMore) return;
-    hilog.info(DOMAIN, TAG, 'loadMore requested: current page=%{public}d, search=%{public}s', this.page, this.searchActiveKeyword);
     if (this.searchActiveKeyword) {
       await this.performSearch(this.searchActiveKeyword, this.page + 1, true);
     } else {
@@ -135,12 +130,11 @@ export struct HomePage {
     }
 
     try {
-      hilog.info(DOMAIN, TAG, 'performSearch: query=%{public}s, page=%{public}d, isMore=%{public}s', trimmed, page, String(isMore));
       const results = await CoreEngine.getInstance().searchDramas(trimmed, page);
       if (isMore) {
         if (results && results.length > 0) {
-          const existingIds = new Set(this.dramas.map(d => d.id));
-          const newItems = results.filter(d => !existingIds.has(d.id));
+          const existingIds = new Set(this.dramas.map((d: DramaItem) => d.id));
+          const newItems = results.filter((d: DramaItem) => !existingIds.has(d.id));
           if (newItems.length > 0) {
             this.dramas.push(...newItems);
             this.page = page;
@@ -148,15 +142,13 @@ export struct HomePage {
           } else {
             this.hasMore = false;
           }
-          hilog.info(DOMAIN, TAG, 'performSearch more: added %{public}d items, total: %{public}d, hasMore: %{public}s', newItems.length, this.dramas.length, String(this.hasMore));
         } else {
           this.hasMore = false;
         }
       } else {
         this.dramas = results || [];
         this.page = 1;
-        this.hasMore = (results && results.length > 0);
-        hilog.info(DOMAIN, TAG, 'performSearch first: %{public}d items, hasMore: %{public}s', this.dramas.length, String(this.hasMore));
+        this.hasMore = results !== null && results.length > 0;
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'search error: %{public}s', JSON.stringify(e));
@@ -182,14 +174,18 @@ export struct HomePage {
       params: {
         dramaId: drama.id,
         dramaTitle: drama.title,
-        coverUrl: drama.coverUrl
+        coverUrl: drama.coverUrl,
+        releaseStatus: drama.releaseStatus || '',
+        onlineDate: drama.onlineDate || '',
+        heat: drama.heat || '',
+        contentType: drama.contentType || 0,
+        itemType: drama.itemType || 1
       }
     });
   }
 
   build() {
     Column() {
-      // 1. 顶部 Header
       HomeAppBarView({
         isSearchVisible: this.isSearchVisible,
         onToggleSearch: () => {
@@ -204,7 +200,6 @@ export struct HomePage {
         }
       })
 
-      // 2. 折叠式搜索视图
       if (this.isSearchVisible) {
         HomeSearchBarView({
           searchQuery: this.searchQuery,
@@ -224,7 +219,6 @@ export struct HomePage {
         })
       }
 
-      // 3. 分类滚动胶囊栏或当前搜索结果提示
       if (this.searchActiveKeyword) {
         Row() {
           Text(`搜索结果：“${this.searchActiveKeyword}”`)
@@ -262,6 +256,7 @@ export struct HomePage {
                 .padding({ left: 14, right: 14 })
                 .borderRadius(16)
                 .onClick(() => {
+                  if (this.selectedCategoryIndex === index) return;
                   this.selectedCategoryIndex = index;
                   this.dramas = [];
                   this.page = 1;
@@ -279,7 +274,6 @@ export struct HomePage {
         .width('100%')
       }
 
-      // 4. 短剧双列卡片流
       if (this.isLoading) {
         Column({ space: 12 }) {
           LoadingProgress()
@@ -294,12 +288,26 @@ export struct HomePage {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.dramas.length === 0) {
-        Column({ space: 10 }) {
+        Column({ space: 12 }) {
           Text('🔍')
             .fontSize(40)
           Text('暂无相关短剧')
             .fontSize(14)
             .fontColor(AppColors.textSecondary)
+          Button('重新加载')
+            .fontSize(13)
+            .fontColor(AppColors.white)
+            .backgroundColor(AppColors.hongguoRed)
+            .borderRadius(18)
+            .height(34)
+            .padding({ left: 20, right: 20 })
+            .onClick(() => {
+              if (this.searchActiveKeyword) {
+                this.performSearch(this.searchActiveKeyword, 1, false);
+              } else {
+                this.loadDramas(1, false);
+              }
+            })
         }
         .width('100%')
         .layoutWeight(1)
@@ -315,9 +323,8 @@ export struct HomePage {
                 }
               })
             }
-          })
+          }, (item: DramaItem) => item.id)
 
-          // 底部分页加载状态指示器 (跨双列展示)
           if (this.isLoadingMore) {
             GridItem() {
               Row({ space: 8 }) {
@@ -357,7 +364,6 @@ export struct HomePage {
         .layoutWeight(1)
         .width('100%')
         .onReachEnd(() => {
-          hilog.info(DOMAIN, TAG, 'Grid onReachEnd triggered! hasMore=%{public}s, isLoadingMore=%{public}s', String(this.hasMore), String(this.isLoadingMore));
           this.loadMore();
         })
       }

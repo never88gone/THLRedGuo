@@ -54,7 +54,10 @@ def sync_official_js(root: Path):
     target_rawfile.parent.mkdir(parents=True, exist_ok=True)
     target_rawfile.write_text(prepared, encoding='utf-8', newline='\n')
     target_ets.parent.mkdir(parents=True, exist_ok=True)
-    target_ets.write_text(prepared, encoding='utf-8', newline='\n')
+    ets_content = prepared
+    if 'export default spider;' not in ets_content:
+        ets_content = ets_content.rstrip() + '\n\nexport { spider };\nexport default spider;\n'
+    target_ets.write_text(ets_content, encoding='utf-8', newline='\n')
     print(f"[INFO] 已同步 hongguo.js 至 rawfile 与 ets 目录", flush=True)
 
 

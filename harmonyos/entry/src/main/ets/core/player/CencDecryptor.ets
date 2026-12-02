@@ -1,11 +1,13 @@
 import http from '@ohos.net.http';
 import fs from '@ohos.file.fs';
 import common from '@ohos.app.ability.common';
+import taskpool from '@ohos.taskpool';
 import hilog from '@ohos.hilog';
 import { Mp4Box } from './Mp4Box';
 import { CencRegion } from './CencRegion';
 import { ChunkMapping } from './ChunkMapping';
 import { AesCipher } from './AesCipher';
+import { decryptCencBufferTask } from './CencDecryptTask';
 
 const TAG = 'CencDecryptor';
 const DOMAIN = 0x0000;
@@ -58,9 +60,24 @@ function findBox(data: Uint8Array, parent: Mp4Box, type: string): Mp4Box | null 
 }
 
 export class CencDecryptor {
-  /**
-   * 解密内存中的 MP4 字节缓冲区 (CENC AES-128-CTR 原地解密)
-   */
+  private static pendingTasks: Map<string, Promise<string>> = new Map();
+
+  public static async decryptArrayBuffer(buffer: ArrayBuffer, keyHex: string): Promise<ArrayBuffer> {
+    if (!keyHex || keyHex.length !== 32) return buffer;
+    const t0 = Date.now();
+    try {
+      const task = new taskpool.Task(decryptCencBufferTask, buffer, keyHex);
+      task.setTransferList([buffer]);
+      const result = await taskpool.execute(task) as ArrayBuffer;
+      hilog.info(DOMAIN, TAG, 'CENC taskpool decrypted in %{public}d ms', Date.now() - t0);
+      return result;
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'taskpool fallback to main-thread slice: %{public}s', JSON.stringify(err));
+      await CencDecryptor.decryptBuffer(new Uint8Array(buffer), keyHex);
+      return buffer;
+    }
+  }
+
   public static async decryptBuffer(data: Uint8Array, keyHex: string): Promise<boolean> {
     if (!keyHex || keyHex.length !== 32) return false;
     const key = new Uint8Array(16);
@@ -227,9 +244,11 @@ export class CencDecryptor {
     // 原地 CTR 解密 (Zero-allocation 32-bit register T-table AES)
     const keystream = new Uint8Array(16);
 
+    let sliceStart = Date.now();
     for (let r = 0; r < regions.length; r++) {
-      if (r > 0 && r % 50 === 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 1));
+      if (r > 0 && r % 20 === 0 && Date.now() - sliceStart >= 8) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 4));
+        sliceStart = Date.now();
       }
       const reg = regions[r];
       let w0 = read32(reg.iv, 0);
@@ -289,7 +308,6 @@ export class CencDecryptor {
     const cleanDramaId = dramaId.replace(/[^a-zA-Z0-9_]/g, '_');
     const targetPath = `${episodesDir}/${cleanDramaId}_${episodeIndex}.mp4`;
 
-    // 检查缓存
     try {
       if (fs.accessSync(targetPath)) {
         const stat = fs.statSync(targetPath);
@@ -300,6 +318,26 @@ export class CencDecryptor {
       }
     } catch (_) {}
 
+    const existing = CencDecryptor.pendingTasks.get(targetPath);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = CencDecryptor.downloadAndDecryptToFile(targetPath, url, headers, decryptionKey);
+    CencDecryptor.pendingTasks.set(targetPath, promise);
+    try {
+      return await promise;
+    } finally {
+      CencDecryptor.pendingTasks.delete(targetPath);
+    }
+  }
+
+  private static async downloadAndDecryptToFile(
+    targetPath: string,
+    url: string,
+    headers?: Record<string, string>,
+    decryptionKey?: string
+  ): Promise<string> {
     hilog.info(DOMAIN, TAG, 'Downloading media from network: %{public}s', url.slice(0, 80));
     const httpRequest = http.createHttp();
     const reqHeaders: Record<string, string> = {};
@@ -312,29 +350,33 @@ export class CencDecryptor {
       }
     }
 
-    const resp = await httpRequest.request(url, {
-      method: http.RequestMethod.GET,
-      header: reqHeaders,
-      expectDataType: http.HttpDataType.ARRAY_BUFFER,
-      readTimeout: 30000,
-      connectTimeout: 15000
-    });
+    let arrayBuf: ArrayBuffer;
+    try {
+      const resp = await httpRequest.request(url, {
+        method: http.RequestMethod.GET,
+        header: reqHeaders,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        readTimeout: 60000,
+        connectTimeout: 15000
+      });
 
-    if (resp.responseCode !== 200 || !(resp.result instanceof ArrayBuffer)) {
-      throw new Error(`Failed to download video, status=${resp.responseCode}`);
+      if (resp.responseCode !== 200 || !(resp.result instanceof ArrayBuffer)) {
+        throw new Error(`Failed to download video, status=${resp.responseCode}`);
+      }
+
+      arrayBuf = resp.result as ArrayBuffer;
+    } finally {
+      try { httpRequest.destroy(); } catch (_) {}
     }
 
-    const arrayBuf = resp.result as ArrayBuffer;
-    const data = new Uint8Array(arrayBuf);
-    hilog.info(DOMAIN, TAG, 'Downloaded video bytes: %{public}d', data.length);
+    hilog.info(DOMAIN, TAG, 'Downloaded video bytes: %{public}d', arrayBuf.byteLength);
 
     if (decryptionKey) {
       hilog.info(DOMAIN, TAG, 'Decrypting video with key: %{public}s', decryptionKey);
-      await CencDecryptor.decryptBuffer(data, decryptionKey);
+      arrayBuf = await CencDecryptor.decryptArrayBuffer(arrayBuf, decryptionKey);
     }
 
-    // 写入本地缓存文件
-    const file = fs.openSync(targetPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE);
+    const file = fs.openSync(targetPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
     fs.writeSync(file.fd, arrayBuf);
     fs.closeSync(file);
     hilog.info(DOMAIN, TAG, 'Media saved and ready: %{public}s', targetPath);

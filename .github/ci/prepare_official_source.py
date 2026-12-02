@@ -21,7 +21,7 @@ TOKENS = {
 
 def parse_configuration(raw):
     try:
-        configuration = json.loads(raw)
+        configuration = json.loads(raw.lstrip('\ufeff'))
         if not isinstance(configuration, dict) or set(configuration) != set(TOKENS):
             raise ValueError()
         for field, expected in [('id', 9), ('material', 32)]:

@@ -3,10 +3,10 @@ import { AppColors } from '../../../common/AppColors';
 @Component
 export struct SettingsStorageSection {
   @Prop wifiOnlyDownload: boolean = true;
-  @Prop cacheSize: string = '0.0 MB';
+  @Prop storageSubtitle: string = '计算中...';
   onToggleWifiOnly: (isOn: boolean) => void = () => {};
   onShowDownloads: () => void = () => {};
-  onClearCache: () => void = () => {};
+  onOpenStorageSettings: () => void = () => {};
 
   build() {
     Column({ space: 1 }) {
@@ -16,7 +16,6 @@ export struct SettingsStorageSection {
         .fontWeight(FontWeight.Bold)
         .padding({ left: 4, bottom: 6 })
 
-      // 仅在 Wi-Fi 下下载
       Row() {
         Column({ space: 4 }) {
           Text('离线下载偏好')
@@ -41,39 +40,37 @@ export struct SettingsStorageSection {
       .backgroundColor(AppColors.bgCard)
       .borderRadius({ topLeft: 12, topRight: 12 })
 
-      // 存储空间与下载目录
       Row() {
         Column({ space: 4 }) {
-          Text('存储空间与下载目录')
+          Text('存储空间与缓存管理')
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppColors.textPrimary)
-          Text(`查看离线短剧空间占用与缓存（当前占用：${this.cacheSize}）`)
+          Text(this.storageSubtitle)
             .fontSize(12)
             .fontColor(AppColors.textSecondary)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text('清理 >')
-          .fontSize(13)
-          .fontColor(AppColors.hongguoRed)
+        Text('>')
+          .fontSize(14)
+          .fontColor(AppColors.textSecondary)
       }
       .width('100%')
       .padding({ left: 14, right: 14, top: 12, bottom: 12 })
       .backgroundColor(AppColors.bgCard)
       .onClick(() => {
-        this.onClearCache();
+        this.onOpenStorageSettings();
       })
 
-      // 离线下载管理
       Row() {
         Column({ space: 4 }) {
           Text('离线下载管理')
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppColors.textPrimary)
-          Text('进入离线缓存列表查看已下载短剧')
+          Text('进入离线缓存合集查看已下载短剧')
             .fontSize(12)
             .fontColor(AppColors.textSecondary)
         }

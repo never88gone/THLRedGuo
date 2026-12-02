@@ -1,67 +1,70 @@
 import UIAbility from '@ohos.app.ability.UIAbility';
-import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import window from '@ohos.window';
 import hilog from '@ohos.hilog';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import { LocalStore } from '../core/store/LocalStore';
 import { CatPawJsRuntime } from '../core/js/CatPawJsRuntime';
+import { AccountService } from '../core/account/AccountService';
+import { DownloadManager } from '../core/download/DownloadManager';
 import { AppColors } from '../common/AppColors';
 
 const TAG = 'EntryAbility';
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
-  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onCreate');
-    LocalStore.getInstance().init(this.context);
-    CatPawJsRuntime.getInstance().init(this.context);
+  onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    hilog.info(DOMAIN, TAG, 'Ability onCreate');
+    AppStorage.setOrCreate('isAppForeground', true);
+    this.bootstrapServices();
+  }
+
+  private async bootstrapServices(): Promise<void> {
+    await LocalStore.getInstance().init(this.context);
+    await CatPawJsRuntime.getInstance().init(this.context);
+    await AccountService.getInstance().restoreSession();
+    await DownloadManager.getInstance().init();
   }
 
   onDestroy(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onDestroy');
+    hilog.info(DOMAIN, TAG, 'Ability onDestroy');
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageCreate');
-
+    hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
     try {
-      let windowClass = windowStage.getMainWindowSync();
+      const windowClass = windowStage.getMainWindowSync();
       try {
         windowClass.setWindowLayoutFullScreen(true);
-      } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'setWindowLayoutFullScreen error: %{public}s', JSON.stringify(e));
-      }
+      } catch (_) {}
       try {
         windowClass.setWindowSystemBarProperties({
           statusBarColor: AppColors.transparent,
-          navigationBarColor: AppColors.transparent
+          navigationBarColor: AppColors.transparent,
+          statusBarContentColor: AppColors.white,
+          navigationBarContentColor: AppColors.white
         });
-      } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'setWindowSystemBarProperties error: %{public}s', JSON.stringify(e));
-      }
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'getMainWindowSync error: %{public}s', JSON.stringify(e));
-    }
+      } catch (_) {}
+    } catch (_) {}
 
-    windowStage.loadContent('pages/Index', (err, data) => {
+    windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
-        hilog.error(DOMAIN, TAG, 'Failed to load the content. Cause: %{public}s', JSON.stringify(err) ?? '');
-        return;
+        hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', JSON.stringify(err));
       }
-      hilog.info(DOMAIN, TAG, 'Succeeded in loading the content. Data: %{public}s', JSON.stringify(data) ?? '');
     });
   }
 
   onWindowStageDestroy(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageDestroy');
+    hilog.info(DOMAIN, TAG, 'Ability onWindowStageDestroy');
   }
 
   onForeground(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onForeground');
+    hilog.info(DOMAIN, TAG, 'Ability onForeground');
+    AppStorage.setOrCreate('isAppForeground', true);
   }
 
   onBackground(): void {
-    hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onBackground');
+    hilog.info(DOMAIN, TAG, 'Ability onBackground');
+    AppStorage.setOrCreate('isAppForeground', false);
   }
 }

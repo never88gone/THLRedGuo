@@ -5,7 +5,15 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { Constants } from '../../common/Constants';
 import { LocalStore } from '../../core/store/LocalStore';
+import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
+import {
+  PlaybackPreferences,
+  DEFAULT_PLAYBACK_PREFERENCES,
+  getFillStyleLabel,
+  getQualityLabel,
+  getSpeedLabel
+} from '../../models/Preferences';
 import { SettingsDisplaySection } from './components/SettingsDisplaySection';
 import { SettingsPlaybackSection } from './components/SettingsPlaybackSection';
 import { SettingsSourceSection } from './components/SettingsSourceSection';
@@ -17,16 +25,70 @@ import { SettingsAboutSection } from './components/SettingsAboutSection';
 @Entry
 @Component
 export struct SettingsPage {
-  @State autoAdvance: boolean = true;
-  @State hardwareDecode: boolean = true;
-  @State wifiOnlyDownload: boolean = true;
-  @State danmakuEnabled: boolean = true;
-  @State pipEnabled: boolean = false;
-  @State selectedQuality: string = '1080P 超清';
-  @State selectedSpeed: string = '1.0x (正常)';
-  @State displayMode: string = '自动识别设备';
-  @State themeMode: string = '深色模式';
-  @State cacheSize: string = '12.4 MB';
+  @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
+  @State storageSubtitle: string = '正在统计存储占用...';
+
+  private prefsListener = (next: PlaybackPreferences) => {
+    this.prefs = next;
+  };
+
+  aboutToAppear(): void {
+    this.syncState();
+    LocalStore.getInstance().addPreferencesListener(this.prefsListener);
+  }
+
+  onPageShow(): void {
+    this.syncState();
+  }
+
+  aboutToDisappear(): void {
+    LocalStore.getInstance().removePreferencesListener(this.prefsListener);
+  }
+
+  private syncState(): void {
+    this.prefs = LocalStore.getInstance().getPlaybackPreferences();
+    const summary = StorageHelper.getSummary(LocalStore.getInstance().getContext());
+    const usedTotal = summary.cacheBytes + summary.downloadsBytes;
+    this.storageSubtitle = `已占用 ${formatStorageBytes(usedTotal)} · 机身可用 ${formatStorageBytes(summary.freeBytes)}`;
+  }
+
+  private async updateFlag(field: string, value: boolean): Promise<void> {
+    const next: PlaybackPreferences = {
+      speed: this.prefs.speed,
+      quality: this.prefs.quality,
+      autoAdvance: field === 'autoAdvance' ? value : this.prefs.autoAdvance,
+      pictureInPicture: field === 'pictureInPicture' ? value : this.prefs.pictureInPicture,
+      danmaku: field === 'danmaku' ? value : this.prefs.danmaku,
+      hardwareDecode: field === 'hardwareDecode' ? value : this.prefs.hardwareDecode,
+      fillStyle: this.prefs.fillStyle,
+      backgroundAudio: field === 'backgroundAudio' ? value : this.prefs.backgroundAudio,
+      episodeTransition: this.prefs.episodeTransition,
+      wifiOnlyDownload: field === 'wifiOnlyDownload' ? value : this.prefs.wifiOnlyDownload,
+      displayMode: this.prefs.displayMode,
+      themeMode: this.prefs.themeMode
+    };
+    this.prefs = next;
+    await LocalStore.getInstance().savePlaybackPreferences(next);
+  }
+
+  private async updateTextPref(field: string, value: string): Promise<void> {
+    const next: PlaybackPreferences = {
+      speed: this.prefs.speed,
+      quality: this.prefs.quality,
+      autoAdvance: this.prefs.autoAdvance,
+      pictureInPicture: this.prefs.pictureInPicture,
+      danmaku: this.prefs.danmaku,
+      hardwareDecode: this.prefs.hardwareDecode,
+      fillStyle: this.prefs.fillStyle,
+      backgroundAudio: this.prefs.backgroundAudio,
+      episodeTransition: this.prefs.episodeTransition,
+      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
+      displayMode: field === 'displayMode' ? value : this.prefs.displayMode,
+      themeMode: field === 'themeMode' ? value : this.prefs.themeMode
+    };
+    this.prefs = next;
+    await LocalStore.getInstance().savePlaybackPreferences(next);
+  }
 
   showDisplayModePicker(): void {
     promptAction.showActionMenu({
@@ -39,8 +101,8 @@ export struct SettingsPage {
     }, (err, data) => {
       if (!err) {
         const modes = ['自动识别设备', '手机 / 电脑标准版', '电视大屏 / 遥控器版'];
-        this.displayMode = modes[data.index];
-        promptAction.showToast({ message: `页面模式已切换: ${this.displayMode}` });
+        this.updateTextPref('displayMode', modes[data.index]);
+        promptAction.showToast({ message: `页面模式已切换: ${modes[data.index]}` });
       }
     });
   }
@@ -56,77 +118,16 @@ export struct SettingsPage {
     }, (err, data) => {
       if (!err) {
         const themes = ['深色模式', '跟随系统深浅色', '红果品牌红主题'];
-        this.themeMode = themes[data.index];
-        promptAction.showToast({ message: `主题已应用: ${this.themeMode}` });
+        this.updateTextPref('themeMode', themes[data.index]);
+        promptAction.showToast({ message: `主题已应用: ${themes[data.index]}` });
       }
     });
-  }
-
-  showQualityPicker(): void {
-    promptAction.showActionMenu({
-      title: '选择默认播放画质',
-      buttons: [
-        { text: '1080P 超清', color: AppColors.textPrimary },
-        { text: '720P 高清', color: AppColors.textPrimary },
-        { text: '480P 标清', color: AppColors.textPrimary },
-        { text: '自动匹配最佳', color: AppColors.textPrimary }
-      ]
-    }, (err, data) => {
-      if (!err) {
-        const qualities = ['1080P 超清', '720P 高清', '480P 标清', '自动匹配最佳'];
-        this.selectedQuality = qualities[data.index];
-        promptAction.showToast({ message: `已将默认画质设为: ${this.selectedQuality}` });
-      }
-    });
-  }
-
-  showSpeedPicker(): void {
-    promptAction.showActionMenu({
-      title: '选择默认起播倍速',
-      buttons: [
-        { text: '1.0x (正常)', color: AppColors.textPrimary },
-        { text: '1.25x', color: AppColors.textPrimary },
-        { text: '1.5x', color: AppColors.textPrimary },
-        { text: '2.0x', color: AppColors.textPrimary }
-      ]
-    }, (err, data) => {
-      if (!err) {
-        const speeds = ['1.0x (正常)', '1.25x', '1.5x', '2.0x'];
-        this.selectedSpeed = speeds[data.index];
-        promptAction.showToast({ message: `默认倍速设为: ${this.selectedSpeed}` });
-      }
-    });
-  }
-
-  showSourceSwitcher(): void {
-    router.pushUrl({ url: 'pages/settings/SourceSwitcherPage' });
-  }
-
-  showJsManagement(): void {
-    router.pushUrl({ url: 'pages/settings/JsSourcesPage' });
-  }
-
-  runDiagnostics(): void {
-    router.pushUrl({ url: 'pages/settings/SourceDiagnosticsPage' });
-  }
-
-  clearAppCache(): void {
-    this.cacheSize = '0.0 MB';
-    promptAction.showToast({ message: '本地封面图片与解密临时缓存已清理干净' });
-  }
-
-  showBackupDialog(): void {
-    router.pushUrl({ url: 'pages/settings/BackupSettingsPage' });
-  }
-
-  showPrivacyLockDialog(): void {
-    router.pushUrl({ url: 'pages/privacy/PrivacySettingsPage' });
   }
 
   clearHistoryData(): void {
     promptAction.showDialog({
       title: '清除历史数据',
-      message: '确定要清除所有本地播放进度、搜索历史与追剧记录吗？',
+      message: '确定要清除所有本地播放进度与搜索历史吗？',
       buttons: [
         { text: '取消', color: AppColors.textSecondary },
         { text: '确认清除', color: AppColors.hongguoRed }
@@ -168,33 +169,8 @@ export struct SettingsPage {
       });
   }
 
-  showReleaseNotesDialog(): void {
-    router.pushUrl({ url: 'pages/about/ReleaseNotesPage' });
-  }
-
-  showAppIntroDialog(): void {
-    router.pushUrl({ url: 'pages/about/AppIntroPage' });
-  }
-
-  showContactDialog(): void {
-    router.pushUrl({ url: 'pages/about/ContactPage' });
-  }
-
-  showThirdPartyDialog(): void {
-    router.pushUrl({ url: 'pages/about/ThirdPartyPage' });
-  }
-
-  showDiaryDialog(): void {
-    router.pushUrl({ url: 'pages/about/PlaybackDiaryPage' });
-  }
-
-  showAboutDialog(): void {
-    router.pushUrl({ url: 'pages/about/AboutPage' });
-  }
-
   build() {
     Column() {
-      // 顶部标题
       Row() {
         Text('设置')
           .fontSize(18)
@@ -208,120 +184,71 @@ export struct SettingsPage {
 
       Scroll() {
         Column({ space: 16 }) {
-          // 分组 1：界面与显示
           SettingsDisplaySection({
-            displayMode: this.displayMode,
-            themeMode: this.themeMode,
-            onShowDisplayModePicker: () => {
-              this.showDisplayModePicker();
-            },
-            onShowThemePicker: () => {
-              this.showThemePicker();
-            }
+            displayMode: this.prefs.displayMode,
+            themeMode: this.prefs.themeMode,
+            onShowDisplayModePicker: () => this.showDisplayModePicker(),
+            onShowThemePicker: () => this.showThemePicker()
           })
 
-          // 分组 2：短剧播放
           SettingsPlaybackSection({
-            autoAdvance: this.autoAdvance,
-            selectedQuality: this.selectedQuality,
-            selectedSpeed: this.selectedSpeed,
-            danmakuEnabled: this.danmakuEnabled,
-            pipEnabled: this.pipEnabled,
-            hardwareDecode: this.hardwareDecode,
-            onToggleAutoAdvance: (isOn: boolean) => {
-              this.autoAdvance = isOn;
+            autoAdvance: this.prefs.autoAdvance,
+            selectedQuality: getQualityLabel(this.prefs.quality),
+            selectedSpeed: getSpeedLabel(this.prefs.speed),
+            fillStyleLabel: getFillStyleLabel(this.prefs.fillStyle),
+            danmakuEnabled: this.prefs.danmaku,
+            backgroundAudio: this.prefs.backgroundAudio,
+            hardwareDecode: this.prefs.hardwareDecode,
+            onOpenPlaybackSettings: () => {
+              router.pushUrl({ url: 'pages/settings/PlaybackSettingsPage' });
             },
-            onShowQualityPicker: () => {
-              this.showQualityPicker();
+            onOpenFillStyleSettings: () => {
+              router.pushUrl({ url: 'pages/settings/PlayerFillSettingsPage' });
             },
-            onShowSpeedPicker: () => {
-              this.showSpeedPicker();
-            },
-            onToggleDanmaku: (isOn: boolean) => {
-              this.danmakuEnabled = isOn;
-            },
-            onTogglePip: (isOn: boolean) => {
-              this.pipEnabled = isOn;
-            },
-            onToggleHardwareDecode: (isOn: boolean) => {
-              this.hardwareDecode = isOn;
-            }
+            onToggleAutoAdvance: (isOn: boolean) => this.updateFlag('autoAdvance', isOn),
+            onToggleDanmaku: (isOn: boolean) => this.updateFlag('danmaku', isOn),
+            onToggleBackgroundAudio: (isOn: boolean) => this.updateFlag('backgroundAudio', isOn),
+            onToggleHardwareDecode: (isOn: boolean) => this.updateFlag('hardwareDecode', isOn)
           })
 
-          // 分组 3：数据源与插件
           SettingsSourceSection({
-            onShowSourceSwitcher: () => {
-              this.showSourceSwitcher();
-            },
-            onShowJsManagement: () => {
-              this.showJsManagement();
-            },
-            onRunDiagnostics: () => {
-              this.runDiagnostics();
-            }
+            onShowSourceSwitcher: () => router.pushUrl({ url: 'pages/settings/SourceSwitcherPage' }),
+            onShowJsManagement: () => router.pushUrl({ url: 'pages/settings/JsSourcesPage' }),
+            onRunDiagnostics: () => router.pushUrl({ url: 'pages/settings/SourceDiagnosticsPage' })
           })
 
-          // 分组 4：离线与存储
           SettingsStorageSection({
-            wifiOnlyDownload: this.wifiOnlyDownload,
-            cacheSize: this.cacheSize,
-            onToggleWifiOnly: (isOn: boolean) => {
-              this.wifiOnlyDownload = isOn;
-            },
-            onShowDownloads: () => {
-              router.pushUrl({ url: 'pages/downloads/DownloadsPage' });
-            },
-            onClearCache: () => {
-              this.clearAppCache();
-            }
+            wifiOnlyDownload: this.prefs.wifiOnlyDownload,
+            storageSubtitle: this.storageSubtitle,
+            onToggleWifiOnly: (isOn: boolean) => this.updateFlag('wifiOnlyDownload', isOn),
+            onShowDownloads: () => router.pushUrl({ url: 'pages/downloads/DownloadsPage', params: { showBack: true } }),
+            onOpenStorageSettings: () => router.pushUrl({ url: 'pages/settings/StorageSettingsPage' })
           })
 
-          // 分组 5：数据与备份
           SettingsBackupSection({
-            onShowBackupDialog: () => {
-              this.showBackupDialog();
-            }
+            onShowBackupDialog: () => router.pushUrl({ url: 'pages/settings/BackupSettingsPage' })
           })
 
-          // 分组 6：隐私与安全
           SettingsPrivacySection({
-            onShowPrivacyLock: () => {
-              this.showPrivacyLockDialog();
-            },
-            onClearHistory: () => {
-              this.clearHistoryData();
-            }
+            onShowPrivacyLock: () => router.pushUrl({ url: 'pages/privacy/PrivacySettingsPage' }),
+            onClearHistory: () => this.clearHistoryData()
           })
 
-          // 分组 7：关于与支持
           SettingsAboutSection({
             appVersion: Constants.APP_VERSION,
             appBuild: Constants.APP_BUILD_NUMBER,
-            onCheckUpdate: () => {
-              this.checkAppUpdate();
-            },
-            onShowReleaseNotes: () => {
-              this.showReleaseNotesDialog();
-            },
-            onShowAppIntro: () => {
-              this.showAppIntroDialog();
-            },
-            onShowContact: () => {
-              this.showContactDialog();
-            },
-            onShowThirdParty: () => {
-              this.showThirdPartyDialog();
-            },
-            onShowDiary: () => {
-              this.showDiaryDialog();
-            },
-            onShowAbout: () => {
-              this.showAboutDialog();
-            }
+            onCheckUpdate: () => this.checkAppUpdate(),
+            onShowReleaseNotes: () => router.pushUrl({ url: 'pages/about/ReleaseNotesPage' }),
+            onShowAppIntro: () => router.pushUrl({ url: 'pages/about/AppIntroPage' }),
+            onShowContact: () => router.pushUrl({ url: 'pages/about/ContactPage' }),
+            onShowThirdParty: () => router.pushUrl({ url: 'pages/about/ThirdPartyPage' }),
+            onShowDiary: () => router.pushUrl({ url: 'pages/about/PlaybackDiaryPage' }),
+            onShowAbout: () => router.pushUrl({ url: 'pages/about/AboutPage' })
           })
         }
         .padding(AppDimensions.paddingMd)
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

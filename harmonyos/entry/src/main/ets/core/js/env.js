@@ -1,7 +1,6 @@
 import http from '@ohos.net.http';
 import hilog from '@ohos.hilog';
 
-// 1. Console safety
 if (!globalThis.console) {
   globalThis.console = {
     log: function() {},
@@ -11,7 +10,6 @@ if (!globalThis.console) {
   };
 }
 
-// 2. Entropy
 if (!globalThis.__hongguoEntropy) {
   let entropy = '';
   for (let i = 0; i < 64; i++) {
@@ -20,7 +18,47 @@ if (!globalThis.__hongguoEntropy) {
   globalThis.__hongguoEntropy = entropy;
 }
 
-// 3. Base64 atob / btoa fallback
+if (!globalThis.__thlDiagnosticsLog) {
+  globalThis.__thlDiagnosticsLog = [];
+}
+
+function recordDiagnostic(method, url, status, durationMs, ok, errMsg) {
+  try {
+    var list = globalThis.__thlDiagnosticsLog;
+    var cleanUrl = String(url || '').split('?')[0];
+    list.unshift({
+      time: Date.now(),
+      method: method,
+      url: cleanUrl,
+      status: status,
+      durationMs: durationMs,
+      ok: !!ok,
+      error: errMsg || ''
+    });
+    if (list.length > 40) {
+      list.length = 40;
+    }
+  } catch (_) {}
+}
+
+function isTrustedCookieHost(url) {
+  try {
+    var match = /^https:\/\/([^/:]+)/i.exec(String(url || ''));
+    if (!match) return false;
+    var host = match[1].toLowerCase();
+    return host === 'hongguoduanju.com' ||
+      host.endsWith('.hongguoduanju.com') ||
+      host === 'fqnovel.com' ||
+      host.endsWith('.fqnovel.com') ||
+      host === 'snssdk.com' ||
+      host.endsWith('.snssdk.com') ||
+      host === 'toutiaoapi.com' ||
+      host.endsWith('.toutiaoapi.com');
+  } catch (_) {
+    return false;
+  }
+}
+
 if (typeof globalThis.atob === 'undefined') {
   globalThis.atob = function(str) {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
@@ -45,7 +83,6 @@ if (typeof globalThis.btoa === 'undefined') {
   };
 }
 
-// 4. Safe JSON.parse for large IDs (> 15 digits)
 var nativeParse = JSON.parse;
 JSON.parse = function(text, reviver) {
   try {
@@ -81,73 +118,134 @@ JSON.parse = function(text, reviver) {
     }
     return nativeParse(text, reviver);
   } catch (err) {
-    hilog.error(0x0000, 'HongGuoEnv', 'JSON.parse FAILED: %{public}s, len=%{public}d, snippet: %{public}s', err.message, text ? text.length : 0, text ? String(text).slice(0, 300) : '');
+    hilog.error(0x0000, 'HongGuoEnv', 'JSON.parse FAILED: %{public}s, len=%{public}d', err.message, text ? text.length : 0);
     throw err;
   }
 };
 
-// 5. Native fetch using @ohos.net.http
+function normalizeHeaders(raw) {
+  var lower = {};
+  if (raw && typeof raw === 'object') {
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var v = raw[k];
+      lower[k.toLowerCase()] = Array.isArray(v) ? v.join('\n') : String(v);
+    }
+  }
+  lower.get = function(key) {
+    if (!key) return '';
+    var target = String(key).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(lower, target) ? String(lower[target]) : '';
+  };
+  return lower;
+}
+
 globalThis.fetch = function(url, options) {
   options = options || {};
   var method = (options.method || 'GET').toUpperCase();
-  var headers = options.headers || {};
-  var body = options.body;
+  var headers = {};
+  if (options.headers && typeof options.headers === 'object') {
+    var hKeys = Object.keys(options.headers);
+    for (var i = 0; i < hKeys.length; i++) {
+      headers[hKeys[i]] = String(options.headers[hKeys[i]]);
+    }
+  }
+  var hasCookie = false;
+  var existingKeys = Object.keys(headers);
+  for (var j = 0; j < existingKeys.length; j++) {
+    if (existingKeys[j].toLowerCase() === 'cookie' && headers[existingKeys[j]]) {
+      hasCookie = true;
+      break;
+    }
+  }
+  if (!hasCookie && globalThis.__hongguoAccountActive && globalThis.__hongguoCookieHeader && isTrustedCookieHost(url)) {
+    headers['Cookie'] = String(globalThis.__hongguoCookieHeader);
+  }
 
+  var body = options.body;
   var req = http.createHttp();
   var httpMethod = http.RequestMethod.GET;
   if (method === 'POST') httpMethod = http.RequestMethod.POST;
   else if (method === 'HEAD') httpMethod = http.RequestMethod.HEAD;
+  else if (method === 'PUT') httpMethod = http.RequestMethod.PUT;
+  else if (method === 'DELETE') httpMethod = http.RequestMethod.DELETE;
 
+  var timeoutMs = Math.min(30000, Math.max(Number(options.timeoutMs) || 15000, 5000));
+  var reqOpts = {
+    method: httpMethod,
+    header: headers,
+    expectDataType: http.HttpDataType.STRING,
+    readTimeout: timeoutMs,
+    connectTimeout: Math.min(timeoutMs, 10000)
+  };
+  if (httpMethod !== http.RequestMethod.GET && httpMethod !== http.RequestMethod.HEAD && body !== undefined && body !== null) {
+    reqOpts.extraData = body;
+  }
+
+  var startTs = Date.now();
   return new Promise(function(resolve, reject) {
-    req.request(url, {
-      method: httpMethod,
-      header: headers,
-      extraData: body,
-      expectDataType: http.HttpDataType.STRING,
-      readTimeout: Math.max(options.timeoutMs || 25000, 10000),
-      connectTimeout: 10000
-    }, function(err, data) {
+    req.request(url, reqOpts, function(err, data) {
+      var elapsed = Date.now() - startTs;
       if (err) {
         try { req.destroy(); } catch (_) {}
-        hilog.warn(0x0000, 'HongGuoFetch', 'Request error: %{public}s %{public}s', url, JSON.stringify(err));
+        hilog.warn(0x0000, 'HongGuoFetch', 'Request error: %{public}s %{public}s', String(url).slice(0, 90), JSON.stringify(err));
+        recordDiagnostic(method, url, 0, elapsed, false, JSON.stringify(err));
         if (httpMethod === http.RequestMethod.HEAD) {
+          var headHeaders = normalizeHeaders({ 'content-type': 'video/mp4' });
           resolve({
             status: 200,
+            ok: true,
             statusText: 'OK',
-            headers: {
-              get: function(key) {
-                if (key && key.toLowerCase() === 'content-type') return 'video/mp4';
-                return '';
-              },
-              'content-type': 'video/mp4'
-            },
+            headers: headHeaders,
+            rawSetCookies: [],
             body: '',
             text: function() { return Promise.resolve(''); },
             json: function() { return Promise.resolve({}); }
           });
           return;
         }
-        var errResp = {
+        var errHeaders = normalizeHeaders({});
+        resolve({
           status: 0,
+          ok: false,
           statusText: 'Network Error: ' + JSON.stringify(err),
-          headers: {
-            get: function() { return ''; }
-          },
+          headers: errHeaders,
+          rawSetCookies: [],
           body: '',
           text: function() { return Promise.resolve(''); },
-          json: function() { return Promise.reject(err); }
-        };
-        resolve(errResp);
+          json: function() { return Promise.resolve({}); }
+        });
         return;
       }
+
       var respCode = data.responseCode;
-      var respHeaders = data.header || {};
-      if (httpMethod === http.RequestMethod.HEAD) {
-        respCode = 200;
-        if (!respHeaders['content-type'] && !respHeaders['Content-Type']) {
-          respHeaders['content-type'] = 'video/mp4';
+      var rawRespHeaders = data.header || {};
+      var setCookies = [];
+      if (Array.isArray(data.cookies)) {
+        setCookies = data.cookies.slice();
+      } else if (typeof data.cookies === 'string' && data.cookies) {
+        setCookies.push(data.cookies);
+      }
+      var rKeys = Object.keys(rawRespHeaders);
+      for (var k = 0; k < rKeys.length; k++) {
+        if (rKeys[k].toLowerCase() === 'set-cookie') {
+          var sc = rawRespHeaders[rKeys[k]];
+          if (Array.isArray(sc)) {
+            for (var m = 0; m < sc.length; m++) setCookies.push(String(sc[m]));
+          } else if (sc) {
+            setCookies.push(String(sc));
+          }
         }
       }
+
+      if (httpMethod === http.RequestMethod.HEAD) {
+        respCode = 200;
+        if (!rawRespHeaders['content-type'] && !rawRespHeaders['Content-Type']) {
+          rawRespHeaders['content-type'] = 'video/mp4';
+        }
+      }
+
       var resultStr = '';
       if (typeof data.result === 'string') {
         resultStr = data.result;
@@ -155,8 +253,8 @@ globalThis.fetch = function(url, options) {
         if (data.result instanceof ArrayBuffer) {
           var u8 = new Uint8Array(data.result);
           var s = '';
-          for (var i = 0; i < u8.length; i++) {
-            s += String.fromCharCode(u8[i]);
+          for (var n = 0; n < u8.length; n++) {
+            s += String.fromCharCode(u8[n]);
           }
           try {
             resultStr = decodeURIComponent(escape(s));
@@ -173,42 +271,29 @@ globalThis.fetch = function(url, options) {
       }
       try { req.destroy(); } catch (_) {}
 
-      hilog.info(0x0000, 'HongGuoFetch', 'Fetch %{public}s %{public}s -> status %{public}d, bodyLen=%{public}d, preview=%{public}s', method, url.slice(0, 100), respCode, resultStr.length, resultStr.slice(0, 150));
+      var isOk = respCode >= 200 && respCode < 300;
+      recordDiagnostic(method, url, respCode, elapsed, isOk, '');
+      hilog.info(0x0000, 'HongGuoFetch', 'Fetch %{public}s %{public}s -> %{public}d (%{public}dms, len=%{public}d)', method, String(url).slice(0, 90), respCode, elapsed, resultStr.length);
 
-      var responseObj = {
+      var normHeaders = normalizeHeaders(rawRespHeaders);
+      resolve({
         status: respCode,
+        ok: isOk,
         statusText: String(respCode),
-        headers: {
-          get: function(key) {
-            if (!key) return '';
-            var k = key.toLowerCase();
-            for (var h in respHeaders) {
-              if (h.toLowerCase() === k) return String(respHeaders[h]);
-            }
-            return '';
-          },
-          'content-type': respHeaders['content-type'] || respHeaders['Content-Type'] || (httpMethod === http.RequestMethod.HEAD ? 'video/mp4' : ''),
-          ...respHeaders
-        },
+        headers: normHeaders,
+        rawSetCookies: setCookies,
         body: resultStr,
         text: function() {
           return Promise.resolve(resultStr);
         },
         json: function() {
           try {
-            if (typeof data.result === 'object' && data.result !== null && !(data.result instanceof ArrayBuffer)) {
-              return Promise.resolve(data.result);
-            }
             return Promise.resolve(JSON.parse(resultStr));
-          } catch (parseErr) {
-            return Promise.reject(parseErr);
+          } catch (_) {
+            return Promise.resolve({});
           }
         }
-      };
-      resolve(responseObj);
+      });
     });
   });
 };
-
-globalThis.__hongguo_env_ready = true;
-export const envReady = true;

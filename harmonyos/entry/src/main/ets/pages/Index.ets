@@ -11,6 +11,19 @@ struct Index {
   @State currentIndex: number = 0;
   private controller: TabsController = new TabsController();
 
+  aboutToAppear(): void {
+    AppStorage.setOrCreate<number>('activeMainTab', 0);
+    AppStorage.setOrCreate<boolean>('isIndexVisible', true);
+  }
+
+  onPageShow(): void {
+    AppStorage.setOrCreate<boolean>('isIndexVisible', true);
+  }
+
+  onPageHide(): void {
+    AppStorage.setOrCreate<boolean>('isIndexVisible', false);
+  }
+
   @Builder
   TabBuilder(title: string, index: number, defaultIcon: Resource, activeIcon: Resource) {
     Column({ space: 3 }) {
@@ -63,6 +76,7 @@ struct Index {
       .animationDuration(200)
       .onChange((index: number) => {
         this.currentIndex = index;
+        AppStorage.setOrCreate<number>('activeMainTab', index);
       })
     }
     .width('100%')
