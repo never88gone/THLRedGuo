@@ -447,7 +447,6 @@ globalThis.console = {
 ''');
 
     _rt.evaluate(_evalAsyncShim);
-    _rt.evaluate(_htmlShim);
     _rt.evaluate(_fetchShim);
 
     _syncDeviceSession();
@@ -690,7 +689,7 @@ globalThis.__native_save_device = function(json) {
       limit: limit,
       total: total,
       list: list,
-      hasMore: pg < pageCount,
+      hasMore: (map['hasMore'] as bool?) ?? (pg < pageCount),
     );
   }
 
@@ -904,7 +903,9 @@ globalThis.__native_save_device = function(json) {
       list: list,
       page: resultPage,
       pageCount: pageCount,
-      hasMore: resultPage < pageCount,
+      hasMore:
+          (res is Map ? res['hasMore'] as bool? : null) ??
+          (resultPage < pageCount),
     );
   }
 
@@ -1402,239 +1403,6 @@ globalThis.__rejectFetch = function(id, errMsg) {
     waiter.reject(failure);
   }
 };
-''';
-
-  static const _htmlShim = r'''
-var html = (function() {
-  var voidTags = {
-    area: true, base: true, br: true, col: true, embed: true,
-    hr: true, img: true, input: true, link: true, meta: true,
-    param: true, source: true, track: true, wbr: true
-  };
-
-  function parseAttrs(attrStr) {
-    var attrs = {};
-    if (!attrStr) return attrs;
-    var re = /([a-zA-Z0-9_\-:]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-    var match;
-    while ((match = re.exec(attrStr)) !== null) {
-      var key = match[1].toLowerCase();
-      var val = match[2] !== undefined ? match[2] : (match[3] !== undefined ? match[3] : (match[4] !== undefined ? match[4] : ""));
-      attrs[key] = val;
-    }
-    return attrs;
-  }
-
-  function Node(tag, attrs) {
-    this.tag = (tag || "").toLowerCase();
-    this.attrs = attrs || {};
-    this.children = [];
-    this.parent = null;
-    this.texts = [];
-  }
-
-  Node.prototype.text = function() {
-    var parts = [];
-    function collect(n) {
-      for (var i = 0; i < n.texts.length; i++) {
-        if (n.texts[i]) parts.push(n.texts[i]);
-      }
-      for (var j = 0; j < n.children.length; j++) {
-        collect(n.children[j]);
-      }
-    }
-    collect(this);
-    return parts.join(" ").replace(/\s+/g, " ").trim();
-  };
-
-  Node.prototype.attr = function(name) {
-    if (!name) return "";
-    return this.attrs[name.toLowerCase()] || "";
-  };
-
-  function matchSingle(node, sel) {
-    if (!sel || !node.tag) return false;
-    sel = sel.trim();
-    if (sel === "*") return true;
-    if (sel.indexOf("#") === 0) {
-      var id = sel.substring(1);
-      return (node.attrs["id"] || "") === id;
-    }
-    if (sel.indexOf(".") === 0) {
-      var cls = sel.substring(1);
-      var nodeCls = node.attrs["class"] || "";
-      var classes = nodeCls.split(/\s+/);
-      return classes.indexOf(cls) !== -1;
-    }
-    if (sel.indexOf(".") > 0) {
-      var parts = sel.split(".");
-      var tag = parts[0].toLowerCase();
-      var c = parts[1];
-      if (node.tag !== tag) return false;
-      var nCls = node.attrs["class"] || "";
-      return nCls.split(/\s+/).indexOf(c) !== -1;
-    }
-    if (sel.indexOf("#") > 0) {
-      var p = sel.split("#");
-      var t = p[0].toLowerCase();
-      var i = p[1];
-      return node.tag === t && (node.attrs["id"] || "") === i;
-    }
-    return node.tag === sel.toLowerCase();
-  }
-
-  function NodeList(nodes) {
-    this._nodes = nodes || [];
-    this.length = this._nodes.length;
-    for (var i = 0; i < this._nodes.length; i++) {
-      this[i] = this._wrapNode(this._nodes[i]);
-    }
-  }
-
-  NodeList.prototype._wrapNode = function(node) {
-    return {
-      tag: node.tag,
-      attrs: node.attrs,
-      text: function() { return node.text(); },
-      attr: function(name) { return node.attr(name); },
-      find: function(sel) { return findInNodes([node], sel); },
-      eq: function(idx) { return (idx === 0) ? this : NodeList.empty().eq(0); },
-      first: function() { return this; },
-      length: 1
-    };
-  };
-
-  NodeList.empty = function() {
-    return new NodeList([]);
-  };
-
-  NodeList.prototype.eq = function(idx) {
-    if (idx < 0 || idx >= this._nodes.length) {
-      return {
-        text: function() { return ""; },
-        attr: function() { return ""; },
-        find: function() { return NodeList.empty(); },
-        eq: function() { return NodeList.empty().eq(0); },
-        first: function() { return NodeList.empty().eq(0); },
-        length: 0
-      };
-    }
-    return this._wrapNode(this._nodes[idx]);
-  };
-
-  NodeList.prototype.first = function() {
-    return this.eq(0);
-  };
-
-  NodeList.prototype.text = function() {
-    var arr = [];
-    for (var i = 0; i < this._nodes.length; i++) {
-      var t = this._nodes[i].text();
-      if (t) arr.push(t);
-    }
-    return arr.join(" ").replace(/\s+/g, " ").trim();
-  };
-
-  NodeList.prototype.attr = function(name) {
-    if (this._nodes.length === 0) return "";
-    return this._nodes[0].attr(name);
-  };
-
-  NodeList.prototype.find = function(sel) {
-    return findInNodes(this._nodes, sel);
-  };
-
-  function findInNodes(roots, selector) {
-    if (!selector) return NodeList.empty();
-    var parts = selector.trim().split(/\s+/);
-    var currentNodes = roots.slice();
-
-    for (var p = 0; p < parts.length; p++) {
-      var subSel = parts[p];
-      var nextLevel = [];
-      for (var n = 0; n < currentNodes.length; n++) {
-        var startNode = currentNodes[n];
-        var matched = [];
-        function walk(node, isRoot) {
-          if (!isRoot && matchSingle(node, subSel)) {
-            matched.push(node);
-          }
-          for (var c = 0; c < node.children.length; c++) {
-            walk(node.children[c], false);
-          }
-        }
-        walk(startNode, true);
-        for (var m = 0; m < matched.length; m++) {
-          if (nextLevel.indexOf(matched[m]) === -1) {
-            nextLevel.push(matched[m]);
-          }
-        }
-      }
-      currentNodes = nextLevel;
-    }
-    return new NodeList(currentNodes);
-  }
-
-  function parseHtml(htmlStr) {
-    if (!htmlStr) return new NodeList([]);
-    var root = new Node("root", {});
-    var current = root;
-
-    var clean = String(htmlStr)
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/<script[\s\S]*?<\/script>/gi, "")
-      .replace(/<style[\s\S]*?<\/style>/gi, "");
-
-    var tagRegex = /<(\/)?([a-zA-Z0-9_\-]+)([^>]*)>|([^<]+)/g;
-    var match;
-
-    while ((match = tagRegex.exec(clean)) !== null) {
-      var isClose = !!match[1];
-      var tagName = match[2];
-      var rawAttrs = match[3];
-      var textContent = match[4];
-
-      if (textContent) {
-        var t = textContent.trim();
-        if (t) current.texts.push(t);
-      } else if (tagName) {
-        var lowerTag = tagName.toLowerCase();
-        if (isClose) {
-          var temp = current;
-          while (temp && temp !== root && temp.tag !== lowerTag) {
-            temp = temp.parent;
-          }
-          if (temp && temp !== root) {
-            current = temp.parent || root;
-          }
-        } else {
-          var attrs = parseAttrs(rawAttrs);
-          var newNode = new Node(lowerTag, attrs);
-          newNode.parent = current;
-          current.children.push(newNode);
-
-          var isSelfClosing = voidTags[lowerTag] || (rawAttrs && rawAttrs.trim().slice(-1) === "/");
-          if (!isSelfClosing) {
-            current = newNode;
-          }
-        }
-      }
-    }
-
-    return {
-      find: function(selector) {
-        return findInNodes([root], selector);
-      },
-      text: function() {
-        return root.text();
-      }
-    };
-  }
-
-  return {
-    parse: parseHtml
-  };
-})();
 ''';
 }
 

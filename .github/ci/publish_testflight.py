@@ -6,18 +6,22 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.error import HTTPError, URLError
 
-from set_testflight_notes import api_request, get_credentials, make_jwt
-from source_manifest import SOURCE, inspect_ipa, verify_bytes
+from set_testflight_notes import api_request, get_credentials, make_jwt, resolve_notes
+from source_manifest import SOURCE, inspect_ipa, verify_bytes, verify_flutter_source
 
 BASE = 'https://api.appstoreconnect.apple.com/v1'
+PLATFORM_MAP = {
+    'AppleTVOS': 'TV_OS',
+    'iPhoneOS': 'IOS',
+}
 
 
-def select_build(response, number, version):
+def select_build(response, number, version, platform='TV_OS'):
     included = {(row['type'], row['id']): row for row in response.get('included', [])}
     for row in response.get('data', []):
         relation = row.get('relationships', {}).get('preReleaseVersion', {}).get('data') or {}
         pre = included.get((relation.get('type'), relation.get('id')), {}).get('attributes', {})
-        if row['attributes']['version'] == number and pre.get('platform') == 'TV_OS' and pre.get('version') == version:
+        if row['attributes']['version'] == number and pre.get('platform') == platform and pre.get('version') == version:
             return row
     return None
 
@@ -65,14 +69,19 @@ def group_contains_build(request, group_id, build_id):
     return False
 
 
-def distribute_build(request, build_id, group, number, version, metadata, sleep=time.sleep):
-    notes = '修复游客请求混用系统Cookie和缓存会话异常导致的取流失败；完善起播后断流的自动重试、地址刷新和进度恢复。优先1080P完整片源，保留收藏与历史。\nJS ' + metadata['sha256'][:12]
+def distribute_build(request, build_id, group, number, version, metadata, platform='TV_OS', notes=None, sleep=time.sleep):
+    suffix = 'JS ' + metadata['sha256'][:12]
+    base_notes = (notes or '').strip() or resolve_notes()
+    max_base = 3999 - len(suffix)
+    if len(base_notes) > max_base:
+        base_notes = base_notes[:max_base].rstrip()
+    final_notes = f'{base_notes}\n{suffix}'
     localizations = request(f'/builds/{build_id}/betaBuildLocalizations')['data']
     chinese = next((row for row in localizations if row['attributes']['locale'] == 'zh-Hans'), None)
     if chinese:
-        request('/betaBuildLocalizations/' + chinese['id'], 'PATCH', {'data': {'type': 'betaBuildLocalizations', 'id': chinese['id'], 'attributes': {'whatsNew': notes}}})
+        request('/betaBuildLocalizations/' + chinese['id'], 'PATCH', {'data': {'type': 'betaBuildLocalizations', 'id': chinese['id'], 'attributes': {'whatsNew': final_notes}}})
     else:
-        request('/betaBuildLocalizations', 'POST', {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': 'zh-Hans', 'whatsNew': notes}, 'relationships': {'build': {'data': {'type': 'builds', 'id': build_id}}}}})
+        request('/betaBuildLocalizations', 'POST', {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': 'zh-Hans', 'whatsNew': final_notes}, 'relationships': {'build': {'data': {'type': 'builds', 'id': build_id}}}}})
     beta = request(f'/builds/{build_id}/buildBetaDetail')['data']
     if beta['attributes']['externalBuildState'] == 'READY_FOR_BETA_SUBMISSION':
         request('/betaAppReviewSubmissions', 'POST', {'data': {'type': 'betaAppReviewSubmissions', 'relationships': {'build': {'data': {'type': 'builds', 'id': build_id}}}}})
@@ -84,12 +93,12 @@ def distribute_build(request, build_id, group, number, version, metadata, sleep=
         state = beta['attributes']['externalBuildState']
         if state == 'IN_BETA_TESTING':
             break
-        print('External TestFlight state:', number, state, flush=True)
+        print('External TestFlight state:', platform, number, state, flush=True)
         if attempt < 6:
             sleep(30)
     attached = group_contains_build(request, group['id'], build_id)
     return {'status': public_status(state, attached), 'version': version, 'buildNumber': number,
-            'buildId': build_id, 'platform': 'TV_OS', 'externalBuildState': state,
+            'buildId': build_id, 'platform': platform, 'externalBuildState': state,
             'group': group['attributes']['name'], 'publicLink': group['attributes']['publicLink'], 'source': metadata}
 
 
@@ -97,13 +106,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--ipa', type=Path, required=True)
     parser.add_argument('--group-name')
+    parser.add_argument('--notes')
+    parser.add_argument('--notes-file', type=Path)
     parser.add_argument('--wait-seconds', type=int, default=900)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     data, manifest, info = inspect_ipa(args.ipa)
-    metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
-    if info.get('CFBundleIdentifier') != 'com.never88gone.redlook' or info.get('CFBundleSupportedPlatforms') != ['AppleTVOS']:
+    supported_platforms = info.get('CFBundleSupportedPlatforms') or []
+    asc_platform = PLATFORM_MAP.get(supported_platforms[0]) if len(supported_platforms) == 1 else None
+    if info.get('CFBundleIdentifier') != 'com.never88gone.redlook' or not asc_platform:
         raise ValueError('Refusing to distribute a different app or platform')
+    if asc_platform == 'TV_OS':
+        metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
+    else:
+        metadata = verify_flutter_source(data, SOURCE.read_bytes())
     number, version = str(info['CFBundleVersion']), info['CFBundleShortVersionString']
     key_id, issuer, key = get_credentials()
     if not all([key_id, issuer, key]):
@@ -123,19 +139,20 @@ def main():
     build = None
     while time.monotonic() < deadline:
         response = request('/builds?' + urlencode({'filter[app]': app_id, 'filter[version]': number, 'include': 'preReleaseVersion'}))
-        build = select_build(response, number, version)
+        build = select_build(response, number, version, asc_platform)
         if build:
             state = build['attributes']['processingState']
             if state == 'VALID':
                 break
             if state in ['FAILED', 'INVALID']:
                 raise ValueError('App Store Connect rejected processing: ' + state)
-        print('Waiting for exact tvOS build processing:', number, flush=True)
+        print('Waiting for exact build processing:', asc_platform, number, flush=True)
         time.sleep(30)
     if not build or build['attributes']['processingState'] != 'VALID':
-        raise TimeoutError('Exact tvOS build did not finish processing')
+        raise TimeoutError(f'Exact {asc_platform} build did not finish processing')
     build_id = build['id']
-    result = distribute_build(request, build_id, group, number, version, metadata)
+    notes = resolve_notes(args.notes, args.notes_file)
+    result = distribute_build(request, build_id, group, number, version, metadata, platform=asc_platform, notes=notes)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(result, ensure_ascii=False), flush=True)

@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -128,6 +129,44 @@ class PackagedSourceTests(unittest.TestCase):
             result = subprocess.run(command, cwd=self.root, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.source.write_bytes(self.prepared)
+
+    def test_inspect_ipa_supports_ios_and_tvos_bundles(self):
+        ios_ipa = self.root / 'ios.ipa'
+        with ZipFile(ios_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/Runner.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.never88gone.redlook',
+                    'CFBundleSupportedPlatforms': ['iPhoneOS'],
+                    'CFBundleVersion': '123456',
+                    'CFBundleShortVersionString': '1.0.0',
+                }),
+            )
+            archive.writestr(f'Payload/Runner.app/{manifest.FLUTTER_IPA_SOURCE}', self.prepared)
+
+        data, meta_bytes, info = manifest.inspect_ipa(ios_ipa)
+        self.assertIsNone(meta_bytes)
+        self.assertEqual(info['CFBundleSupportedPlatforms'], ['iPhoneOS'])
+        self.assertEqual(manifest.verify_flutter_source(data)['sha256'], manifest.digest(self.prepared))
+
+        tvos_ipa = self.root / 'tvos.ipa'
+        tv_meta = json.dumps({'id': 'hongguo', 'sha256': manifest.digest(self.prepared)}).encode()
+        with ZipFile(tvos_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/THLRedLook.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.never88gone.redlook',
+                    'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                    'CFBundleVersion': '654321',
+                    'CFBundleShortVersionString': '1.0.0',
+                }),
+            )
+            archive.writestr('Payload/THLRedLook.app/hongguo.js', self.prepared)
+            archive.writestr(f'Payload/THLRedLook.app/{manifest.MANIFEST}', tv_meta)
+
+        tv_data, tv_manifest_bytes, tv_info = manifest.inspect_ipa(tvos_ipa)
+        self.assertEqual(tv_info['CFBundleSupportedPlatforms'], ['AppleTVOS'])
+        self.assertEqual(manifest.verify_bytes(tv_data, tv_manifest_bytes, self.prepared)['id'], 'hongguo')
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@ name: Build Flutter Apps (Android, iOS, macOS, Windows)
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
     tags: ['v*']
     paths:
       - 'lib/**'
@@ -18,7 +18,7 @@ on:
       - '.github/ci/**'
       - '.github/workflows/build-flutter.yml'
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
     paths:
       - 'lib/**'
       - 'shared/**'
@@ -45,6 +45,11 @@ on:
           - windows
           - macos
           - ios
+      publish_public:
+        description: '将本次上传的 iOS 构建发布到 TestFlight 公开组'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -59,7 +64,9 @@ env:
 jobs:
   android:
     name: Android 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'android'
+    if: >-
+      inputs.target_platform == 'android' ||
+      ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -142,7 +149,9 @@ jobs:
 
   windows:
     name: Windows 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'windows'
+    if: >-
+      inputs.target_platform == 'windows' ||
+      ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -180,7 +189,7 @@ jobs:
     name: iOS 平台自动化打包
     if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'ios'
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: 检查 Xcode 与 iOS SDK 版本
@@ -278,11 +287,35 @@ jobs:
             echo "正在上传 iOS 签名包到 App Store Connect: $signed_ipa"
             xcrun altool --upload-app -f "$signed_ipa" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
             echo "✅ iOS 版本成功上传到 App Store Connect！"
-            python .github/ci/set_testflight_notes.py || true
+            python .github/ci/set_testflight_notes.py --ipa "$signed_ipa" || true
           else
             echo "::error::未发现签名的 iOS IPA 产物，无法上传。"
             exit 1
           fi
+      - name: 发布 iOS 至 TestFlight 公开组
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          ((github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish_public == true))
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || vars.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY_B64" ]; then
+            echo "::warning::【未配置 API 密钥】未检测到 APP_STORE_CONNECT_* Secrets，已跳过 TestFlight 公开组发布。"
+            exit 0
+          fi
+          signed_ipa=$(find dist/ios -type f \( -name "*ios.ipa" -o -name "*signed.ipa" \) ! -name "*unsigned*" | head -n1)
+          python .github/ci/publish_testflight.py --ipa "$signed_ipa" --report build/ios/testflight-release.json
+      - name: 保存 iOS TestFlight 公开发布记录
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-testflight-release
+          path: build/ios/testflight-release.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: 清理 iOS 钥匙串与临时凭证
         if: always()
         run: |
@@ -298,7 +331,9 @@ jobs:
 
   macos:
     name: macOS 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'macos'
+    if: >-
+      inputs.target_platform == 'macos' ||
+      ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: xcode-27
     timeout-minutes: 60
     steps:

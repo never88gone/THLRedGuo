@@ -308,7 +308,7 @@ public actor NativeBridge {
         case "categories":
             let targetSrc = (payload["source"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sourceRegistry.activeSourceId
             guard !targetSrc.isEmpty, let ctx = getOrCreateContext(sourceId: targetSrc) else {
-                return ["items": [["id": "", "name": "全部"]]]
+                return ["items": [["id": "all", "name": "全部"]]]
             }
             return try await dramaParser.parseCategories(ctx: ctx, targetSrc: targetSrc) { [weak self] c, expr in
                 guard let self else { return nil }
@@ -365,10 +365,11 @@ public actor NativeBridge {
                 throw dramaParser.playbackFailure(code: "SOURCE_UNAVAILABLE", message: "播放数据源尚未就绪", episode: epIndex, httpTrace: httpTrace, successfulPlaybackResolves: successfulPlaybackResolves, lastSuccessfulPlaybackAt: lastSuccessfulPlaybackAt)
             }
             let chapterDict = payload["chapter"] as? [String: Any]
-            let rawUrl = (chapterDict?["url"] as? String) ?? "\(dramaId)/\(epIndex)"
+            let cleanSeriesId = (dramaDict["sourceId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (dramaId.contains(":") ? dramaId.components(separatedBy: ":").last ?? dramaId : dramaId)
+            let rawUrl = (chapterDict?["url"] as? String) ?? "\(cleanSeriesId)_\(epIndex)"
             let flags: [[String: Any]] = [[
                 "quality": payload["quality"] as? Int ?? 0,
-                "seriesId": dramaDict["sourceId"] as? String ?? dramaId.components(separatedBy: ":").last ?? "",
+                "seriesId": cleanSeriesId,
                 "avoidUrl": payload["avoidUrl"] as? String ?? ""
             ]]
             let started = timeProvider()

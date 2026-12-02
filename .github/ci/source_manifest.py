@@ -13,6 +13,7 @@ from prepare_official_source import TOKENS, is_ci, parse_configuration
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'assets/sources/hongguo.js'
 MANIFEST = 'hongguo-source.json'
+FLUTTER_IPA_SOURCE = 'Frameworks/App.framework/flutter_assets/assets/sources/hongguo.js'
 
 
 def digest(data):
@@ -96,9 +97,13 @@ def inspect_ipa(path, require_manifest=True):
         if len(infos) != 1:
             raise ValueError('IPA must contain exactly one app')
         prefix = infos[0].rsplit('/', 1)[0] + '/'
-        data = archive.read(prefix + 'hongguo.js')
-        manifest = archive.read(prefix + MANIFEST) if require_manifest else None
         info = plistlib.loads(archive.read(infos[0]))
+        if info.get('CFBundleSupportedPlatforms') == ['iPhoneOS']:
+            data = archive.read(prefix + FLUTTER_IPA_SOURCE)
+            manifest = None
+        else:
+            data = archive.read(prefix + 'hongguo.js')
+            manifest = archive.read(prefix + MANIFEST) if require_manifest else None
         return data, manifest, info
 
 

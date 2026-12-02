@@ -127,11 +127,11 @@ final class JSDramaParserService {
     }
 
     func parseCategories(ctx: JSContext, targetSrc: String, evalAsync: (JSContext, String) async -> [String: Any]?) async throws -> [String: Any] {
-        let res = await evalAsync(ctx, targetSrc == "hongguo" ? "spider.home(true)" : "spider.home()")
+        let res = await evalAsync(ctx, targetSrc == "hongguo" ? "spider.home(true)" : "spider.home(false)")
         guard res?["ok"] as? Bool == true else {
             throw SourceAPIError.sourceUnavailable(res?["error"] as? String ?? "分类请求失败，请重试")
         }
-        var items: [[String: Any]] = targetSrc == "hongguo" ? [] : [["id": "", "name": "全部"]]
+        var items: [[String: Any]] = []
 
         if let data = res?["data"] as? [String: Any],
            let classes = (data["class"] as? [[String: Any]]) ?? (data["classes"] as? [[String: Any]]) {
@@ -140,6 +140,9 @@ final class JSDramaParserService {
                 let tname = c["type_name"] as? String ?? tid
                 if !tid.isEmpty { items.append(["id": tid, "name": tname]) }
             }
+        }
+        if items.isEmpty && targetSrc != "hongguo" {
+            items = [["id": "all", "name": "全部"]]
         }
         guard !items.isEmpty else { throw SourceAPIError.parseError("未返回找剧分类") }
         return ["items": items]
@@ -200,7 +203,7 @@ final class JSDramaParserService {
             var searchHasMore = false
             if let data = res["data"] as? [String: Any] {
                 let pageCount = (data["pagecount"] as? Int) ?? (data["pageCount"] as? Int) ?? pg
-                searchHasMore = pg < pageCount
+                searchHasMore = (data["hasMore"] as? Bool) ?? (pg < pageCount)
                 let list = data["list"] as? [[String: Any]] ?? []
                 for vod in list { searchItems.append(mapVodToDrama(vod: vod, sourceId: targetSrc)) }
             } else if let list = res["data"] as? [[String: Any]] {
@@ -233,7 +236,10 @@ final class JSDramaParserService {
         dramaId: String,
         evalAsync: (JSContext, String) async -> [String: Any]?
     ) async throws -> [String: Any] {
-        let scriptExpr = try spiderExpression("detail", [dramaId])
+        let rawSourceId = (dramaDict["sourceId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanCandidate = rawSourceId.isEmpty ? dramaId : rawSourceId
+        let cleanId = cleanCandidate.contains(":") ? (cleanCandidate.components(separatedBy: ":").last ?? cleanCandidate) : cleanCandidate
+        let scriptExpr = try spiderExpression("detail", [cleanId])
         let evaluated = await evalAsync(ctx, scriptExpr)
         guard let res = evaluated, res["ok"] as? Bool == true else {
             let errMsg = evaluated?["error"] as? String ?? "详情解析无响应或异常"
@@ -244,6 +250,9 @@ final class JSDramaParserService {
         }
 
         var freshDrama = dramaDict
+        if (freshDrama["sourceId"] as? String)?.isEmpty ?? true {
+            freshDrama["sourceId"] = cleanId
+        }
         var chapters: [[String: Any]] = []
 
         if let data = res["data"] as? [String: Any] {
@@ -278,7 +287,7 @@ final class JSDramaParserService {
 
             if let playUrls = vod["vod_play_url"] as? String, !playUrls.isEmpty {
                 let routes = playUrls.components(separatedBy: "$$$")
-                let mainRoute = routes.last ?? playUrls
+                let mainRoute = routes.first ?? playUrls
                 let eps = mainRoute.components(separatedBy: "#")
                 for (idx, epStr) in eps.enumerated() {
                     let parts = epStr.components(separatedBy: "$")

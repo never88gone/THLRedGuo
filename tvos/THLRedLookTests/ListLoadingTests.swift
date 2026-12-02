@@ -295,4 +295,49 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(item?.drama.contentType, 1007)
         XCTAssertEqual(item?.drama.itemType, 14)
     }
+
+    func testUnifiedExternalSourceContractAcrossBridge() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("thl_unified_source_\(UUID().uuidString)")
+        let bridge = NativeBridge(baseDirectory: dir, persistentDeviceSession: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let script = """
+        const meta = { id: "syn_std", name: "统一契约源", version: "1.0.0", features: ["search", "categories"] };
+        var spider = {
+          meta: meta,
+          home: function() { return { class: [{ type_id: "c1", type_name: "主分类" }] }; },
+          category: function(tid, pg) { return { list: [{ vod_id: "301", vod_name: typeof html === "undefined" ? "无HTML垫片" : "残留HTML垫片", vod_pic: "", vod_remarks: "2集" }], page: pg, pagecount: pg, hasMore: true }; },
+          search: function(kw, q, pg) { return { list: [{ vod_id: "302", vod_name: kw, vod_pic: "", vod_remarks: "1集" }], page: pg, pagecount: pg, hasMore: true }; },
+          detail: function(id) { return { list: [{ vod_id: id, vod_name: id, vod_play_from: "一线$$$二线", vod_play_url: "第1集$first_1#第2集$first_2$$$第1集$second_1" }] }; }
+        };
+        """
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: [
+            "script": script,
+            "fileName": "syn_std.js",
+            "autoSelect": false
+        ])
+
+        let cats = try await bridge.request(action: "categories", payload: ["source": "syn_std"])
+        let catItems = cats["items"] as? [[String: Any]] ?? []
+        XCTAssertEqual(catItems.count, 1)
+        XCTAssertEqual(catItems.first?["id"] as? String, "c1")
+
+        let catPage = try await bridge.request(action: "catalog", payload: ["source": "syn_std", "category": "c1", "page": 1])
+        XCTAssertEqual(catPage["hasMore"] as? Bool, true)
+        let firstCatDrama = (catPage["items"] as? [[String: Any]])?.first
+        XCTAssertEqual(firstCatDrama?["title"] as? String, "无HTML垫片")
+
+        let searchPage = try await bridge.request(action: "catalog", payload: ["source": "syn_std", "query": "测试", "page": 1])
+        XCTAssertEqual(searchPage["hasMore"] as? Bool, true)
+
+        let detailResp = try await bridge.request(action: "detail", payload: [
+            "source": "syn_std",
+            "drama": ["id": "syn_std:301", "source": "syn_std", "title": "测试"]
+        ])
+        let freshDrama = detailResp["drama"] as? [String: Any]
+        XCTAssertEqual(freshDrama?["title"] as? String, "301")
+        let chapters = detailResp["chapters"] as? [[String: Any]] ?? []
+        XCTAssertEqual(chapters.count, 2)
+        XCTAssertEqual(chapters.first?["url"] as? String, "first_1")
+    }
 }

@@ -2,7 +2,7 @@ name: Build Apple tvOS App
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
     tags: ['v*']
     paths:
       - 'tvos/**'
@@ -11,7 +11,7 @@ on:
       - '.github/ci/**'
       - '.github/workflows/build-tvos.yml'
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
     paths:
       - 'tvos/**'
       - 'shared/**'
@@ -40,7 +40,7 @@ jobs:
   tvos:
     name: Apple tvOS 大屏原生自动化打包
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,20 +139,27 @@ jobs:
             xcrun altool --upload-app -f "$signed_ipa" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
             echo "✅ tvOS 版本成功上传到 App Store Connect！"
             echo "正在自动从 tvos/release.md 提取最新修改内容并同步至 TestFlight 更新说明..."
-            python .github/ci/set_testflight_notes.py --notes-file tvos/release.md || echo "::warning::同步 TestFlight 更新说明提示非阻断异常"
+            python .github/ci/set_testflight_notes.py --ipa "$signed_ipa" --notes-file tvos/release.md || echo "::warning::同步 TestFlight 更新说明提示非阻断异常"
           else
             echo "::error::未发现签名的 tvOS IPA 产物，无法上传。"
             exit 1
           fi
       - name: 发布 tvOS 至 TestFlight 公开组
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_public == true
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          ((github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish_public == true))
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
           PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || vars.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY_B64" ]; then
+            echo "::warning::【未配置 API 密钥】未检测到 APP_STORE_CONNECT_* Secrets，已跳过 TestFlight 公开组发布。"
+            exit 0
+          fi
           signed_ipa=$(find dist/tvos -type f -name "*tvos-signed.ipa" | head -n1)
-          python .github/ci/publish_testflight.py --ipa "$signed_ipa" --report dist/tvos/testflight-release.json
+          python .github/ci/publish_testflight.py --ipa "$signed_ipa" --notes-file tvos/release.md --report dist/tvos/testflight-release.json
       - name: 清理 tvOS 钥匙串与临时凭证
         if: always()
         run: |

@@ -216,93 +216,151 @@ void main() {
       runtime.dispose();
     });
 
-    test('3. home() 分类列表提取测试', () async {
-      final runtime = CatPawJsRuntime();
+    test('3. home() 统一调用官方找剧分类接口，不返回旧网页静态分类', () async {
+      final client = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return registration();
+        }
+        expect(request.url.path, '/reading/bookapi/bookmall/tab/v');
+        return http.Response(
+          jsonEncode({
+            'code': 0,
+            'data': {
+              'tab_item': [
+                {
+                  'tab_type': 8,
+                  'cell_data': [
+                    {
+                      'cell_id_str': '6952850996422770718',
+                      'cell_selector': {
+                        'outer_row': {
+                          'items': [
+                            {'selector_item_id': 'all', 'show_name': '全部', 'is_selected': true},
+                            {'selector_item_id': 'playlet', 'show_name': '真人剧', 'is_selected': false},
+                            {'selector_item_id': 'motion_comic', 'show_name': '漫剧', 'is_selected': false},
+                            {'selector_item_id': 'ai_playlet', 'show_name': 'AI剧', 'is_selected': false},
+                          ],
+                        },
+                      },
+                      'cell_data': const [],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final runtime = CatPawJsRuntime(client);
+      addTearDown(runtime.dispose);
+      addTearDown(client.close);
       await runtime.init(hongguoScript);
 
       final homeRes = await runtime.home();
-      expect(homeRes.classes, isNotEmpty);
       final typeIds = homeRes.classes.map((c) => c['type_id']).toList();
       final typeNames = homeRes.classes.map((c) => c['type_name']).toList();
 
-      expect(typeIds, containsAll(['real-drama', 'comic-drama', 'ai-drama']));
-      expect(typeNames, containsAll(['真人剧', '漫剧', 'AI剧']));
-
-      runtime.dispose();
+      expect(
+        typeIds,
+        equals([
+          'app:discover:all',
+          'app:discover:playlet',
+          'app:discover:motion_comic',
+          'app:discover:ai_playlet',
+          'app:discover:subscribe',
+        ]),
+      );
+      expect(typeNames, equals(['全部', '真人剧', '漫剧', 'AI剧', '新剧预约']));
     });
 
-    test('4. category() 分类目录解析测试 (RouterData 与推荐列表)', () async {
-      final fakeRouterData = {
-        'loaderData': {
-          'root': {
-            'recommendList': [
-              {
-                'series_id_str': '7345678901234567890',
-                'series_title': '战神归来当赘婿',
-                'series_cover': 'https://p3.example.com/cover1.jpg',
-                'episode_cnt': 80,
-                'episode_right_text': '全80集',
-                'series_intro': '五年前他是一代战神，五年后回归都市隐姓埋名...',
-                'tags': ['都市', '战神', '爽文'],
-              },
-              {
-                'series_id_str': '7345678901234567891',
-                'series_title': '龙王令之至尊归来',
-                'series_cover': 'https://p3.example.com/cover2.jpg',
-                'episode_cnt': 100,
-                'episode_right_text': '全100集',
-                'series_intro': '十万龙王将士恭迎龙王回朝！',
-                'tags': ['热血', '至尊'],
-              },
-            ],
-          },
-        },
-      };
-
-      final fakeHtml =
-          '''
-<!DOCTYPE html>
-<html>
-<head><title>短剧 - 分类</title></head>
-<body>
-<script>
-window._ROUTER_DATA = ${jsonEncode(fakeRouterData)};
-</script>
-</body>
-</html>
-''';
-
+    test('4. category() 仅走官方分类接口，未知分类直接拒绝不回退网页抓取', () async {
+      var webCategoryRequested = false;
       final mockClient = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return registration();
+        }
         if (request.url.path.contains('/category/')) {
+          webCategoryRequested = true;
+          return http.Response('unexpected web fallback', 200);
+        }
+        if (request.url.path == '/reading/bookapi/bookmall/tab/v') {
           return http.Response(
-            fakeHtml,
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'tab_item': [
+                  {
+                    'tab_type': 8,
+                    'cell_data': [
+                      {
+                        'cell_id_str': '6952850996422770718',
+                        'next_offset': 2,
+                        'has_more': false,
+                        'cell_selector': {
+                          'outer_row': {
+                            'items': [
+                              {'selector_item_id': 'all', 'show_name': '全部', 'is_selected': true},
+                              {'selector_item_id': 'playlet', 'show_name': '真人剧', 'is_selected': false},
+                              {'selector_item_id': 'motion_comic', 'show_name': '漫剧', 'is_selected': false},
+                              {'selector_item_id': 'ai_playlet', 'show_name': 'AI剧', 'is_selected': false},
+                            ],
+                          },
+                        },
+                        'cell_data': [
+                          {
+                            'video_data': [
+                              {
+                                'series_id_str': '7345678901234567890',
+                                'title': '战神归来当赘婿',
+                                'cover': 'https://p3.example.com/cover1.jpg',
+                                'episode_cnt': 80,
+                                'video_desc': '五年前他是一代战神，五年后回归都市隐姓埋名...',
+                                'sub_title': '都市·爽文',
+                              },
+                              {
+                                'series_id_str': '7345678901234567891',
+                                'title': '龙王令之至尊归来',
+                                'cover': 'https://p3.example.com/cover2.jpg',
+                                'episode_cnt': 100,
+                                'video_desc': '十万龙王将士恭迎龙王回朝！',
+                                'sub_title': '热血',
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
             200,
-            headers: {'content-type': 'text/html; charset=utf-8'},
+            headers: {'content-type': 'application/json; charset=utf-8'},
           );
         }
         return http.Response('Not Found', 404);
       });
 
       final runtime = CatPawJsRuntime(mockClient);
+      addTearDown(runtime.dispose);
+      addTearDown(mockClient.close);
       await runtime.init(hongguoScript);
 
-      final catRes = await runtime.category('legacy-category', 1);
+      final catRes = await runtime.category('app:discover:all', 1);
       expect(catRes.list.length, equals(2));
+      expect(catRes.list.first['vod_id'], equals('7345678901234567890'));
+      expect(catRes.list.first['vod_name'], equals('战神归来当赘婿'));
+      expect(catRes.list.first['vod_remarks'], equals('80集'));
+      expect(catRes.list[1]['vod_id'], equals('7345678901234567891'));
+      expect(catRes.list[1]['vod_name'], equals('龙王令之至尊归来'));
 
-      final first = catRes.list.first;
-      expect(first['vod_id'], equals('7345678901234567890'));
-      expect(first['vod_name'], equals('战神归来当赘婿'));
-      expect(first['vod_pic'], equals('https://p3.example.com/cover1.jpg'));
-      expect(first['vod_remarks'], equals('全80集'));
-      expect(first['vod_content'], contains('一代战神'));
-      expect(first['vod_tag'], contains('都市'));
-
-      final second = catRes.list[1];
-      expect(second['vod_id'], equals('7345678901234567891'));
-      expect(second['vod_name'], equals('龙王令之至尊归来'));
-      expect(second['vod_remarks'], equals('全100集'));
-
-      runtime.dispose();
+      await expectLater(
+        runtime.category('legacy-category', 1),
+        throwsA(isA<Exception>()),
+      );
+      expect(webCategoryRequested, isFalse);
     });
 
     test('5. App 详情使用真实分集标识，不回退网页猜测', () async {

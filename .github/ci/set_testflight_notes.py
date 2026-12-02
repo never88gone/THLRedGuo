@@ -6,12 +6,15 @@ import argparse
 import base64
 import json
 import os
+import plistlib
+import re
 import ssl
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[2]
 
@@ -129,47 +132,68 @@ def extract_latest_release_notes(md_text: str) -> str:
     return "\n".join(formatted_items)
 
 
+def resolve_notes(notes=None, notes_file=None):
+    resolved = notes.strip() if isinstance(notes, str) and notes.strip() else ""
+    if not resolved and notes_file:
+        path = Path(notes_file)
+        if path.is_file():
+            file_content = path.read_text(encoding="utf-8").strip()
+            resolved = extract_latest_release_notes(file_content) if path.suffix.lower() == ".md" else file_content
+
+    if not resolved:
+        root_release = root / "release.md"
+        if root_release.is_file():
+            resolved = extract_latest_release_notes(root_release.read_text(encoding="utf-8"))
+
+    if not resolved:
+        tvos_release = root / "tvos" / "release.md"
+        if tvos_release.is_file():
+            resolved = extract_latest_release_notes(tvos_release.read_text(encoding="utf-8"))
+
+    if not resolved:
+        default_file = root / "testflight_whatsnew.txt"
+        if not default_file.is_file():
+            default_file = root / "fastlane" / "testflight_notes.txt"
+        if default_file.is_file():
+            resolved = default_file.read_text(encoding="utf-8").strip()
+
+    return resolved or "糖葫芦Haw版本更新：优化在线播放流畅度与稳定性，适配多端设备体验。"
+
+
+def read_ipa_metadata(ipa_path: Path):
+    platform_map = {"AppleTVOS": "TV_OS", "iPhoneOS": "IOS"}
+    with ZipFile(ipa_path) as archive:
+        infos = [n for n in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n)]
+        if len(infos) != 1:
+            raise ValueError("IPA must contain exactly one app")
+        info = plistlib.loads(archive.read(infos[0]))
+    build_number = str(info.get("CFBundleVersion") or "").strip() or None
+    supported = info.get("CFBundleSupportedPlatforms") or []
+    platform = platform_map.get(supported[0]) if len(supported) == 1 else None
+    return build_number, platform
+
+
 def main():
     parser = argparse.ArgumentParser(description="为 TestFlight 最新构建设置更新说明")
     parser.add_argument("--notes", type=str, help="更新说明文本")
     parser.add_argument("--notes-file", type=Path, help="包含更新说明的文件路径")
+    parser.add_argument("--ipa", type=Path, help="自动从 IPA 提取构建号与平台")
     parser.add_argument("--build-number", type=str, help="指定的目标构建号")
+    parser.add_argument("--platform", choices=["IOS", "TV_OS"], help="限定的目标平台")
     parser.add_argument("--bundle-id", type=str, default="com.never88gone.redlook", help="App Bundle Identifier")
     parser.add_argument("--locale", type=str, default="zh-Hans", help="本地化语言代号")
     args = parser.parse_args()
+
+    if args.ipa and args.ipa.is_file():
+        ipa_build, ipa_platform = read_ipa_metadata(args.ipa)
+        args.build_number = args.build_number or ipa_build
+        args.platform = args.platform or ipa_platform
 
     key_id, issuer_id, private_key = get_credentials()
     if not key_id:
         sys.exit(0)
 
-    # 确定更新说明内容：优先从指定文件、根目录 release.md 或 tvos/release.md 自动提取最近一次修改内容
-    notes = args.notes
-    if not notes and args.notes_file and args.notes_file.is_file():
-        file_content = args.notes_file.read_text(encoding="utf-8").strip()
-        if args.notes_file.suffix.lower() == ".md":
-            notes = extract_latest_release_notes(file_content)
-        else:
-            notes = file_content
-
-    if not notes:
-        root_release = root / "release.md"
-        if root_release.is_file():
-            notes = extract_latest_release_notes(root_release.read_text(encoding="utf-8"))
-
-    if not notes:
-        tvos_release = root / "tvos" / "release.md"
-        if tvos_release.is_file():
-            notes = extract_latest_release_notes(tvos_release.read_text(encoding="utf-8"))
-
-    if not notes:
-        default_file = root / "testflight_whatsnew.txt"
-        if not default_file.is_file():
-            default_file = root / "fastlane" / "testflight_notes.txt"
-        if default_file.is_file():
-            notes = default_file.read_text(encoding="utf-8").strip()
-
-    if not notes:
-        notes = "糖葫芦Haw版本更新：优化在线播放流畅度与稳定性，适配多端设备体验。"
+    notes = resolve_notes(args.notes, args.notes_file)
 
     token = make_jwt(key_id, issuer_id, private_key)
 
@@ -186,17 +210,29 @@ def main():
     # 刚上传的构建在后台可能需几秒到十几秒才能在 API 中索引到，做适当轮询
     target_build = None
     for attempt in range(6):
-        builds_url = f"https://api.appstoreconnect.apple.com/v1/builds?filter[app]={app_id}&sort=-uploadedDate&limit=5"
+        query = f"filter[app]={app_id}&sort=-uploadedDate&limit=10"
+        if args.build_number:
+            query += f"&filter[version]={args.build_number}"
+        if args.platform:
+            query += "&include=preReleaseVersion"
+        builds_url = f"https://api.appstoreconnect.apple.com/v1/builds?{query}"
         builds_data = api_request(builds_url, token)
         build_list = builds_data.get("data", [])
+        included = {
+            (row["type"], row["id"]): row
+            for row in builds_data.get("included", [])
+        }
 
-        if args.build_number:
-            for b in build_list:
-                if b["attributes"].get("version") == args.build_number:
-                    target_build = b
-                    break
-        elif build_list:
-            target_build = build_list[0]
+        for b in build_list:
+            if args.build_number and b["attributes"].get("version") != args.build_number:
+                continue
+            if args.platform:
+                rel = b.get("relationships", {}).get("preReleaseVersion", {}).get("data") or {}
+                pre = included.get((rel.get("type"), rel.get("id")), {}).get("attributes", {})
+                if pre.get("platform") != args.platform:
+                    continue
+            target_build = b
+            break
 
         if target_build:
             break

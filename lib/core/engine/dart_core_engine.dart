@@ -703,8 +703,7 @@ class DartCoreEngine {
         ];
       default:
         return const [
-          {'id': 'all', 'name': '全部短剧'},
-          {'id': 'hot', 'name': '精选热门'},
+          {'id': 'all', 'name': '全部'},
         ];
     }
   }
