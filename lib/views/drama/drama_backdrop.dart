@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/drama/cached_cover_image.dart';
 import 'package:THLRedLook/views/drama/drama_cover_view.dart';
 
-/// 短剧海报毛玻璃托底背景组件，突出剧目图片质感并提供沉浸式环境光晕
 class DramaBackdrop extends StatelessWidget {
   const DramaBackdrop({
     super.key,
@@ -31,46 +31,56 @@ class DramaBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final television = AppLayout.isTelevision(context);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final fallbackColor = isDark
         ? AppColors.darkBackground
         : AppColors.lightSurfaceHigh;
 
+    final cover = !DramaCover.imagesDisabled && drama.cover.isNotEmpty
+        ? CachedCoverImage(
+            key: ValueKey(
+              'backdrop-${drama.cleanSourceId.isNotEmpty ? drama.cleanSourceId : drama.id}',
+            ),
+            drama: drama,
+            repository: repository,
+            cacheWidth: television ? 160 : 280,
+            animateFade: !television,
+            placeholder: ColoredBox(color: fallbackColor),
+          )
+        : null;
+
     Widget content = Stack(
       fit: StackFit.expand,
       children: [
-        if (!DramaCover.imagesDisabled && drama.cover.isNotEmpty)
+        if (cover != null)
           ClipRect(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.mirror,
-              ),
-              child: Transform.scale(
-                scale: 1.18,
-                child: CachedCoverImage(
-                  key: ValueKey(
-                    'backdrop-${drama.cleanSourceId.isNotEmpty ? drama.cleanSourceId : drama.id}',
+            child: television
+                ? Transform.scale(scale: 1.08, child: cover)
+                : ImageFiltered(
+                    imageFilter: ImageFilter.blur(
+                      sigmaX: sigma,
+                      sigmaY: sigma,
+                      tileMode: TileMode.mirror,
+                    ),
+                    child: Transform.scale(scale: 1.18, child: cover),
                   ),
-                  drama: drama,
-                  repository: repository,
-                  placeholder: Container(color: fallbackColor),
-                ),
-              ),
-            ),
           )
         else
-          Container(color: fallbackColor),
+          ColoredBox(color: fallbackColor),
         Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
               color:
                   dimColor ??
                   (isDark
-                      ? AppColors.black.withValues(alpha: 0.45)
-                      : AppColors.white.withValues(alpha: 0.60)),
+                      ? AppColors.black.withValues(
+                          alpha: television ? 0.68 : 0.45,
+                        )
+                      : AppColors.white.withValues(
+                          alpha: television ? 0.78 : 0.60,
+                        )),
               gradient: gradient,
             ),
           ),
@@ -79,7 +89,7 @@ class DramaBackdrop extends StatelessWidget {
       ],
     );
 
-    if (fadeBottom) {
+    if (fadeBottom && !television) {
       content = ShaderMask(
         shaderCallback: (bounds) {
           return const LinearGradient(
@@ -100,6 +110,6 @@ class DramaBackdrop extends StatelessWidget {
       );
     }
 
-    return content;
+    return RepaintBoundary(child: content);
   }
 }

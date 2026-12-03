@@ -468,9 +468,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _subscriptions.add(
       _player.stream.playing.listen((playing) {
         if (!_closed && BackgroundAudioService.instance.isRunning) {
-          unawaited(
-            BackgroundAudioService.instance.update(isPlaying: playing),
-          );
+          unawaited(BackgroundAudioService.instance.update(isPlaying: playing));
         }
       }),
     );
@@ -590,7 +588,9 @@ class PlayerScreenState extends State<PlayerScreen>
   HongguoSeriesEntry? get _nextPlayableSeason {
     final entries = _currentSeriesEntries;
     if (entries.isEmpty) return null;
-    final currentIndex = entries.indexWhere((e) => e.drama.id == _detail.drama.id);
+    final currentIndex = entries.indexWhere(
+      (e) => e.drama.id == _detail.drama.id,
+    );
     if (currentIndex < 0 || currentIndex + 1 >= entries.length) return null;
     for (var i = currentIndex + 1; i < entries.length; i++) {
       if (entries[i].playable && entries[i].drama.id != _detail.drama.id) {
@@ -748,10 +748,7 @@ class PlayerScreenState extends State<PlayerScreen>
       unawaited(_discoverSeasons());
 
       // 5. 立即就地开始播放新一季的目标集
-      await _play(
-        initialIndex,
-        position: initialPosition,
-      );
+      await _play(initialIndex, position: initialPosition);
 
       // 6. 刷新画中画会话
       _syncPictureInPictureSession();
@@ -935,8 +932,8 @@ class PlayerScreenState extends State<PlayerScreen>
           stream: _player.stream.playing,
           initialData: _player.state.playing,
           builder: (context, snapshot) {
-            final playing = (snapshot.data ?? _player.state.playing) ||
-                _playIntent;
+            final playing =
+                (snapshot.data ?? _player.state.playing) || _playIntent;
             final statusText = _loading
                 ? '正在加载第 ${episode.number} 集...'
                 : '第 ${episode.number} 集 · ${playing ? '后台听剧中（支持熄屏/切应用播放）' : '已暂停'}';
@@ -1494,7 +1491,7 @@ class PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _closed || (!_mobile && !_television)) return;
       final fullscreen = _showFullscreen;
-    if (_systemFullscreen == fullscreen) return;
+      if (_systemFullscreen == fullscreen) return;
       _systemFullscreen = fullscreen;
       if (fullscreen &&
           widget.initialFullscreen &&
@@ -1751,7 +1748,10 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _captureTransitionSnapshot(int nextIndex) async {
-    if (_closed || !mounted || widget.videoBuilder != null || _openedIndex < 0) {
+    if (_closed ||
+        !mounted ||
+        widget.videoBuilder != null ||
+        _openedIndex < 0) {
       return;
     }
     try {
@@ -1833,8 +1833,14 @@ class PlayerScreenState extends State<PlayerScreen>
     int ticket, {
     bool startPlaybackAfterReady = false,
   }) async {
-    if (_closed || !mounted || ticket != _generation || widget.videoBuilder != null) {
-      if (startPlaybackAfterReady && !_closed && mounted && ticket == _generation) {
+    if (_closed ||
+        !mounted ||
+        ticket != _generation ||
+        widget.videoBuilder != null) {
+      if (startPlaybackAfterReady &&
+          !_closed &&
+          mounted &&
+          ticket == _generation) {
         await _player.play();
       }
       return;
@@ -1845,7 +1851,10 @@ class PlayerScreenState extends State<PlayerScreen>
           const Duration(milliseconds: 600),
         );
       } catch (_) {}
-      if (startPlaybackAfterReady && !_closed && mounted && ticket == _generation) {
+      if (startPlaybackAfterReady &&
+          !_closed &&
+          mounted &&
+          ticket == _generation) {
         await _player.play();
       }
     } else if (_video != null) {
@@ -1860,6 +1869,7 @@ class PlayerScreenState extends State<PlayerScreen>
           ready.complete();
         }
       }
+
       bufSub = _player.stream.buffering.listen((_) => check());
       paramSub = _player.stream.videoParams.listen((_) => check());
       check();
@@ -1870,7 +1880,10 @@ class PlayerScreenState extends State<PlayerScreen>
       await bufSub.cancel();
       await paramSub.cancel();
 
-      if (startPlaybackAfterReady && !_closed && mounted && ticket == _generation) {
+      if (startPlaybackAfterReady &&
+          !_closed &&
+          mounted &&
+          ticket == _generation) {
         final initialPos = _player.state.position;
         final advanced = Completer<void>();
         late final StreamSubscription<Duration> posSub;
@@ -1961,7 +1974,9 @@ class PlayerScreenState extends State<PlayerScreen>
     final ticket = ++_generation;
     if (isEpisodeSwitch && previousOpenedIndex >= 0) {
       await _captureTransitionSnapshot(index);
-      if (_closed || widget.store.profileEpoch != _profileEpoch || ticket != _generation) {
+      if (_closed ||
+          widget.store.profileEpoch != _profileEpoch ||
+          ticket != _generation) {
         return;
       }
     }
@@ -1983,7 +1998,8 @@ class PlayerScreenState extends State<PlayerScreen>
       }
     }
     _resumePosition = position;
-    final effectiveShowControls = showControlsOnReady ??
+    final effectiveShowControls =
+        showControlsOnReady ??
         (!_preferences.quietEpisodeAdvance ||
             (!_television && !_showFullscreen));
     _showControlsOnPlaybackReady = effectiveShowControls;
@@ -2011,10 +2027,7 @@ class PlayerScreenState extends State<PlayerScreen>
     });
     if (isEpisodeSwitch) {
       _switchingHintTimer = Timer(const Duration(milliseconds: 650), () {
-        if (mounted &&
-            !_closed &&
-            ticket == _generation &&
-            _switchingEpisode) {
+        if (mounted && !_closed && ticket == _generation && _switchingEpisode) {
           setState(() => _switchingSlowHint = true);
         }
       });
@@ -2363,15 +2376,15 @@ class PlayerScreenState extends State<PlayerScreen>
               widget.handoff?.fail(_error!);
             });
             _syncNativePictureInPictureConfig();
-          if (BackgroundAudioService.instance.isRunning) {
-            unawaited(
-              BackgroundAudioService.instance.update(
-                title: _detail.drama.title,
-                episode: '第 ${_detail.episodes[_index].number} 集',
-                isPlaying: true,
-              ),
-            );
-          }
+            if (BackgroundAudioService.instance.isRunning) {
+              unawaited(
+                BackgroundAudioService.instance.update(
+                  title: _detail.drama.title,
+                  episode: '第 ${_detail.episodes[_index].number} 集',
+                  isPlaying: true,
+                ),
+              );
+            }
           }
         }
       } else if (prepared != null && !installed) {
@@ -2992,7 +3005,9 @@ class PlayerScreenState extends State<PlayerScreen>
     final pref = widget.store.playbackPreferences;
     if ((pref.volume - latestVolume).abs() > 0.5) {
       unawaited(
-        widget.store.setPlaybackPreferences(pref.copyWith(volume: latestVolume)),
+        widget.store.setPlaybackPreferences(
+          pref.copyWith(volume: latestVolume),
+        ),
       );
     }
     _switchingHintTimer?.cancel();
@@ -3025,7 +3040,9 @@ class PlayerScreenState extends State<PlayerScreen>
         (Object _) {},
       ),
     );
-    if (!widget.feed && _isDesktopWindowHost && _enteredDesktopFullscreenFromPlayer) {
+    if (!widget.feed &&
+        _isDesktopWindowHost &&
+        _enteredDesktopFullscreenFromPlayer) {
       unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
     } else if (!widget.feed && (_mobile || _television && Platform.isAndroid)) {
       unawaited(
@@ -3272,10 +3289,7 @@ class PlayerScreenState extends State<PlayerScreen>
       animation: Listenable.merge([widget.store, HongguoAccountSocial.shared]),
       builder: (context, _) {
         final social = HongguoAccountSocial.shared;
-        final creator = social
-            .snapshot(_detail.drama)
-            ?.creators
-            .firstOrNull;
+        final creator = social.snapshot(_detail.drama)?.creators.firstOrNull;
         final anchor = creator == null
             ? null
             : Anchor(
@@ -3287,93 +3301,89 @@ class PlayerScreenState extends State<PlayerScreen>
               );
         return StreamBuilder<bool>(
           stream: _player.stream.playing,
-          builder: (context, snapshot) => StreamBuilder<Duration>(
-            stream: _player.stream.position,
-            builder: (context, _) => FeedPlayerOverlay(
-              title: _detail.drama.title,
-              episodeText:
-                  '第 ${_detail.episodes[_index].number} 集 · 共 ${_detail.episodes.length} 集',
-              description: _detail.drama.description,
-              playing: _player.state.playing,
-              enabled: !_loading && _error == null,
-              following: widget.store.following(_detail.drama.id) != null,
-              danmakuEnabled: _danmakuEnabled,
-              position: _player.state.position,
-              duration: _player.state.duration,
-              isLiked: widget.store.isLiked(_detail.drama.id),
-              onLike: () {
-                widget.store.toggleLike(_detail.drama);
-                if (widget.store.usesAccountLibrary(_detail.drama.id)) {
-                  final ep = _detail.episodes[_index].number;
-                  final likeModel = HongguoAccountSocial.shared
-                      .snapshot(_detail.drama)
-                      ?.episode(ep);
-                  if (likeModel != null) {
-                    HongguoAccountSocial.shared.like(
-                      _detail.drama,
-                      likeModel,
-                      !likeModel.liked,
-                    );
-                  }
+          builder: (context, snapshot) => FeedPlayerOverlay(
+            title: _detail.drama.title,
+            episodeText:
+                '第 ${_detail.episodes[_index].number} 集 · 共 ${_detail.episodes.length} 集',
+            description: _detail.drama.description,
+            playing: _player.state.playing,
+            enabled: !_loading && _error == null,
+            following: widget.store.following(_detail.drama.id) != null,
+            danmakuEnabled: _danmakuEnabled,
+            position: _player.state.position,
+            positionStream: _player.stream.position,
+            duration: _player.state.duration,
+            isLiked: widget.store.isLiked(_detail.drama.id),
+            onLike: () {
+              widget.store.toggleLike(_detail.drama);
+              if (widget.store.usesAccountLibrary(_detail.drama.id)) {
+                final ep = _detail.episodes[_index].number;
+                final likeModel = HongguoAccountSocial.shared
+                    .snapshot(_detail.drama)
+                    ?.episode(ep);
+                if (likeModel != null) {
+                  HongguoAccountSocial.shared.like(
+                    _detail.drama,
+                    likeModel,
+                    !likeModel.liked,
+                  );
                 }
-              },
-              anchorName: anchor?.name ?? '',
-              isAnchorFollowed: creator?.following == true,
-              onToggleFollowAnchor:
-                  creator == null ||
-                      creator.following == null ||
-                      social.busy(_detail.drama) ||
-                      (!creator.canFollow && creator.following != true)
-                  ? null
-                  : () => unawaited(
-                      saveUserChange(
-                        context,
-                        () => social.follow(
-                          _detail.drama,
-                          creator,
-                          !creator.following!,
-                        ),
+              }
+            },
+            anchorName: anchor?.name ?? '',
+            isAnchorFollowed: creator?.following == true,
+            onToggleFollowAnchor:
+                creator == null ||
+                    creator.following == null ||
+                    social.busy(_detail.drama) ||
+                    (!creator.canFollow && creator.following != true)
+                ? null
+                : () => unawaited(
+                    saveUserChange(
+                      context,
+                      () => social.follow(
+                        _detail.drama,
+                        creator,
+                        !creator.following!,
                       ),
                     ),
-              onOpenAnchorDetail: anchor == null
-                  ? null
-                  : () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => AnchorDetailPage(
-                            anchor: anchor,
-                            repository: widget.repository,
-                            store: widget.store,
-                            initialDramas: [_detail.drama],
-                          ),
-                        ),
-                      );
-                    },
-              onTogglePlayback: _togglePlayback,
-              onSeek: (value) => unawaited(
-                _seekTo(
-                  Duration(
-                    milliseconds:
-                        (_player.state.duration.inMilliseconds * value).round(),
                   ),
+            onOpenAnchorDetail: anchor == null
+                ? null
+                : () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AnchorDetailPage(
+                          anchor: anchor,
+                          repository: widget.repository,
+                          store: widget.store,
+                          initialDramas: [_detail.drama],
+                        ),
+                      ),
+                    );
+                  },
+            onTogglePlayback: _togglePlayback,
+            onSeek: (value) => unawaited(
+              _seekTo(
+                Duration(
+                  milliseconds: (_player.state.duration.inMilliseconds * value)
+                      .round(),
                 ),
               ),
-              onFavorite: () => unawaited(
-                saveUserChange(
-                  context,
-                  () => widget.store.toggleFavorite(_detail.drama),
-                ),
-              ),
-              onEpisodes: () =>
-                  unawaited(_openPanel(PlayerMenuSection.episodes)),
-              onFullscreen: widget.onOpenFeedFullscreen != null
-                  ? () => widget.onOpenFeedFullscreen!(_index, _currentPosition)
-                  : _rotate,
-              onDetail: widget.onOpenDetail ?? () {},
-              onDanmaku: () => unawaited(_toggleDanmaku()),
-              onSettings: () =>
-                  unawaited(_openPanel(PlayerMenuSection.settings)),
             ),
+            onFavorite: () => unawaited(
+              saveUserChange(
+                context,
+                () => widget.store.toggleFavorite(_detail.drama),
+              ),
+            ),
+            onEpisodes: () => unawaited(_openPanel(PlayerMenuSection.episodes)),
+            onFullscreen: widget.onOpenFeedFullscreen != null
+                ? () => widget.onOpenFeedFullscreen!(_index, _currentPosition)
+                : _rotate,
+            onDetail: widget.onOpenDetail ?? () {},
+            onDanmaku: () => unawaited(_toggleDanmaku()),
+            onSettings: () => unawaited(_openPanel(PlayerMenuSection.settings)),
           ),
         );
       },

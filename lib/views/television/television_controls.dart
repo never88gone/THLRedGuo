@@ -70,9 +70,7 @@ class _TelevisionControlsState extends State<TelevisionControls> {
     super.initState();
     _visible = widget.showOnPlaybackReady;
     for (final stream in [
-      widget.player.stream.position,
       widget.player.stream.duration,
-      widget.player.stream.buffer,
       widget.player.stream.playing,
       widget.player.stream.buffering,
     ]) {
@@ -269,7 +267,14 @@ class _TelevisionControlsState extends State<TelevisionControls> {
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
-    for (final node in [_surface, _play, _episodes, _diary, _settings, _progress]) {
+    for (final node in [
+      _surface,
+      _play,
+      _episodes,
+      _diary,
+      _settings,
+      _progress,
+    ]) {
       node.dispose();
     }
     super.dispose();
@@ -279,7 +284,6 @@ class _TelevisionControlsState extends State<TelevisionControls> {
   Widget build(BuildContext context) {
     final state = widget.player.state;
     final duration = state.duration.inMilliseconds / 1000;
-    final position = state.position.inMilliseconds / 1000;
     return ExcludeFocus(
       excluding: !widget.enabled,
       child: Focus(
@@ -301,22 +305,54 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                      child: Text(
-                        _hudMessage ?? '${formatPosition(position)} / ${formatPosition(duration)}',
-                        style: const TextStyle(fontSize: 22, color: Colors.white, fontWeight: FontWeight.w600),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 14,
                       ),
+                      child: _hudMessage != null
+                          ? Text(
+                              _hudMessage!,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : StreamBuilder<Duration>(
+                              stream: widget.player.stream.position,
+                              initialData: state.position,
+                              builder: (context, snapshot) {
+                                final posSeconds =
+                                    (snapshot.data ?? state.position)
+                                        .inMilliseconds /
+                                    1000;
+                                return Text(
+                                  '${formatPosition(posSeconds)} / ${formatPosition(duration)}',
+                                  style: const TextStyle(
+                                    fontSize: 22,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              },
+                            ),
                     ),
                   ),
                 ),
               if (_visible && widget.enabled) ...[
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [AppColors.playerMaskTop, AppColors.transparent, AppColors.playerMaskBottom],
-                      stops: const [0.0, 0.4, 1.0],
+                const RepaintBoundary(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          AppColors.playerMaskTop,
+                          AppColors.transparent,
+                          AppColors.playerMaskBottom,
+                        ],
+                        stops: [0.0, 0.4, 1.0],
+                      ),
                     ),
                   ),
                 ),
@@ -338,7 +374,10 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                           widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -356,31 +395,11 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                         label: '播放进度，左右键快进或后退十秒',
                         focusNode: _progress,
                         onPressed: widget.onTogglePlayback,
-                        child: Column(
-                          children: [
-                            Stack(
-                              children: [
-                                LinearProgressIndicator(
-                                  value: duration > 0 ? (state.buffer.inMilliseconds / 1000 / duration).clamp(0, 1) : 0,
-                                  minHeight: 5,
-                                  color: AppColors.playerProgressBuffered,
-                                  backgroundColor: AppColors.playerProgressInactive,
-                                ),
-                                LinearProgressIndicator(
-                                  value: duration > 0 ? (position / duration).clamp(0, 1) : 0,
-                                  minHeight: 5,
-                                  backgroundColor: AppColors.transparent,
-                                ),
-                              ],
-                            ),
-                            Row(
-                              children: [
-                                Text('${formatPosition(position)} / ${formatPosition(duration)}', style: const TextStyle(fontSize: 16)),
-                                const Spacer(),
-                                Text('左右快进 · 确认暂停', style: TextStyle(fontSize: 14, color: AppColors.whiteWithAlpha(0.7))),
-                              ],
-                            ),
-                          ],
+                        child: RepaintBoundary(
+                          child: _TelevisionProgressContent(
+                            player: widget.player,
+                            durationSeconds: duration,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -397,7 +416,9 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                             RemoteButton(
                               key: const ValueKey('tv-play-pause'),
                               label: state.playing ? '暂停' : '播放',
-                              icon: state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                              icon: state.playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
                               focusNode: _play,
                               onPressed: () {
                                 widget.onTogglePlayback();
@@ -415,7 +436,8 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                               label: '选集',
                               icon: Icons.grid_view_rounded,
                               focusNode: _episodes,
-                              onPressed: () => _openPanel(widget.onEpisodes, _episodes),
+                              onPressed: () =>
+                                  _openPanel(widget.onEpisodes, _episodes),
                             ),
                             RemoteButton(
                               key: const ValueKey('tv-diary'),
@@ -441,10 +463,16 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                                 animation: widget.enhancement!,
                                 builder: (_, _) {
                                   final enhancement = widget.enhancement!;
-                                  if (!enhancement.canCompare) return const SizedBox.shrink();
+                                  if (!enhancement.canCompare) {
+                                    return const SizedBox.shrink();
+                                  }
                                   return RemoteButton(
-                                    key: const ValueKey('tv-enhancement-compare'),
-                                    label: enhancement.comparing ? '恢复增强' : '原画对比',
+                                    key: const ValueKey(
+                                      'tv-enhancement-compare',
+                                    ),
+                                    label: enhancement.comparing
+                                        ? '恢复增强'
+                                        : '原画对比',
                                     icon: Icons.compare_rounded,
                                     onPressed: () {
                                       unawaited(enhancement.toggleCompare());
@@ -459,7 +487,8 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                               label: '播放设置',
                               icon: Icons.tune_rounded,
                               focusNode: _settings,
-                              onPressed: () => _openPanel(widget.onSettings, _settings),
+                              onPressed: () =>
+                                  _openPanel(widget.onSettings, _settings),
                             ),
                           ],
                         ),
@@ -467,7 +496,10 @@ class _TelevisionControlsState extends State<TelevisionControls> {
                       const SizedBox(height: 6),
                       Text(
                         '控制条隐藏时：上/下键切集，左/右键快退快进，确认键呼出控制条',
-                        style: TextStyle(fontSize: 13, color: AppColors.whiteWithAlpha(0.7)),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.whiteWithAlpha(0.7),
+                        ),
                       ),
                     ],
                   ),
@@ -481,3 +513,106 @@ class _TelevisionControlsState extends State<TelevisionControls> {
   }
 }
 
+class _TelevisionProgressContent extends StatefulWidget {
+  const _TelevisionProgressContent({
+    required this.player,
+    required this.durationSeconds,
+  });
+
+  final Player player;
+  final double durationSeconds;
+
+  @override
+  State<_TelevisionProgressContent> createState() =>
+      _TelevisionProgressContentState();
+}
+
+class _TelevisionProgressContentState
+    extends State<_TelevisionProgressContent> {
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _bufferSub;
+  late Duration _position;
+  late Duration _buffer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncStateAndSubscriptions();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TelevisionProgressContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.player, widget.player)) {
+      _positionSub?.cancel();
+      _bufferSub?.cancel();
+      _syncStateAndSubscriptions();
+    }
+  }
+
+  void _syncStateAndSubscriptions() {
+    _position = widget.player.state.position;
+    _buffer = widget.player.state.buffer;
+    _positionSub = widget.player.stream.position.listen((value) {
+      if (!mounted || value == _position) return;
+      setState(() => _position = value);
+    });
+    _bufferSub = widget.player.stream.buffer.listen((value) {
+      if (!mounted || value == _buffer) return;
+      setState(() => _buffer = value);
+    });
+  }
+
+  @override
+  void dispose() {
+    _positionSub?.cancel();
+    _bufferSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = widget.durationSeconds;
+    final positionSeconds = _position.inMilliseconds / 1000;
+    final bufferedSeconds = _buffer.inMilliseconds / 1000;
+    return Column(
+      children: [
+        Stack(
+          children: [
+            LinearProgressIndicator(
+              value: duration > 0
+                  ? (bufferedSeconds / duration).clamp(0, 1)
+                  : 0,
+              minHeight: 5,
+              color: AppColors.playerProgressBuffered,
+              backgroundColor: AppColors.playerProgressInactive,
+            ),
+            LinearProgressIndicator(
+              value: duration > 0
+                  ? (positionSeconds / duration).clamp(0, 1)
+                  : 0,
+              minHeight: 5,
+              backgroundColor: AppColors.transparent,
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Text(
+              '${formatPosition(positionSeconds)} / ${formatPosition(duration)}',
+              style: const TextStyle(fontSize: 16),
+            ),
+            const Spacer(),
+            Text(
+              '左右快进 · 确认暂停',
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.whiteWithAlpha(0.7),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

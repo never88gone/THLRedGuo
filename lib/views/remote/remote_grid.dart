@@ -57,7 +57,7 @@ class _RemoteGridState extends State<RemoteGrid> {
     }
   }
 
-  void _focusAt(int index) {
+  void _focusAt(int index, {bool immediate = false}) {
     final generation = ++_generation;
     _target = widget.itemKeys[index];
     final node = _node(index);
@@ -87,12 +87,12 @@ class _RemoteGridState extends State<RemoteGrid> {
           0.0,
           _scroll.position.maxScrollExtent,
         );
-        if (node.context == null) {
+        if (immediate || node.context == null) {
           _scroll.jumpTo(clamped);
         } else if ((clamped - currentOffset).abs() > 1.0) {
           _scroll.animateTo(
             clamped,
-            duration: const Duration(milliseconds: 180),
+            duration: const Duration(milliseconds: 90),
             curve: Curves.easeOutCubic,
           );
         }
@@ -169,22 +169,21 @@ class _RemoteGridState extends State<RemoteGrid> {
     if (next < 0 || next >= widget.itemKeys.length) {
       return KeyEventResult.ignored;
     }
-    _focusAt(next);
+    _focusAt(next, immediate: event is KeyRepeatEvent);
     return KeyEventResult.handled;
   }
 
   @override
   void didUpdateWidget(covariant RemoteGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final removed = _nodes.keys
-        .where((key) => !widget.itemKeys.contains(key))
-        .toList();
+    final keySet = widget.itemKeys.toSet();
+    final removed = _nodes.keys.where((key) => !keySet.contains(key)).toList();
     final restore = removed.any((key) => _nodes[key]!.hasFocus);
     final index = oldWidget.itemKeys.indexOf(_focused ?? '');
     for (final key in removed) {
       _nodes.remove(key)?.dispose();
     }
-    if (_focused != null && !widget.itemKeys.contains(_focused)) {
+    if (_focused != null && !keySet.contains(_focused)) {
       _focused = null;
       _target = null;
       _generation++;

@@ -111,9 +111,7 @@ class _PlayerControlsState extends State<PlayerControls> {
     super.initState();
     _visible = widget.showOnPlaybackReady;
     for (final stream in [
-      widget.player.stream.position,
       widget.player.stream.duration,
-      widget.player.stream.buffer,
       widget.player.stream.playing,
       widget.player.stream.buffering,
       widget.player.stream.volume,
@@ -222,12 +220,6 @@ class _PlayerControlsState extends State<PlayerControls> {
     final duration = state.duration.inMilliseconds > 0
         ? state.duration.inMilliseconds / 1000
         : 0.0;
-    final position = state.position.inMilliseconds > 0
-        ? state.position.inMilliseconds / 1000
-        : 0.0;
-    final buffered = state.buffer.inMilliseconds > 0
-        ? state.buffer.inMilliseconds / 1000
-        : 0.0;
 
     return Focus(
       autofocus: false,
@@ -242,8 +234,11 @@ class _PlayerControlsState extends State<PlayerControls> {
                 key: const ValueKey('player-gesture-surface'),
                 behavior: HitTestBehavior.opaque,
                 onPointerSignal: (event) {
-                  if (event is PointerScrollEvent && AppLayout.isDesktop(context)) {
-                    widget.interactions.handleScrollVolume(event.scrollDelta.dy);
+                  if (event is PointerScrollEvent &&
+                      AppLayout.isDesktop(context)) {
+                    widget.interactions.handleScrollVolume(
+                      event.scrollDelta.dy,
+                    );
                   }
                 },
                 onPointerDown: (event) {
@@ -365,62 +360,78 @@ class _PlayerControlsState extends State<PlayerControls> {
                         offset: _visible ? Offset.zero : const Offset(0, 0.4),
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeInOut,
-                        child: PlayerBottomBarView(
-                          constraints: constraints,
-                          fullscreen: widget.fullscreen,
-                          swipeEnabled: widget.swipeEnabled,
-                          enabled: widget.enabled,
-                          speed: widget.speed,
-                          qualityLabel: widget.qualityLabel,
-                          duration: duration,
-                          position: position,
-                          buffered: buffered,
-                          seekValue: _seekValue,
-                          volume: state.volume,
-                          backgroundAudio: widget.backgroundAudio,
-                          onToggleBackgroundAudio: widget.onToggleBackgroundAudio,
-                          onDismiss: _hide,
-                          onVolumeChange: widget.enabled
-                              ? (val) {
-                                  widget.interactions.setVolumeDirect(val);
-                                  _show();
-                                }
-                              : null,
-                          onToggleMute: widget.enabled
-                              ? () {
-                                  widget.interactions.toggleMute();
-                                  _show();
-                                }
-                              : null,
-                          onSpeed: () => _panel(widget.onSpeed),
-                          onQuality: () => _panel(widget.onQuality),
-                          onFullscreen: widget.onFullscreen,
-                          desktopFullscreen: widget.desktopFullscreen,
-                          onDesktopFullscreen: widget.onDesktopFullscreen,
-                          onEpisodes: () => _panel(widget.onEpisodes),
-                          onComments: widget.onComments != null
-                              ? () => _panel(widget.onComments!)
-                              : null,
-                          onPush: widget.onPush != null
-                              ? () => _panel(widget.onPush!)
-                              : null,
-                          onPictureInPicture: widget.onPictureInPicture != null
-                              ? () => _panel(widget.onPictureInPicture!)
-                              : null,
-                          pictureInPictureRequested:
-                              widget.pictureInPictureRequested,
-                          onSeekStart: (_) {
-                            _hideTimer?.cancel();
-                          },
-                          onSeekChange: (val) {
-                            _hideTimer?.cancel();
-                            setState(() => _seekValue = val);
-                          },
-                          onSeekEnd: (val) {
-                            _seekTo(Duration(milliseconds: (val * 1000).toInt()));
-                            setState(() => _seekValue = null);
-                            _scheduleHide();
-                          },
+                        child: RepaintBoundary(
+                          child: _PlayerProgressScope(
+                            player: widget.player,
+                            active: _visible || _seekValue != null,
+                            builder: (context, position, buffered) =>
+                                PlayerBottomBarView(
+                                  constraints: constraints,
+                                  fullscreen: widget.fullscreen,
+                                  swipeEnabled: widget.swipeEnabled,
+                                  enabled: widget.enabled,
+                                  speed: widget.speed,
+                                  qualityLabel: widget.qualityLabel,
+                                  duration: duration,
+                                  position: position,
+                                  buffered: buffered,
+                                  seekValue: _seekValue,
+                                  volume: state.volume,
+                                  backgroundAudio: widget.backgroundAudio,
+                                  onToggleBackgroundAudio:
+                                      widget.onToggleBackgroundAudio,
+                                  onDismiss: _hide,
+                                  onVolumeChange: widget.enabled
+                                      ? (val) {
+                                          widget.interactions.setVolumeDirect(
+                                            val,
+                                          );
+                                          _show();
+                                        }
+                                      : null,
+                                  onToggleMute: widget.enabled
+                                      ? () {
+                                          widget.interactions.toggleMute();
+                                          _show();
+                                        }
+                                      : null,
+                                  onSpeed: () => _panel(widget.onSpeed),
+                                  onQuality: () => _panel(widget.onQuality),
+                                  onFullscreen: widget.onFullscreen,
+                                  desktopFullscreen: widget.desktopFullscreen,
+                                  onDesktopFullscreen:
+                                      widget.onDesktopFullscreen,
+                                  onEpisodes: () => _panel(widget.onEpisodes),
+                                  onComments: widget.onComments != null
+                                      ? () => _panel(widget.onComments!)
+                                      : null,
+                                  onPush: widget.onPush != null
+                                      ? () => _panel(widget.onPush!)
+                                      : null,
+                                  onPictureInPicture:
+                                      widget.onPictureInPicture != null
+                                      ? () => _panel(widget.onPictureInPicture!)
+                                      : null,
+                                  pictureInPictureRequested:
+                                      widget.pictureInPictureRequested,
+                                  onSeekStart: (_) {
+                                    _hideTimer?.cancel();
+                                  },
+                                  onSeekChange: (val) {
+                                    _hideTimer?.cancel();
+                                    setState(() => _seekValue = val);
+                                  },
+                                  onSeekEnd: (val) {
+                                    _seekTo(
+                                      Duration(
+                                        milliseconds: (val * 1000).toInt(),
+                                      ),
+                                    );
+                                    setState(() => _seekValue = null);
+                                    _scheduleHide();
+                                  },
+                                ),
+                          ),
                         ),
                       ),
                     ],
@@ -436,3 +447,83 @@ class _PlayerControlsState extends State<PlayerControls> {
   }
 }
 
+class _PlayerProgressScope extends StatefulWidget {
+  const _PlayerProgressScope({
+    required this.player,
+    required this.active,
+    required this.builder,
+  });
+
+  final Player player;
+  final bool active;
+  final Widget Function(
+    BuildContext context,
+    double positionSeconds,
+    double bufferedSeconds,
+  )
+  builder;
+
+  @override
+  State<_PlayerProgressScope> createState() => _PlayerProgressScopeState();
+}
+
+class _PlayerProgressScopeState extends State<_PlayerProgressScope> {
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _bufferSub;
+  late Duration _position;
+  late Duration _buffer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncStreams();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PlayerProgressScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.player, widget.player) ||
+        oldWidget.active != widget.active) {
+      _cancelStreams();
+      _syncStreams();
+    }
+  }
+
+  void _syncStreams() {
+    _position = widget.player.state.position;
+    _buffer = widget.player.state.buffer;
+    if (!widget.active) return;
+    _positionSub = widget.player.stream.position.listen((value) {
+      if (!mounted || value == _position) return;
+      setState(() => _position = value);
+    });
+    _bufferSub = widget.player.stream.buffer.listen((value) {
+      if (!mounted || value == _buffer) return;
+      setState(() => _buffer = value);
+    });
+  }
+
+  void _cancelStreams() {
+    _positionSub?.cancel();
+    _positionSub = null;
+    _bufferSub?.cancel();
+    _bufferSub = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelStreams();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final position = _position.inMilliseconds > 0
+        ? _position.inMilliseconds / 1000
+        : 0.0;
+    final buffered = _buffer.inMilliseconds > 0
+        ? _buffer.inMilliseconds / 1000
+        : 0.0;
+    return widget.builder(context, position, buffered);
+  }
+}

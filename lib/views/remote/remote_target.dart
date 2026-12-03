@@ -16,6 +16,7 @@ class RemoteTarget extends StatefulWidget {
     this.padding = const EdgeInsets.all(4),
     this.borderWidth = 3,
     this.outlined = false,
+    this.ensureVisibleOnFocus = true,
   });
   final Widget child;
   final VoidCallback? onPressed;
@@ -28,6 +29,7 @@ class RemoteTarget extends StatefulWidget {
   final EdgeInsetsGeometry padding;
   final double borderWidth;
   final bool outlined;
+  final bool ensureVisibleOnFocus;
 
   @override
   State<RemoteTarget> createState() => _RemoteTargetState();
@@ -55,14 +57,16 @@ class _RemoteTargetState extends State<RemoteTarget> {
       }
       if (focused) {
         widget.onFocus?.call();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _focused) {
-            Scrollable.ensureVisible(
-              context,
-              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-            );
-          }
-        });
+        if (widget.ensureVisibleOnFocus) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _focused) {
+              Scrollable.ensureVisible(
+                context,
+                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              );
+            }
+          });
+        }
       }
     },
     child: Semantics(
@@ -77,9 +81,7 @@ class _RemoteTargetState extends State<RemoteTarget> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onPressed,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            padding: widget.padding,
+          child: DecoratedBox(
             decoration: BoxDecoration(
               color: widget.selected
                   ? Theme.of(context).colorScheme.primaryContainer
@@ -100,7 +102,10 @@ class _RemoteTargetState extends State<RemoteTarget> {
                 width: widget.borderWidth,
               ),
             ),
-            child: ExcludeFocus(child: widget.child),
+            child: Padding(
+              padding: widget.padding,
+              child: RepaintBoundary(child: ExcludeFocus(child: widget.child)),
+            ),
           ),
         ),
       ),

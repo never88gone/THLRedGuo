@@ -74,6 +74,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   Timer? _debounce;
+  Timer? _metadataBatchTimer;
+  final _pendingMetadataUpdates = <String, Drama>{};
   late SourceSite _source;
   bool _allSources = false;
   List<Drama> _items = [];
@@ -97,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _sourceSignature = '';
   bool _catalogLoadScheduled = false;
   bool _switchingSource = false;
+  bool _catalogRequested = false;
 
   List<SourceGroup> get _sourceGroups {
     return SourceGroup.fromSources(widget.store.sources);
@@ -188,6 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     if (_hasNoSourcePlugins) {
+      _catalogRequested = false;
       setState(() {
         _items = [];
         _hasMore = false;
@@ -205,10 +209,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ? activeJsId
               : (visible.isNotEmpty ? visible.first.id : ''));
 
-    // 当前已处于目标数据源，若可用源列表签名发生变化或之前未加载数据则刷新并重载
+    // 当前已处于目标数据源，若可用源列表签名发生变化或尚未发起首次加载则刷新并重载
     if (_source.id == targetSourceId) {
-      if (signature != _sourceSignature || (_items.isEmpty && !_loadingMore)) {
+      if (signature != _sourceSignature ||
+          (!_catalogRequested &&
+              !_loading &&
+              !_loadingMore &&
+              _items.isEmpty &&
+              _error == null)) {
         _sourceSignature = signature;
+        _catalogRequested = true;
         setState(() {
           _loading = true;
         });
@@ -438,6 +448,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_isSourceInitializing) {
       _loading = true;
     } else if (!_hasNoSourcePlugins) {
+      _catalogRequested = true;
       _load(useCache: true);
       _loadCategories();
     } else {
@@ -457,6 +468,7 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_browser.cancel());
     unawaited(widget.repository.cancelSuggestions());
     _debounce?.cancel();
+    _metadataBatchTimer?.cancel();
     _search.dispose();
     _scroll.removeListener(_onCatalogScroll);
     _scroll.dispose();
@@ -510,13 +522,27 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     _browser.updateDrama(drama);
-    setState(() {
-      _items = [
-        for (final item in _items)
-          item.id == drama.id ? item.merge(drama) : item,
-      ];
-    });
+    _pendingMetadataUpdates[drama.id] = drama;
     unawaited(saveUserChange(context, () => widget.store.refreshDrama(drama)));
+    if (_metadataBatchTimer != null) return;
+    _metadataBatchTimer = Timer(const Duration(milliseconds: 80), () {
+      _metadataBatchTimer = null;
+      if (!mounted || _pendingMetadataUpdates.isEmpty) return;
+      final updates = Map<String, Drama>.from(_pendingMetadataUpdates);
+      _pendingMetadataUpdates.clear();
+      var changed = false;
+      final updatedItems = List<Drama>.of(_items);
+      for (var i = 0; i < updatedItems.length; i++) {
+        final update = updates[updatedItems[i].id];
+        if (update != null) {
+          updatedItems[i] = updatedItems[i].merge(update);
+          changed = true;
+        }
+      }
+      if (changed) {
+        setState(() => _items = updatedItems);
+      }
+    });
   }
 
   Future<void> _load({
@@ -528,6 +554,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_showRecommendations) return;
     if (more && (_loading || _loadingMore || !_hasMore)) return;
     final generation = ++_generation;
+    _catalogRequested = true;
     final group = _group;
     final query = _onlineSearch ? _search.text.trim() : '';
     setState(() {
@@ -565,9 +592,14 @@ class _HomeScreenState extends State<HomeScreen> {
           _onCatalogScroll();
         }
       });
-      unawaited(
-        saveUserChange(context, () => widget.store.refreshDramas(result.items)),
-      );
+      if (result.items.isNotEmpty) {
+        unawaited(
+          saveUserChange(
+            context,
+            () => widget.store.refreshDramas(result.items),
+          ),
+        );
+      }
     }
 
     try {
@@ -610,7 +642,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_switchingSource) return;
     _switchingSource = true;
+    _catalogRequested = true;
     _debounce?.cancel();
+    unawaited(_browser.cancel());
     _search.clear();
     setState(() {
       _showRecommendations = false;
@@ -800,6 +834,7 @@ class _HomeScreenState extends State<HomeScreen> {
       repository: widget.repository,
       focusNode: focusNode,
       onFocus: onFocus,
+      ensureVisibleOnFocus: focusNode == null,
       onTap: () => _selectionMode ? _selectDrama(drama) : _openDrama(drama),
       onLongPress: canSelect ? () => _selectDrama(drama) : null,
       onMore: () => _dramaActions(drama),
@@ -847,10 +882,8 @@ class _HomeScreenState extends State<HomeScreen> {
       Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => AboutPage(
-            store: widget.store,
-            repository: widget.repository,
-          ),
+          builder: (_) =>
+              AboutPage(store: widget.store, repository: widget.repository),
         ),
       );
     }
@@ -1363,7 +1396,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     onChangeGroup: _changeGroup,
                     onChooseCatalogView: _chooseCatalogView,
                     onOpenRankings: _openRankings,
-                    onStartSelection: () => setState(() => _selectionMode = true),
+                    onStartSelection: () =>
+                        setState(() => _selectionMode = true),
                     onToggleSearch: _toggleSearch,
                     onRefreshCatalog: _refreshCatalog,
                     onMoreAction: _handleHomeMoreAction,
@@ -1501,24 +1535,25 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-          bottomNavigationBar: desktop || television
-              ? null
-              : _selectionMode
-              ? _selectionBar()
-              : AppBottomNavigation(
-                  selectedIndex: navIndex,
-                  onDestinationSelected: (index) =>
-                      _onNavSelected(destinations[index].$1),
-                  destinations: [
-                    for (final item in destinations)
-                      NavigationDestination(
-                        icon: Icon(item.$2),
-                        selectedIcon: Icon(item.$3),
-                        label: item.$4,
-                      ),
-                  ],
-                ),
-        ));
+            bottomNavigationBar: desktop || television
+                ? null
+                : _selectionMode
+                ? _selectionBar()
+                : AppBottomNavigation(
+                    selectedIndex: navIndex,
+                    onDestinationSelected: (index) =>
+                        _onNavSelected(destinations[index].$1),
+                    destinations: [
+                      for (final item in destinations)
+                        NavigationDestination(
+                          icon: Icon(item.$2),
+                          selectedIcon: Icon(item.$3),
+                          label: item.$4,
+                        ),
+                    ],
+                  ),
+          ),
+        );
         if (!television && !_selectionMode) return scaffold;
         return PopScope(
           canPop:

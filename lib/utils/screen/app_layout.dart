@@ -54,6 +54,7 @@ class AppDevice {
   final String version;
   static const channel = MethodChannel('duanju/device');
   static bool isPadDevice = false;
+  static bool isTelevisionDevice = false;
 
   static Future<AppDevice> detect({
     AppDevice fallback = const AppDevice(),
@@ -61,6 +62,7 @@ class AppDevice {
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
       isPadDevice = false;
+      isTelevisionDevice = false;
       return const AppDevice();
     }
     try {
@@ -81,6 +83,7 @@ class AppDevice {
         }
       }
       isPadDevice = isPad;
+      isTelevisionDevice = television;
       final version = data?['version'];
       return AppDevice(
         television: television,
@@ -111,7 +114,9 @@ class AppDevice {
   static Future<void> setBrightness(double brightness) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      await channel.invokeMethod('setBrightness', {'brightness': brightness.clamp(0.01, 1.0)});
+      await channel.invokeMethod('setBrightness', {
+        'brightness': brightness.clamp(0.01, 1.0),
+      });
     } catch (_) {}
   }
 
@@ -147,6 +152,7 @@ class AppLayout extends InheritedWidget {
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.linux;
   }
+
   static String versionOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppLayout>()?.version ??
       appVersion;

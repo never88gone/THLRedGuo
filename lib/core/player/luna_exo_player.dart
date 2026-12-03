@@ -147,6 +147,10 @@ class LunaExoPlayer implements Player {
     state = const PlayerState().copyWith(volume: 100.0);
   }
 
+  static final HttpClient _sniffClient = HttpClient()
+    ..connectionTimeout = const Duration(milliseconds: 1500)
+    ..idleTimeout = const Duration(seconds: 8);
+
   VideoPlayerController? _controller;
   final Duration initializationTimeout;
   VoidCallback? _valueListener;
@@ -301,6 +305,7 @@ class LunaExoPlayer implements Player {
             ready.complete();
           }
         }
+
         bufSub = native.stream.buffering.listen((_) => check());
         paramSub = native.stream.videoParams.listen((_) => check());
         check();
@@ -329,6 +334,7 @@ class LunaExoPlayer implements Player {
             ready.complete();
           }
         }
+
         c.addListener(listener);
         await ready.future.timeout(
           const Duration(milliseconds: 400),
@@ -382,9 +388,7 @@ class LunaExoPlayer implements Player {
       native,
       configuration: kit.VideoControllerConfiguration(
         enableHardwareAcceleration: hwdec,
-        hwdec: hwdec
-            ? (Platform.isAndroid ? null : 'videotoolbox')
-            : 'no',
+        hwdec: hwdec ? (Platform.isAndroid ? null : 'videotoolbox') : 'no',
       ),
     );
     WidgetsBinding.instance.scheduleFrame();
@@ -420,7 +424,9 @@ class LunaExoPlayer implements Player {
         }
         if (buffering) {
           _bufferingEventsCount++;
-          DiaryService.add('[MediaKit] 发生缓冲卡顿等待 (累计卡顿: $_bufferingEventsCount 次)');
+          DiaryService.add(
+            '[MediaKit] 发生缓冲卡顿等待 (累计卡顿: $_bufferingEventsCount 次)',
+          );
         }
         state = native.state;
         _safeAdd(stream.bufferingController, buffering);
@@ -517,7 +523,10 @@ class LunaExoPlayer implements Player {
         await backend.setProperty('vd-lavc-threads', '4');
         await backend.setProperty('demuxer-readahead-secs', '20');
         await backend.setProperty('demuxer-max-bytes', '${32 * 1024 * 1024}');
-        await backend.setProperty('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
+        await backend.setProperty(
+          'demuxer-max-back-bytes',
+          '${8 * 1024 * 1024}',
+        );
         await backend.setProperty('scale', 'bilinear');
         await backend.setProperty('cscale', 'bilinear');
         await backend.setProperty('dscale', 'bilinear');
@@ -552,6 +561,7 @@ class LunaExoPlayer implements Player {
               ready.complete();
             }
           }
+
           paramSub = native.stream.videoParams.listen((_) => check());
           check();
           await ready.future.timeout(
@@ -659,22 +669,27 @@ class LunaExoPlayer implements Player {
             uri.host == '::1') &&
         uri.path.endsWith('.mp4');
 
-    // 先完成耗时且不占用硬件解码器的 HTTP 流嗅探，避免在等待探测期间拆毁旧画面引发黑屏
-    if (isLoopbackStream) {
-      confirmedMp4 = true;
+    final lowerPath = uri?.path.toLowerCase() ?? '';
+    final isKnownContainer =
+        lowerPath.endsWith('.mp4') ||
+        lowerPath.endsWith('.mkv') ||
+        lowerPath.endsWith('.mov') ||
+        lowerPath.endsWith('.webm') ||
+        lowerPath.endsWith('.flv');
+    if (isLoopbackStream || isKnownContainer) {
+      confirmedMp4 = lowerPath.endsWith('.mp4') || isLoopbackStream;
       isHls = false;
     } else if (!isHls &&
         uri != null &&
         (uri.scheme == 'http' || uri.scheme == 'https')) {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(milliseconds: 1500);
       try {
         await (() async {
-          final req = await client.getUrl(uri);
+          final req = await _sniffClient.getUrl(uri);
           headers.forEach((k, v) => req.headers.set(k, v));
           req.headers.set('Range', 'bytes=0-512');
           final resp = await req.close();
-          final cType = resp.headers.contentType?.toString().toLowerCase() ?? '';
+          final cType =
+              resp.headers.contentType?.toString().toLowerCase() ?? '';
           final chunks = await resp.take(1).toList();
           final firstChunk = chunks.isNotEmpty
               ? String.fromCharCodes(chunks.first)
@@ -694,8 +709,6 @@ class LunaExoPlayer implements Player {
         })().timeout(const Duration(milliseconds: 1800));
       } catch (e) {
         DiaryService.add('[Sniff] 探测警告 (非致命): $e');
-      } finally {
-        client.close(force: true);
       }
     }
 
@@ -885,7 +898,7 @@ class LunaExoPlayer implements Player {
     _positionPollTimer?.cancel();
     _positionPollTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       final c = _controller;
-      if (c == null || !c.value.isInitialized) return;
+      if (c == null || !c.value.isInitialized || !c.value.isPlaying) return;
       final pos = c.value.position;
       if (_pendingSeekSequence == 0 && pos != state.position) {
         state = state.copyWith(position: pos);
@@ -969,12 +982,17 @@ class LunaExoPlayer implements Player {
     _consecutiveZeroSizeTicks = 0;
     if (!hwdec) return;
 
-    _watchdogTimer = Timer.periodic(const Duration(milliseconds: 1000), (timer) async {
-      if (_disposed || generation != _openGeneration || !identical(native, _streamPlayer)) {
+    _watchdogTimer = Timer.periodic(const Duration(milliseconds: 1000), (
+      timer,
+    ) async {
+      if (_disposed ||
+          generation != _openGeneration ||
+          !identical(native, _streamPlayer)) {
         timer.cancel();
         return;
       }
-      if (native.state.playing && native.state.position > const Duration(seconds: 1)) {
+      if (native.state.playing &&
+          native.state.position > const Duration(seconds: 1)) {
         final w = native.state.videoParams.w ?? 0;
         final h = native.state.videoParams.h ?? 0;
         if (w == 0 || h == 0) {
@@ -1042,7 +1060,9 @@ class LunaExoPlayer implements Player {
     final native = _streamPlayer;
     final c = _controller;
     final isStream = native != null;
-    final engine = isStream ? 'MediaKit (libmpv)' : 'ExoPlayer (AndroidX Media3)';
+    final engine = isStream
+        ? 'MediaKit (libmpv)'
+        : 'ExoPlayer (AndroidX Media3)';
 
     String decoder = '未知';
     bool hwActive = false;
@@ -1061,25 +1081,30 @@ class LunaExoPlayer implements Player {
 
       if (native.platform is NativePlayer) {
         final backend = native.platform as NativePlayer;
-        final mpvCodec = _readMpvString(backend, 'video-codec') ??
+        final mpvCodec =
+            _readMpvString(backend, 'video-codec') ??
             _readMpvString(backend, 'video-format');
         if (mpvCodec != null && mpvCodec.isNotEmpty) {
           decoder = mpvCodec;
         }
         final hwdecCurrent = _readMpvString(backend, 'hwdec-current');
-        if (hwdecCurrent != null && hwdecCurrent != 'no' && hwdecCurrent.isNotEmpty) {
+        if (hwdecCurrent != null &&
+            hwdecCurrent != 'no' &&
+            hwdecCurrent.isNotEmpty) {
           hwActive = true;
           decoder = '$decoder ($hwdecCurrent)';
         } else {
           hwActive = false;
           decoder = '$decoder (software)';
         }
-        final dropStr = _readMpvString(backend, 'decoder-frame-drop-count') ??
+        final dropStr =
+            _readMpvString(backend, 'decoder-frame-drop-count') ??
             _readMpvString(backend, 'frame-drop-count');
         if (dropStr != null) {
           dropped = int.tryParse(dropStr) ?? 0;
         }
-        final fpsStr = _readMpvString(backend, 'container-fps') ??
+        final fpsStr =
+            _readMpvString(backend, 'container-fps') ??
             _readMpvString(backend, 'estimated-vf-fps');
         if (fpsStr != null) {
           fps = double.tryParse(fpsStr);
@@ -1114,10 +1139,14 @@ class LunaExoPlayer implements Player {
       requestedQuality: requestedQuality,
       actualQuality: actualQuality,
       availableQualities: availableQualities,
-      isEncrypted: streamingDecryption ||
+      isEncrypted:
+          streamingDecryption ||
           (mediaUri.contains('crypto') ||
               (c == null &&
-                  _currentMedia?.extras?['decryptionKey']?.toString().isNotEmpty == true)),
+                  _currentMedia?.extras?['decryptionKey']
+                          ?.toString()
+                          .isNotEmpty ==
+                      true)),
       mediaHost: mediaHost ?? (Uri.tryParse(mediaUri)?.host),
       timestamp: DateTime.now(),
     );
@@ -1147,7 +1176,9 @@ class LunaExoPlayer implements Player {
     if (v.isBuffering != state.buffering) {
       if (v.isBuffering) {
         _bufferingEventsCount++;
-        DiaryService.add('[ExoPlayer] 发生缓冲卡顿等待 (累计卡顿: $_bufferingEventsCount 次)');
+        DiaryService.add(
+          '[ExoPlayer] 发生缓冲卡顿等待 (累计卡顿: $_bufferingEventsCount 次)',
+        );
       }
       DiaryService.add('[ExoPlayer] isBuffering 变为: ${v.isBuffering}');
       state = state.copyWith(buffering: v.isBuffering);
@@ -1523,8 +1554,5 @@ final Expando<Map<String, dynamic>> _androidCodecDiagCache =
   ];
   final envLabel = envParts.isEmpty ? '' : ' [${envParts.join(' · ')}]';
   final codecLabel = codecParts.isEmpty ? '' : ' (${codecParts.join(' / ')})';
-  return (
-    decoder: 'MediaCodec$envLabel$codecLabel',
-    hwActive: hwActive,
-  );
+  return (decoder: 'MediaCodec$envLabel$codecLabel', hwActive: hwActive);
 }

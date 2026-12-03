@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/views/drama/cached_cover_image.dart';
@@ -24,6 +25,7 @@ class DramaCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final television = AppLayout.isTelevision(context);
     final colors = Theme.of(context).colorScheme;
     final placeholder = Container(
       decoration: BoxDecoration(
@@ -42,22 +44,23 @@ class DramaCover extends StatelessWidget {
       ),
     );
 
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
+    return RepaintBoundary(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
             color: colors.outlineVariant.withValues(alpha: 0.25),
             width: 0.8,
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.black24,
-              blurRadius: 10,
-              offset: Offset(0, 4),
-            ),
-          ],
+          boxShadow: television
+              ? null
+              : const [
+                  BoxShadow(
+                    color: AppColors.black24,
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                  ),
+                ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
@@ -95,10 +98,7 @@ class DramaCover extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: AppColors.black60,
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: AppColors.white15,
-                        width: 0.6,
-                      ),
+                      border: Border.all(color: AppColors.white15, width: 0.6),
                     ),
                     child: Text(
                       '共 ${drama.episodes} 集',
@@ -123,13 +123,15 @@ class DramaCover extends StatelessWidget {
                     decoration: BoxDecoration(
                       gradient: AppGradients.gold,
                       borderRadius: BorderRadius.circular(6),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: AppColors.goldTagBg,
-                          blurRadius: 8,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
+                      boxShadow: television
+                          ? null
+                          : const [
+                              BoxShadow(
+                                color: AppColors.goldTagBg,
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                     ),
                     child: const Text(
                       'VIP',

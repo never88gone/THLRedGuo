@@ -117,6 +117,7 @@ class DramaTile extends StatelessWidget {
     this.onLongPress,
     this.heroTag,
     this.compact = false,
+    this.ensureVisibleOnFocus = true,
   });
   final Drama drama;
   final AppRepository repository;
@@ -131,6 +132,7 @@ class DramaTile extends StatelessWidget {
   final VoidCallback? onLongPress;
   final String? heroTag;
   final bool compact;
+  final bool ensureVisibleOnFocus;
 
   static double titleHeight(BuildContext context, {bool compact = false}) {
     final television = AppLayout.isTelevision(context);
@@ -167,6 +169,12 @@ class DramaTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final television = AppLayout.isTelevision(context);
     final useCompact = compact && !television;
+    final cover = DramaCover(
+      drama: drama,
+      repository: repository,
+      radius: useCompact ? 10 : 14,
+      showEpisodeCount: badge == null || badge!.isEmpty,
+    );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -175,15 +183,12 @@ class DramaTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Hero(
-                tag: heroTag ?? 'drama-cover-${drama.id}',
-                child: DramaCover(
-                  drama: drama,
-                  repository: repository,
-                  radius: useCompact ? 10 : 14,
-                  showEpisodeCount: badge == null || badge!.isEmpty,
-                ),
-              ),
+              television
+                  ? cover
+                  : Hero(
+                      tag: heroTag ?? 'drama-cover-${drama.id}',
+                      child: cover,
+                    ),
               if (badge != null && badge!.isNotEmpty)
                 Positioned(
                   left: 6,
@@ -284,6 +289,7 @@ class DramaTile extends StatelessWidget {
           onFocus: onFocus,
           onPressed: onTap,
           selected: selected ?? false,
+          ensureVisibleOnFocus: ensureVisibleOnFocus,
           label:
               '${drama.title}，${drama.episodes}集${badge == null ? '' : '，$badge'}',
           child: content,

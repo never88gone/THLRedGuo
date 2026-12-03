@@ -68,9 +68,7 @@ class PlayerCenterView extends StatelessWidget {
             isPrimary: true,
             isDesktop: desktop,
             // 播放图标为三角形，视觉重心略偏左，微调向右偏移实现真正绝对居中平衡
-            iconOffset: playing
-                ? Offset.zero
-                : Offset(desktop ? 2.0 : 1.5, 0),
+            iconOffset: playing ? Offset.zero : Offset(desktop ? 2.0 : 1.5, 0),
             onPressed: onTogglePlayback,
           ),
           if (showSkip) ...[
@@ -190,6 +188,24 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
       borderWidth = _isHovered && widget.isDesktop ? 1.0 : 0.8;
     }
 
+    final television = AppLayout.isTelevision(context);
+    final lightweight =
+        television || Theme.of(context).platform == TargetPlatform.android;
+    final buttonSurface = Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: lightweight ? bgColor.withValues(alpha: 0.72) : bgColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: borderColor, width: borderWidth),
+      ),
+      alignment: Alignment.center,
+      child: Transform.translate(
+        offset: widget.iconOffset,
+        child: Icon(widget.icon, size: widget.iconSize, color: AppColors.white),
+      ),
+    );
+
     final buttonContent = AnimatedScale(
       scale: scale,
       duration: const Duration(milliseconds: 140),
@@ -202,35 +218,15 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
           height: widget.size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            boxShadow: shadows,
+            boxShadow: lightweight ? null : shadows,
           ),
           child: ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOutCubic,
-                width: widget.size,
-                height: widget.size,
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: borderColor,
-                    width: borderWidth,
+            child: lightweight
+                ? buttonSurface
+                : BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: buttonSurface,
                   ),
-                ),
-                alignment: Alignment.center,
-                child: Transform.translate(
-                  offset: widget.iconOffset,
-                  child: Icon(
-                    widget.icon,
-                    size: widget.iconSize,
-                    color: AppColors.white,
-                  ),
-                ),
-              ),
-            ),
           ),
         ),
       ),
@@ -248,7 +244,9 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
           behavior: HitTestBehavior.opaque,
           onTapDown: enabled ? (_) => setState(() => _isPressed = true) : null,
           onTapUp: enabled ? (_) => setState(() => _isPressed = false) : null,
-          onTapCancel: enabled ? () => setState(() => _isPressed = false) : null,
+          onTapCancel: enabled
+              ? () => setState(() => _isPressed = false)
+              : null,
           onTap: widget.onPressed,
           child: buttonContent,
         ),

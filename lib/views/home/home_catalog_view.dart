@@ -87,8 +87,10 @@ class HomeCatalogView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        onPrefetch?.call();
+      onNotification: (notification) {
+        if (onPrefetch != null && notification.metrics.extentAfter < 960) {
+          onPrefetch!.call();
+        }
         return false;
       },
       child: GestureDetector(
@@ -160,7 +162,9 @@ class HomeCatalogView extends StatelessWidget {
                         (constraints.maxWidth - 36 - (columns - 1) * 14) /
                         columns;
                     return RemoteGrid(
-                      key: tvGridKey != null ? ValueKey('tv-grid-$tvGridKey') : null,
+                      key: tvGridKey != null
+                          ? ValueKey('tv-grid-$tvGridKey')
+                          : null,
                       itemKeys: items.map((item) => item.id).toList(),
                       columns: columns,
                       itemExtent:

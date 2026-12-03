@@ -21,6 +21,7 @@ class FeedPlayerOverlay extends StatefulWidget {
     required this.following,
     required this.danmakuEnabled,
     required this.position,
+    this.positionStream,
     required this.duration,
     required this.onTogglePlayback,
     required this.onSeek,
@@ -48,6 +49,7 @@ class FeedPlayerOverlay extends StatefulWidget {
   final bool following;
   final bool danmakuEnabled;
   final Duration position;
+  final Stream<Duration>? positionStream;
   final Duration duration;
   final VoidCallback onTogglePlayback;
   final ValueChanged<double> onSeek;
@@ -158,47 +160,45 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
     VoidCallback action, {
     Color color = AppColors.white,
     String? subText,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: ValueKey('feed-$id'),
-              tooltip: label,
-              onPressed: _wrapAction(action),
-              style: IconButton.styleFrom(
-                foregroundColor: color,
-                backgroundColor: AppColors.black33,
-                minimumSize: const Size(48, 48),
-              ),
-              icon: Icon(icon, size: 27, color: color),
-            ),
-            if (subText != null && subText.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                subText,
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  shadows: [
-                    Shadow(color: AppColors.black, blurRadius: 4),
-                  ],
-                ),
-              ),
-            ],
-          ],
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: ValueKey('feed-$id'),
+          tooltip: label,
+          onPressed: _wrapAction(action),
+          style: IconButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: AppColors.black33,
+            minimumSize: const Size(48, 48),
+          ),
+          icon: Icon(icon, size: 27, color: color),
         ),
-      );
+        if (subText != null && subText.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            subText,
+            style: const TextStyle(
+              color: AppColors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              shadows: [Shadow(color: AppColors.black, blurRadius: 4)],
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final compact = constraints.maxHeight < 480;
-      final effectiveAnchor =
-          widget.anchorName.isNotEmpty ? widget.anchorName : '精选短剧';
+      final effectiveAnchor = widget.anchorName.isNotEmpty
+          ? widget.anchorName
+          : '精选短剧';
       final actions = [
         if (widget.onLike != null)
           _action(
@@ -247,11 +247,17 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           widget.onDetail,
           subText: '详情',
         ),
-        _action('settings', Icons.tune, '播放设置', widget.onSettings, subText: '设置'),
+        _action(
+          'settings',
+          Icons.tune,
+          '播放设置',
+          widget.onSettings,
+          subText: '设置',
+        ),
       ];
       final progress = widget.duration.inMilliseconds > 0
           ? (widget.position.inMilliseconds / widget.duration.inMilliseconds)
-              .clamp(0.0, 1.0)
+                .clamp(0.0, 1.0)
           : 0.0;
       return Stack(
         fit: StackFit.expand,
@@ -360,7 +366,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                                           ],
                                         ),
                                       ),
-                                      if (widget.onToggleFollowAnchor != null) ...[
+                                      if (widget.onToggleFollowAnchor !=
+                                          null) ...[
                                         const SizedBox(width: 8),
                                         InkWell(
                                           key: const ValueKey(
@@ -369,7 +376,9 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                                           onTap: _wrapAction(
                                             widget.onToggleFollowAnchor!,
                                           ),
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 8,
@@ -465,27 +474,44 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          thumbColor: AppColors.hongguoRed,
-                          activeTrackColor: AppColors.hongguoRed,
-                          inactiveTrackColor: AppColors.white24,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5,
-                          ),
-                          trackHeight: 2,
-                          trackShape: const RectangularSliderTrackShape(),
-                          overlayShape: SliderComponentShape.noOverlay,
-                        ),
-                        child: Slider(
-                          key: const ValueKey('feed-seek-slider'),
-                          value: progress,
-                          onChanged: widget.enabled
-                              ? (val) {
-                                  _bumpAutoHide();
-                                  widget.onSeek(val);
-                                }
-                              : null,
+                      RepaintBoundary(
+                        child: StreamBuilder<Duration>(
+                          stream: _chromeVisible ? widget.positionStream : null,
+                          initialData: widget.position,
+                          builder: (context, snapshot) {
+                            final currentPos = _chromeVisible
+                                ? (snapshot.data ?? widget.position)
+                                : widget.position;
+                            final sliderProgress =
+                                widget.duration.inMilliseconds > 0
+                                ? (currentPos.inMilliseconds /
+                                          widget.duration.inMilliseconds)
+                                      .clamp(0.0, 1.0)
+                                : progress;
+                            return SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                thumbColor: AppColors.hongguoRed,
+                                activeTrackColor: AppColors.hongguoRed,
+                                inactiveTrackColor: AppColors.white24,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 5,
+                                ),
+                                trackHeight: 2,
+                                trackShape: const RectangularSliderTrackShape(),
+                                overlayShape: SliderComponentShape.noOverlay,
+                              ),
+                              child: Slider(
+                                key: const ValueKey('feed-seek-slider'),
+                                value: sliderProgress,
+                                onChanged: widget.enabled
+                                    ? (val) {
+                                        _bumpAutoHide();
+                                        widget.onSeek(val);
+                                      }
+                                    : null,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],

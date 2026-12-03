@@ -197,13 +197,16 @@ class PlayerViewportView extends StatelessWidget {
     final videoTheme = television
         ? televisionTheme(AppTheme.dark)
         : AppTheme.dark;
-    final isHongguo = detail.drama.source == 'hongguo' || detail.drama.id.startsWith('hongguo:');
+    final isHongguo =
+        detail.drama.source == 'hongguo' ||
+        detail.drama.id.startsWith('hongguo:');
     final isVipEp = !isHongguo && detail.episodes[index].vip;
     final title =
         '${detail.drama.title} · 第 ${detail.episodes[index].number} 集${plan?.offline == true ? ' · 本地' : ''}${isVipEp ? ' · VIP 试看' : ''}${(plan?.routeIndex ?? 0) > 0 ? ' · 线路 ${plan!.routeIndex + 1}' : ''}';
     final hideOverlayForPictureInPicture = pictureInPictureVisible;
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
-    final isDesktop = !kIsWeb &&
+    final isDesktop =
+        !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.linux);
@@ -331,7 +334,7 @@ class PlayerViewportView extends StatelessWidget {
                 child: IgnorePointer(child: SizedBox.expand(key: videoPaneKey)),
               ),
               // 0. 最底层托底背景（根据用户设置的播放器填充样式：纯黑 / 当前主题色 / 短剧海报氛围）
-              _buildFillBackground(context),
+              RepaintBoundary(child: _buildFillBackground(context)),
               Positioned(
                 top: topPadding,
                 left: 0,
@@ -369,7 +372,8 @@ class PlayerViewportView extends StatelessWidget {
                           ),
                           curve: Curves.easeOutCubic,
                           child: AnimatedSlide(
-                            offset: !episodeTransition || transitionSnapshotVisible
+                            offset:
+                                !episodeTransition || transitionSnapshotVisible
                                 ? Offset.zero
                                 : Offset(
                                     0,
@@ -551,11 +555,13 @@ class PlayerViewportView extends StatelessWidget {
         );
       case PlayerFillStyle.theme:
         final mode = store.themeMode;
-        final isDark = mode == 'dark' ||
+        final isDark =
+            mode == 'dark' ||
             (mode != 'light' &&
                 MediaQuery.platformBrightnessOf(context) == Brightness.dark);
-        final themeColor =
-            isDark ? AppColors.darkBackground : AppColors.lightBackground;
+        final themeColor = isDark
+            ? AppColors.darkBackground
+            : AppColors.lightBackground;
         return ColoredBox(
           key: const ValueKey('player-fill-background-theme'),
           color: themeColor,

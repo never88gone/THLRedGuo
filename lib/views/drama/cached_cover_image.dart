@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 
 class CachedCoverImage extends StatefulWidget {
   const CachedCoverImage({
@@ -12,11 +13,15 @@ class CachedCoverImage extends StatefulWidget {
     required this.drama,
     required this.repository,
     required this.placeholder,
+    this.cacheWidth = 440,
+    this.animateFade,
   });
 
   final Drama drama;
   final AppRepository repository;
   final Widget placeholder;
+  final int cacheWidth;
+  final bool? animateFade;
 
   @override
   State<CachedCoverImage> createState() => _CachedCoverImageState();
@@ -152,123 +157,129 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     );
   }
 
-  Widget _networkFallback() {
+  Widget _frameBuilder(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+    bool animateFade,
+  ) {
+    if (!animateFade || wasSynchronouslyLoaded || frame != null) return child;
+    return AnimatedOpacity(
+      opacity: frame == null ? 0 : 1,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      child: child,
+    );
+  }
+
+  Widget _buildNetworkImage(
+    String url, {
+    required int cacheWidth,
+    required bool animateFade,
+    required Widget Function(BuildContext, Object, StackTrace?) errorBuilder,
+  }) {
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      cacheWidth: cacheWidth,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+          _frameBuilder(
+            context,
+            child,
+            frame,
+            wasSynchronouslyLoaded,
+            animateFade,
+          ),
+      loadingBuilder: (_, child, progress) =>
+          progress == null ? child : widget.placeholder,
+      errorBuilder: errorBuilder,
+    );
+  }
+
+  Widget _networkFallback(int cacheWidth, bool animateFade) {
     final coverUrl = normalizeCoverUrl(widget.drama.cover.trim());
     if (coverUrl.startsWith('http://') || coverUrl.startsWith('https://')) {
-      return Image.network(
+      return _buildNetworkImage(
         coverUrl,
-        fit: BoxFit.cover,
-        cacheWidth: 440,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded || frame != null) return child;
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: child,
-          );
-        },
-        loadingBuilder: (_, child, progress) {
-          if (progress == null) return child;
-          return widget.placeholder;
-        },
+        cacheWidth: cacheWidth,
+        animateFade: animateFade,
         errorBuilder: (_, _, _) => _failed(null),
       );
     }
     return _coverFailed ? _failed(null) : widget.placeholder;
   }
 
-  Widget _buildImage(String path) {
+  Widget _buildImage(String path, int cacheWidth, bool animateFade) {
     final resolved = normalizeCoverUrl(path.trim());
     if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-      return Image.network(
+      return _buildNetworkImage(
         resolved,
-        fit: BoxFit.cover,
-        cacheWidth: 440,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded || frame != null) return child;
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: child,
-          );
-        },
-        loadingBuilder: (_, child, progress) {
-          if (progress == null) return child;
-          return widget.placeholder;
-        },
+        cacheWidth: cacheWidth,
+        animateFade: animateFade,
         errorBuilder: (_, _, _) => _failed(null),
       );
     }
     return Image.file(
       File(resolved),
       fit: BoxFit.cover,
-      cacheWidth: 440,
+      cacheWidth: cacheWidth,
       gaplessPlayback: true,
       excludeFromSemantics: true,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) return child;
-        return AnimatedOpacity(
-          opacity: frame == null ? 0 : 1,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          child: child,
-        );
-      },
-      errorBuilder: (_, error, stack) => _networkFallback(),
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+          _frameBuilder(
+            context,
+            child,
+            frame,
+            wasSynchronouslyLoaded,
+            animateFade,
+          ),
+      errorBuilder: (_, error, stack) =>
+          _networkFallback(cacheWidth, animateFade),
     );
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<String>(
-    future: _file,
-    initialData: _resolvedPath,
-    builder: (context, snapshot) {
-      final path =
-          (snapshot.hasData &&
-              snapshot.data != null &&
-              snapshot.data!.isNotEmpty)
-          ? snapshot.data!
-          : _resolvedPath;
+  Widget build(BuildContext context) {
+    final television = AppLayout.isTelevision(context);
+    final animateFade = widget.animateFade ?? !television;
+    final targetCacheWidth = television && widget.cacheWidth > 320
+        ? 320
+        : widget.cacheWidth;
 
-      if (path != null && path.isNotEmpty && !_coverFailed) {
-        return _buildImage(path);
-      }
+    return FutureBuilder<String>(
+      future: _file,
+      initialData: _resolvedPath,
+      builder: (context, snapshot) {
+        final path =
+            (snapshot.hasData &&
+                snapshot.data != null &&
+                snapshot.data!.isNotEmpty)
+            ? snapshot.data!
+            : _resolvedPath;
 
-      if (snapshot.connectionState != ConnectionState.done && !_coverFailed) {
-        final coverUrl = widget.drama.cover.trim();
-        if (coverUrl.startsWith('http://') || coverUrl.startsWith('https://')) {
-          return Image.network(
-            coverUrl,
-            fit: BoxFit.cover,
-            cacheWidth: 440,
-            gaplessPlayback: true,
-            excludeFromSemantics: true,
-            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-              if (wasSynchronouslyLoaded || frame != null) return child;
-              return AnimatedOpacity(
-                opacity: frame == null ? 0 : 1,
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                child: child,
-              );
-            },
-            loadingBuilder: (_, child, progress) {
-              if (progress == null) return child;
-              return widget.placeholder;
-            },
-            errorBuilder: (_, _, _) => widget.placeholder,
-          );
+        if (path != null && path.isNotEmpty && !_coverFailed) {
+          return _buildImage(path, targetCacheWidth, animateFade);
         }
-        return widget.placeholder;
-      }
 
-      return _networkFallback();
-    },
-  );
+        if (snapshot.connectionState != ConnectionState.done && !_coverFailed) {
+          final coverUrl = widget.drama.cover.trim();
+          if (coverUrl.startsWith('http://') ||
+              coverUrl.startsWith('https://')) {
+            return _buildNetworkImage(
+              coverUrl,
+              cacheWidth: targetCacheWidth,
+              animateFade: animateFade,
+              errorBuilder: (_, _, _) => widget.placeholder,
+            );
+          }
+          return widget.placeholder;
+        }
+
+        return _networkFallback(targetCacheWidth, animateFade);
+      },
+    );
+  }
 }

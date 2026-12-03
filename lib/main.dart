@@ -95,6 +95,13 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   final device = await AppDevice.detect();
+  if (device.television) {
+    PaintingBinding.instance.imageCache.maximumSize = 220;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+  } else if (Platform.isAndroid) {
+    PaintingBinding.instance.imageCache.maximumSize = 350;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
+  }
   runApp(AppBootstrap(device: device));
 }
 
@@ -298,13 +305,13 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   Set<PointerDeviceKind> get dragDevices => {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.invertedStylus,
-        PointerDeviceKind.unknown,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
 }
 
 class DuanjuApp extends StatelessWidget {
