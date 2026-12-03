@@ -33,6 +33,8 @@ import UniformTypeIdentifiers
   private var icloudObserver: NSObjectProtocol?
   private var terminateObserver: NSObjectProtocol?
   private var pendingICloudFolderResult: FlutterResult?
+  private var pendingVideoExportResult: FlutterResult?
+  private weak var activeVideoExportPicker: UIDocumentPickerViewController?
   private let icloudBookmarkDefaultsKey = "thl_icloud_drive_bookmark_v1"
   private let icloudFolderNameDefaultsKey = "thl_icloud_drive_folder_name_v1"
   private var pipSessionId: UInt64 = 0
@@ -171,6 +173,10 @@ import UniformTypeIdentifiers
         }
         if call.method == "exportDiagnostics" {
           self.exportDiagnostics(call.arguments, result: result)
+          return
+        }
+        if call.method == "exportVideoFilesToFilesApp" {
+          self.exportVideoFilesToFilesApp(call.arguments, result: result)
           return
         }
         if call.method == "availableStorageBytes" {
@@ -1064,6 +1070,43 @@ import UniformTypeIdentifiers
     return current
   }
 
+  private func exportVideoFilesToFilesApp(_ arguments: Any?, result: @escaping FlutterResult) {
+    guard pendingVideoExportResult == nil else {
+      result(FlutterError(code: "EXPORT_BUSY", message: "文件导出选择器已打开", details: nil))
+      return
+    }
+    guard let values = arguments as? [String: Any],
+          let rawPaths = values["paths"] as? [String],
+          !rawPaths.isEmpty else {
+      result(FlutterError(code: "INVALID_PATHS", message: "没有可导出的视频文件", details: nil))
+      return
+    }
+    let fileURLs: [URL] = rawPaths.compactMap { raw in
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) else { return nil }
+      return URL(fileURLWithPath: trimmed)
+    }
+    guard !fileURLs.isEmpty else {
+      result(FlutterError(code: "FILES_NOT_FOUND", message: "待导出的临时视频文件不存在", details: nil))
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      guard let presenter = self.topViewControllerForPicker(),
+            !presenter.isBeingDismissed,
+            presenter.view.window != nil else {
+        result(FlutterError(code: "PICKER_UNAVAILABLE", message: "当前页面无法打开系统“文件”选择器", details: nil))
+        return
+      }
+      let picker = UIDocumentPickerViewController(forExporting: fileURLs, asCopy: true)
+      picker.delegate = self
+      picker.shouldShowFileExtensions = true
+      self.activeVideoExportPicker = picker
+      self.pendingVideoExportResult = result
+      presenter.present(picker, animated: true)
+    }
+  }
+
   private func presentICloudFolderPicker(result: @escaping FlutterResult) {
     guard let presenter = topViewControllerForPicker() else {
       result(nil)
@@ -1078,12 +1121,31 @@ import UniformTypeIdentifiers
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    if controller === activeVideoExportPicker || (pendingVideoExportResult != nil && pendingICloudFolderResult == nil) {
+      let callback = pendingVideoExportResult
+      pendingVideoExportResult = nil
+      activeVideoExportPicker = nil
+      callback?(["saved": false, "cancelled": true])
+      return
+    }
     let callback = pendingICloudFolderResult
     pendingICloudFolderResult = nil
     callback?(nil)
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    if controller === activeVideoExportPicker || (pendingVideoExportResult != nil && pendingICloudFolderResult == nil) {
+      let callback = pendingVideoExportResult
+      pendingVideoExportResult = nil
+      activeVideoExportPicker = nil
+      callback?([
+        "saved": true,
+        "cancelled": false,
+        "count": urls.count,
+        "paths": urls.map { $0.path }
+      ])
+      return
+    }
     let callback = pendingICloudFolderResult
     pendingICloudFolderResult = nil
     guard let url = urls.first else {

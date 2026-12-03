@@ -26,7 +26,10 @@ import android.net.Uri
 import android.util.Rational
 import android.view.InputDevice
 import android.view.WindowManager
+import android.provider.DocumentsContract
 import android.provider.Settings
+import java.io.File
+import java.io.FileInputStream
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -38,6 +41,11 @@ class MainActivity : FlutterActivity() {
     private var pipAutoEnterEnabled = false
     private var pipAspectWidth = 16
     private var pipAspectHeight = 9
+    private var pendingSafDirectoryResult: MethodChannel.Result? = null
+
+    companion object {
+        private const val REQUEST_CODE_SAF_EXPORT_DIR = 9401
+    }
     private var pipSourceRect: Rect? = null
 
     @Suppress("DEPRECATION")
@@ -346,6 +354,64 @@ class MainActivity : FlutterActivity() {
                         "mediaCodecDiagnostics" -> {
                             result.success(mediaCodecDiagnostics())
                         }
+                        "pickSafExportDirectory" -> {
+                            if (pendingSafDirectoryResult != null) {
+                                result.error("picker_busy", "目录选择器已打开", null)
+                            } else {
+                                try {
+                                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                        addFlags(
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                                        )
+                                    }
+                                    pendingSafDirectoryResult = result
+                                    @Suppress("DEPRECATION")
+                                    startActivityForResult(intent, REQUEST_CODE_SAF_EXPORT_DIR)
+                                } catch (e: Exception) {
+                                    pendingSafDirectoryResult = null
+                                    result.error("picker_unavailable", e.message ?: "系统未提供目录选择器", null)
+                                }
+                            }
+                        }
+                        "probeSafDirectory" -> {
+                            val treeUriString = call.argument<String>("treeUri").orEmpty()
+                            Thread {
+                                try {
+                                    probeSafDirectory(treeUriString)
+                                    runOnUiThread { result.success(true) }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        result.error("saf_probe_failed", e.message ?: "无法写入选定文件夹", null)
+                                    }
+                                }
+                            }.start()
+                        }
+                        "writeFileToSafDirectory" -> {
+                            val treeUriString = call.argument<String>("treeUri").orEmpty()
+                            val subDir = call.argument<String>("subDir").orEmpty()
+                            val fileName = call.argument<String>("fileName").orEmpty()
+                            val sourcePath = call.argument<String>("sourcePath").orEmpty()
+                            val mimeType = call.argument<String>("mimeType") ?: "video/mp4"
+                            Thread {
+                                try {
+                                    val writtenUri = writeFileToSafDirectory(
+                                        treeUriString = treeUriString,
+                                        subDir = subDir,
+                                        fileName = fileName,
+                                        sourcePath = sourcePath,
+                                        mimeType = mimeType,
+                                    )
+                                    runOnUiThread { result.success(writtenUri) }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        result.error("saf_write_failed", e.message ?: "写入选定目录失败", null)
+                                    }
+                                }
+                            }.start()
+                        }
                         else -> result.notImplemented()
                     }
                 }
@@ -492,5 +558,137 @@ class MainActivity : FlutterActivity() {
         deviceChannel?.setMethodCallHandler(null)
         deviceChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CODE_SAF_EXPORT_DIR) {
+            val callback = pendingSafDirectoryResult
+            pendingSafDirectoryResult = null
+            if (resultCode != RESULT_OK || data?.data == null) {
+                callback?.success(null)
+                return
+            }
+            val treeUri = data.data!!
+            val takeFlags = (data.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                .let { if (it != 0) it else (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            runCatching { contentResolver.takePersistableUriPermission(treeUri, takeFlags) }
+            callback?.success(treeUri.toString())
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun resolveSafFolderUri(treeUri: Uri, subDir: String): Uri {
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val trimmedSubDir = subDir.trim()
+        if (trimmedSubDir.isEmpty()) return rootDocUri
+        val existingId = findSafChildDocumentId(treeUri, rootDocId, trimmedSubDir, DocumentsContract.Document.MIME_TYPE_DIR)
+        if (existingId != null) {
+            return DocumentsContract.buildDocumentUriUsingTree(treeUri, existingId)
+        }
+        return DocumentsContract.createDocument(
+            contentResolver,
+            rootDocUri,
+            DocumentsContract.Document.MIME_TYPE_DIR,
+            trimmedSubDir,
+        ) ?: throw IllegalStateException("无法在选定目录下创建文件夹: $trimmedSubDir")
+    }
+
+    private fun findSafChildDocumentId(
+        treeUri: Uri,
+        parentDocId: String,
+        displayName: String,
+        requiredMime: String?,
+    ): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val name = if (nameCol >= 0) cursor.getString(nameCol) else null
+                if (name == displayName) {
+                    val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                    if (requiredMime == null || mime == requiredMime) {
+                        if (idCol >= 0) return cursor.getString(idCol)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun probeSafDirectory(treeUriString: String) {
+        if (!treeUriString.startsWith("content://")) {
+            throw IllegalArgumentException("无效的 SAF 目录地址")
+        }
+        val treeUri = Uri.parse(treeUriString)
+        val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val probeName = ".thl_export_probe_${System.currentTimeMillis()}"
+        val probeUri = DocumentsContract.createDocument(
+            contentResolver,
+            rootDocUri,
+            "application/octet-stream",
+            probeName,
+        ) ?: throw IllegalStateException("所选文件夹不允许创建文件")
+        try {
+            contentResolver.openOutputStream(probeUri, "w")?.use { it.write(byteArrayOf(111, 107)) }
+                ?: throw IllegalStateException("无法打开所选文件夹写入流")
+        } finally {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, probeUri) }
+        }
+    }
+
+    private fun writeFileToSafDirectory(
+        treeUriString: String,
+        subDir: String,
+        fileName: String,
+        sourcePath: String,
+        mimeType: String,
+    ): String {
+        val srcFile = File(sourcePath)
+        if (!srcFile.exists() || srcFile.length() <= 0L) {
+            throw IllegalArgumentException("待写入的源文件不存在或为空")
+        }
+        val treeUri = Uri.parse(treeUriString)
+        val targetFolderUri = resolveSafFolderUri(treeUri, subDir)
+        val targetFolderDocId = DocumentsContract.getDocumentId(targetFolderUri)
+        val existingFileId = findSafChildDocumentId(treeUri, targetFolderDocId, fileName, null)
+        if (existingFileId != null) {
+            val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingFileId)
+            runCatching { DocumentsContract.deleteDocument(contentResolver, existingUri) }
+        }
+        val targetDocUri = DocumentsContract.createDocument(
+            contentResolver,
+            targetFolderUri,
+            mimeType,
+            fileName,
+        ) ?: throw IllegalStateException("无法创建导出文件: $fileName")
+        try {
+            contentResolver.openOutputStream(targetDocUri, "w")?.use { out ->
+                FileInputStream(srcFile).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+            } ?: throw IllegalStateException("无法打开目标文件输出流")
+            return targetDocUri.toString()
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, targetDocUri) }
+            throw e
+        }
     }
 }

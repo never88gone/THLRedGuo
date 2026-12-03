@@ -127,7 +127,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   void _message(String message) {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -135,49 +137,33 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final completed = source.where((job) => job.completed).toList();
     if (completed.isEmpty) return _message('请选择已下载完成的视频进行导出');
 
-    var saveToGallery = false;
+    var destination = DownloadExportDestination.filesystem;
     String? targetDir;
 
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isIOS) {
       final mode = await showDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
           title: Text('导出 ${completed.length} 集视频'),
           children: [
             SimpleDialogOption(
+              key: const ValueKey('export-mode-ios-files'),
+              onPressed: () => Navigator.pop(context, 'ios_files'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.folder_open_outlined),
+                title: Text('导出到手机“文件”中'),
+                subtitle: Text('自动解密为标准 MP4，在“文件”中选择我的 iPhone、iCloud 等目录保存'),
+              ),
+            ),
+            SimpleDialogOption(
               key: const ValueKey('export-mode-gallery'),
               onPressed: () => Navigator.pop(context, 'gallery'),
               child: const ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.photo_library_outlined),
-                title: Text('保存到手机系统相册（推荐）'),
-                subtitle: Text('自动解密为标准 MP4，直接在相册和微信等应用查看'),
-              ),
-            ),
-            SimpleDialogOption(
-              key: const ValueKey('export-mode-app-dir'),
-              onPressed: () => Navigator.pop(context, 'app_dir'),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.folder_shared_outlined),
-                title: Text(
-                  Platform.isIOS ? '保存到“文件”App 可见目录' : '保存到应用共享文件目录',
-                ),
-                subtitle: Text(
-                  Platform.isIOS
-                      ? '可在系统“文件”App 内直接管理导出视频'
-                      : '存入应用公共导出文件夹，避免分区存储拒绝访问',
-                ),
-              ),
-            ),
-            SimpleDialogOption(
-              key: const ValueKey('export-mode-pick-dir'),
-              onPressed: () => Navigator.pop(context, 'pick_dir'),
-              child: const ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.create_new_folder_outlined),
-                title: Text('自定义选择导出目录'),
-                subtitle: Text('指定公共存储路径保存（如系统支持）'),
+                title: Text('导出到手机“相册”中'),
+                subtitle: Text('自动解密为标准 MP4，直接保存至手机系统相册“糖葫芦Haw”'),
               ),
             ),
           ],
@@ -185,7 +171,54 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       );
       if (mode == null || !mounted || !_allowed) return;
       if (mode == 'gallery') {
-        saveToGallery = true;
+        destination = DownloadExportDestination.gallery;
+        targetDir = '系统相册：糖葫芦Haw';
+      } else {
+        destination = DownloadExportDestination.iosFiles;
+        targetDir = '手机“文件”（指定保存位置）';
+      }
+    } else if (Platform.isAndroid) {
+      final mode = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text('导出 ${completed.length} 集视频'),
+          children: [
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-pick-dir'),
+              onPressed: () => Navigator.pop(context, 'pick_dir'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.folder_open_outlined),
+                title: Text('导出到本机文件夹（指定保存目录）'),
+                subtitle: Text('选择手机下载目录、文档目录或外置存储保存标准 MP4'),
+              ),
+            ),
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-gallery'),
+              onPressed: () => Navigator.pop(context, 'gallery'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.photo_library_outlined),
+                title: Text('导出到手机“相册”中'),
+                subtitle: Text('自动解密为标准 MP4，直接在相册和社交应用查看'),
+              ),
+            ),
+            SimpleDialogOption(
+              key: const ValueKey('export-mode-app-dir'),
+              onPressed: () => Navigator.pop(context, 'app_dir'),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.folder_shared_outlined),
+                title: Text('保存到应用共享文件夹'),
+                subtitle: Text('存入应用外部共享目录，适用于无系统文件选择器的电视设备'),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (mode == null || !mounted || !_allowed) return;
+      if (mode == 'gallery') {
+        destination = DownloadExportDestination.gallery;
         targetDir = '系统相册：糖葫芦Haw';
       } else if (mode == 'app_dir') {
         targetDir = await DownloadExporter.defaultShareableDirectory();
@@ -203,17 +236,26 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       exporter: DownloadExporter(repository: widget.repository),
       jobs: completed,
       targetDirectory: targetDir,
-      saveToGallery: saveToGallery,
+      saveToGallery: destination == DownloadExportDestination.gallery,
+      destination: destination,
     );
     if (!mounted || !_allowed || result == null) return;
     _message(
       result.cancelled
-          ? '已取消导出，已保留 ${result.successCount} 集完成文件'
+          ? (destination == DownloadExportDestination.iosFiles &&
+                    result.successCount == 0
+                ? '已取消保存至手机“文件”'
+                : '已取消导出，已保留 ${result.successCount} 集完成文件')
           : result.errorMessage != null
           ? '导出遇到问题（已完成 ${result.successCount} 集）：${result.errorMessage}'
-          : saveToGallery
-          ? '成功解密并保存 ${result.successCount} 集视频至手机相册'
-          : '成功解密并导出 ${result.successCount} 集视频',
+          : switch (destination) {
+              DownloadExportDestination.gallery =>
+                '成功解密并保存 ${result.successCount} 集视频至手机相册',
+              DownloadExportDestination.iosFiles =>
+                '成功解密并保存 ${result.successCount} 集视频至手机“文件”',
+              DownloadExportDestination.filesystem =>
+                '成功解密并导出 ${result.successCount} 集视频至本机文件系统',
+            },
     );
   }
 
@@ -221,14 +263,18 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (_busy || !_allowed) return;
     if (command == 'export') return _export(source);
 
-    final jobs = source.where((job) => switch (command) {
-      'pause' => job.active,
-      'resume' => job.resumable,
-      'archive' => job.completed && !job.archived,
-      'restore' => job.completed && job.archived,
-      'remove' => true,
-      _ => false,
-    }).toList();
+    final jobs = source
+        .where(
+          (job) => switch (command) {
+            'pause' => job.active,
+            'resume' => job.resumable,
+            'archive' => job.completed && !job.archived,
+            'restore' => job.completed && job.archived,
+            'remove' => true,
+            _ => false,
+          },
+        )
+        .toList();
     if (jobs.isEmpty) return _message('没有适合此操作的任务');
 
     if (command == 'remove') {
@@ -237,7 +283,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(completed > 0 ? '删除所选视频？' : '取消所选下载？'),
-          content: Text('共 ${jobs.length} 项${completed > 0 ? '，包含 $completed 个已下载视频' : ''}，文件也会删除。\n如需保留本地视频请选“清理任务，保留视频”。'),
+          content: Text(
+            '共 ${jobs.length} 项${completed > 0 ? '，包含 $completed 个已下载视频' : ''}，文件也会删除。\n如需保留本地视频请选“清理任务，保留视频”。',
+          ),
           actions: [
             TextButton(
               autofocus: AppLayout.isTelevision(context),
@@ -254,7 +302,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       if (accepted != true || !mounted || !_allowed) return;
     }
 
-    setState(() { _busy = true; _stopBatch = false; _retryCommand = null; });
+    setState(() {
+      _busy = true;
+      _stopBatch = false;
+      _retryCommand = null;
+    });
     final failures = <String, String>{};
     var completed = 0;
     try {
@@ -264,7 +316,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         setState(() => _operation = '正在处理 $end/${jobs.length} 项');
         final ids = jobs.sublist(offset, end).map((job) => job.id).toList();
         try {
-          final result = await widget.repository.controlDownloadBatch(command, ids);
+          final result = await widget.repository.controlDownloadBatch(
+            command,
+            ids,
+          );
           if (!mounted || !_allowed) return;
           completed += result.completed.length;
           _selected.removeAll(result.completed);
@@ -278,17 +333,26 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         _selected.addAll(failures.keys);
         _selecting = true;
         _retryCommand = command;
-        _message('已处理 $completed 项，${failures.length} 项失败：${failures.values.first}');
+        _message(
+          '已处理 $completed 项，${failures.length} 项失败：${failures.values.first}',
+        );
       } else {
-        _message(_stopBatch
-            ? '已停止，已处理 $completed 项'
-            : command == 'archive'
-            ? '已清理 $completed 项任务，视频仍可本地播放'
-            : '已处理 $completed 项');
+        _message(
+          _stopBatch
+              ? '已停止，已处理 $completed 项'
+              : command == 'archive'
+              ? '已清理 $completed 项任务，视频仍可本地播放'
+              : '已处理 $completed 项',
+        );
       }
       await _refresh();
     } finally {
-      if (mounted) setState(() { _busy = false; _operation = ''; });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _operation = '';
+        });
+      }
     }
   }
 
@@ -303,10 +367,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Future<void> _play(DownloadJob job) async {
     if (_opening || !_allowed) return;
     _opening = true;
-    final completed = _jobs
-        .where((entry) => entry.completed && entry.drama.id == job.drama.id)
-        .toList()
-      ..sort((a, b) => a.episode.number.compareTo(b.episode.number));
+    final completed =
+        _jobs
+            .where((entry) => entry.completed && entry.drama.id == job.drama.id)
+            .toList()
+          ..sort((a, b) => a.episode.number.compareTo(b.episode.number));
     final index = completed.indexWhere((entry) => entry.id == job.id);
     if (index < 0) {
       _opening = false;
@@ -370,16 +435,20 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (_selecting) ...[
       IconButton(
         tooltip: '全选当前',
-        onPressed: _busy ? null : () => _select(collections.expand((c) => c.jobs)),
+        onPressed: _busy
+            ? null
+            : () => _select(collections.expand((c) => c.jobs)),
         icon: const Icon(Icons.select_all_rounded),
       ),
       IconButton(
         tooltip: '退出多选',
-        onPressed: _busy ? null : () => setState(() {
-          _selecting = false;
-          _selected.clear();
-          _retryCommand = null;
-        }),
+        onPressed: _busy
+            ? null
+            : () => setState(() {
+                _selecting = false;
+                _selected.clear();
+                _retryCommand = null;
+              }),
         icon: const Icon(Icons.close_rounded),
       ),
     ] else ...[
@@ -459,7 +528,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           searchController: _search,
           onSearchChanged: (_) => setState(() {}),
           collectionsCount: collections.length,
-          totalEpisodesCount: collections.fold<int>(0, (sum, c) => sum + c.jobs.length),
+          totalEpisodesCount: collections.fold<int>(
+            0,
+            (sum, c) => sum + c.jobs.length,
+          ),
           totalBytes: totalBytes,
           isArchivedFilter: _filter == 'archived',
           isProgressBusy: _updater.busy || _busy,
@@ -472,7 +544,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null && _jobs.isEmpty
-              ? StatusPanel(title: '无法读取下载记录', message: _error!, onRetry: _refresh)
+              ? StatusPanel(
+                  title: '无法读取下载记录',
+                  message: _error!,
+                  onRetry: _refresh,
+                )
               : collections.isEmpty
               ? StatusPanel(
                   title: _jobs.isEmpty ? '还没有下载任务' : '暂无符合条件的任务',
@@ -484,12 +560,17 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   itemCount: collections.length,
                   itemBuilder: (_, index) {
                     final collection = collections[index];
-                    final expanded = _expanded.contains(collection.drama.id) || collections.length == 1 || tv;
+                    final expanded =
+                        _expanded.contains(collection.drama.id) ||
+                        collections.length == 1 ||
+                        tv;
                     final firstPlayable = collection.firstPlayableJob;
                     return DownloadCollectionCard(
                       collection: collection,
                       repository: widget.repository,
-                      selectedCount: collection.jobs.where((job) => _selected.contains(job.id)).length,
+                      selectedCount: collection.jobs
+                          .where((job) => _selected.contains(job.id))
+                          .length,
                       expanded: expanded,
                       selecting: _selecting,
                       busy: _busy,
@@ -510,7 +591,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       onPlayJob: _play,
                       onSelectJob: (job) => _select([job]),
                       onJobCommand: (cmd, job) => _batch(cmd, [job]),
-                      onPlayFirst: firstPlayable != null ? () => _play(firstPlayable) : null,
+                      onPlayFirst: firstPlayable != null
+                          ? () => _play(firstPlayable)
+                          : null,
                     );
                   },
                 ),
@@ -521,10 +604,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             hasSelected: _selected.isNotEmpty,
             retryCommand: _retryCommand,
             onStopBatch: () => setState(() => _stopBatch = true),
-            onBatchCommand: (cmd) => _batch(
-              cmd,
-              _jobs.where((job) => _selected.contains(job.id)),
-            ),
+            onBatchCommand: (cmd) =>
+                _batch(cmd, _jobs.where((job) => _selected.contains(job.id))),
           ),
       ],
     );

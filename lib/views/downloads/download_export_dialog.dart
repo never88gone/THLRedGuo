@@ -12,6 +12,7 @@ class DownloadExportDialog extends StatefulWidget {
     required this.jobs,
     required this.targetDirectory,
     this.saveToGallery = false,
+    this.destination,
     this.album = '糖葫芦Haw',
   });
 
@@ -19,6 +20,7 @@ class DownloadExportDialog extends StatefulWidget {
   final List<DownloadJob> jobs;
   final String targetDirectory;
   final bool saveToGallery;
+  final DownloadExportDestination? destination;
   final String album;
 
   static Future<DownloadExportResult?> show({
@@ -27,6 +29,7 @@ class DownloadExportDialog extends StatefulWidget {
     required List<DownloadJob> jobs,
     required String targetDirectory,
     bool saveToGallery = false,
+    DownloadExportDestination? destination,
     String album = '糖葫芦Haw',
   }) {
     return showDialog<DownloadExportResult>(
@@ -37,6 +40,7 @@ class DownloadExportDialog extends StatefulWidget {
         jobs: jobs,
         targetDirectory: targetDirectory,
         saveToGallery: saveToGallery,
+        destination: destination,
         album: album,
       ),
     );
@@ -56,6 +60,24 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
   bool _finished = false;
   bool _cancelling = false;
 
+  DownloadExportDestination get _effectiveDestination =>
+      widget.destination ??
+      (widget.saveToGallery
+          ? DownloadExportDestination.gallery
+          : DownloadExportDestination.filesystem);
+
+  String get _displayTarget => switch (_effectiveDestination) {
+    DownloadExportDestination.gallery => '系统相册：${widget.album}',
+    DownloadExportDestination.iosFiles =>
+      widget.targetDirectory.isNotEmpty
+          ? widget.targetDirectory
+          : '手机“文件”（指定保存位置）',
+    DownloadExportDestination.filesystem =>
+      DownloadExporter.isSafUri(widget.targetDirectory)
+          ? '本机选定文件夹'
+          : widget.targetDirectory,
+  };
+
   @override
   void initState() {
     super.initState();
@@ -64,18 +86,22 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
   }
 
   void _startExport() {
-    final stream = widget.saveToGallery
-        ? widget.exporter.exportToGallery(
-            jobs: widget.jobs,
-            album: widget.album,
-            workingDirectory: widget.targetDirectory.isNotEmpty
-                ? widget.targetDirectory
-                : null,
-          )
-        : widget.exporter.exportJobs(
-            jobs: widget.jobs,
-            targetDirectory: widget.targetDirectory,
-          );
+    final stream = switch (_effectiveDestination) {
+      DownloadExportDestination.gallery => widget.exporter.exportToGallery(
+        jobs: widget.jobs,
+        album: widget.album,
+        workingDirectory: widget.targetDirectory.isNotEmpty
+            ? widget.targetDirectory
+            : null,
+      ),
+      DownloadExportDestination.iosFiles => widget.exporter.exportToIosFilesApp(
+        jobs: widget.jobs,
+      ),
+      DownloadExportDestination.filesystem => widget.exporter.exportJobs(
+        jobs: widget.jobs,
+        targetDirectory: widget.targetDirectory,
+      ),
+    };
     stream.listen(
       (progress) {
         if (!mounted) return;
@@ -92,8 +118,22 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
       },
       onError: (Object error) {
         if (!mounted) return;
+        if (error is DownloadExportCancelledException) {
+          Navigator.of(context).pop(
+            DownloadExportResult(
+              successCount: 0,
+              failureCount: 0,
+              outputDirectory: _displayTarget,
+              cancelled: true,
+            ),
+          );
+          return;
+        }
         setState(() {
-          _error = error.toString().replaceFirst(RegExp(r'^AppFailure:\s*'), '');
+          _error = error.toString().replaceFirst(
+            RegExp(r'^AppFailure:\s*'),
+            '',
+          );
           _status = '导出失败';
           _finished = true;
         });
@@ -103,9 +143,11 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
         setState(() {
           _fraction = 1.0;
           _succeeded = _total;
-          _status = widget.saveToGallery
-              ? '全部导出完成！已在手机系统相册保存'
-              : '全部导出完成！普通播放器可直接播放';
+          _status = switch (_effectiveDestination) {
+            DownloadExportDestination.gallery => '全部导出完成！已在手机系统相册保存',
+            DownloadExportDestination.iosFiles => '全部导出完成！已保存至手机“文件”',
+            DownloadExportDestination.filesystem => '全部导出完成！普通播放器可直接播放',
+          };
           _finished = true;
         });
       },
@@ -120,9 +162,7 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
       DownloadExportResult(
         successCount: _succeeded,
         failureCount: 0,
-        outputDirectory: widget.saveToGallery
-            ? '系统相册：${widget.album}'
-            : widget.targetDirectory,
+        outputDirectory: _displayTarget,
         cancelled: true,
       ),
     );
@@ -221,9 +261,7 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      widget.saveToGallery
-                          ? '系统相册：${widget.album}'
-                          : widget.targetDirectory,
+                      _displayTarget,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -256,9 +294,7 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
                 DownloadExportResult(
                   successCount: _error == null ? _total : _succeeded,
                   failureCount: _error != null ? 1 : 0,
-                  outputDirectory: widget.saveToGallery
-                      ? '系统相册：${widget.album}'
-                      : widget.targetDirectory,
+                  outputDirectory: _displayTarget,
                   errorMessage: _error,
                 ),
               );
