@@ -12,6 +12,7 @@ import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/video_output_size.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
@@ -43,7 +44,7 @@ class OfflinePlayerPage extends StatefulWidget {
 }
 
 class _OfflinePlayerPageState extends State<OfflinePlayerPage>
-    with WindowListener {
+    with WindowListener, WidgetsBindingObserver {
   final EncryptedPlayback _encryptedPlayback = EncryptedPlayback();
   late int _currentIndex;
   int _loadTicket = 0;
@@ -51,6 +52,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   VideoController? _video;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<bool>? _playingSub;
   StreamSubscription<VideoParams>? _videoParamsSub;
   Timer? _hideControlsTimer;
   bool _controlsVisible = true;
@@ -59,6 +61,13 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   bool _isFullScreen = false;
   bool _enteredDesktopFullScreen = false;
   bool _rotating = false;
+  int _fullscreenGeneration = 0;
+  DateTime? _ignoreDesktopLeaveUntil;
+  bool? _appliedSystemFullScreen;
+  AppOrientationController? _orientationController;
+  DateTime? _lastSavedWatchAt;
+  int? _lastSavedEpisode;
+  int? _lastSavedSecond;
   double _aspectRatio = 9 / 16;
   String? _loadError;
   bool _loading = true;
@@ -71,22 +80,31 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, widget.completedJobs.length - 1);
+    WidgetsBinding.instance.addObserver(this);
+    _currentIndex = widget.initialIndex.clamp(
+      0,
+      widget.completedJobs.length - 1,
+    );
     if (_isDesktopHost && widget.videoBuilder == null) {
       windowManager.addListener(this);
+      final gen = _fullscreenGeneration;
       unawaited(
         windowManager
             .isFullScreen()
             .then((full) {
-              if (mounted && full != _isFullScreen) {
-                setState(() => _isFullScreen = full);
+              if (mounted &&
+                  gen == _fullscreenGeneration &&
+                  full &&
+                  !_isFullScreen) {
+                setState(() => _isFullScreen = true);
               }
             })
             .catchError((Object _) {}),
       );
     }
     if (widget.videoBuilder == null) {
-      _player = widget.player ??
+      _player =
+          widget.player ??
           Player(
             configuration: const PlayerConfiguration(
               logLevel: MPVLogLevel.error,
@@ -106,6 +124,64 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     _startHideControlsTimer();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _orientationController = AppOrientationScope.maybeOf(context);
+    _scheduleSystemUi();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_isDesktopHost &&
+        _isFullScreen) {
+      _scheduleSystemUi(force: true);
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!_isDesktopHost && _isFullScreen) {
+      _scheduleSystemUi(force: true);
+    }
+  }
+
+  void _saveWatchProgress({bool force = false}) {
+    final player = _player;
+    if (player == null || !mounted || _isSeeking) return;
+    final durationMs = player.state.duration.inMilliseconds;
+    if (durationMs <= 0) return;
+    final totalSec = player.state.duration.inSeconds.toDouble();
+    if (totalSec <= 0) return;
+    final posSec = player.state.position.inSeconds.toDouble();
+    final epNum = _currentJob.episode.number;
+    final now = DateTime.now();
+    final secInt = posSec.floor();
+    if (!force) {
+      if (_lastSavedEpisode == epNum && _lastSavedSecond == secInt) {
+        return;
+      }
+      if (_lastSavedEpisode == epNum &&
+          _lastSavedWatchAt != null &&
+          now.difference(_lastSavedWatchAt!) < const Duration(seconds: 5)) {
+        return;
+      }
+    }
+    _lastSavedWatchAt = now;
+    _lastSavedEpisode = epNum;
+    _lastSavedSecond = secInt;
+    widget.store.saveWatch(
+      WatchEntry(
+        drama: widget.drama,
+        episode: epNum,
+        position: posSec,
+        duration: totalSec,
+        updatedAt: now,
+      ),
+    );
+  }
+
   Future<void> _initPlayback() async {
     final player = _player;
     if (player == null) return;
@@ -119,7 +195,10 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     try {
       await _encryptedPlayback.cancel();
       if (!mounted || ticket != _loadTicket) return;
-      final plan = await widget.repository.localPlayback(widget.drama, job.episode);
+      final plan = await widget.repository.localPlayback(
+        widget.drama,
+        job.episode,
+      );
       if (!mounted || ticket != _loadTicket) return;
       if (plan == null || !plan.local || plan.url.isEmpty) {
         if (mounted) {
@@ -154,7 +233,10 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       }
 
       final watched = widget.store.watched(widget.drama.id);
-      final resumeMs = (watched != null && watched.episode == job.episode.number && !watched.finished)
+      final resumeMs =
+          (watched != null &&
+              watched.episode == job.episode.number &&
+              !watched.finished)
           ? (watched.position * 1000).toInt()
           : 0;
 
@@ -182,21 +264,14 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       });
 
       _positionSub?.cancel();
-      _positionSub = player.stream.position.listen((pos) {
-        if (!_isSeeking && mounted && player.state.duration.inMilliseconds > 0) {
-          final totalSec = player.state.duration.inSeconds.toDouble();
-          final posSec = pos.inSeconds.toDouble();
-          if (totalSec > 0) {
-            widget.store.saveWatch(
-              WatchEntry(
-                drama: widget.drama,
-                episode: _currentJob.episode.number,
-                position: posSec,
-                duration: totalSec,
-                updatedAt: DateTime.now(),
-              ),
-            );
-          }
+      _positionSub = player.stream.position.listen((_) {
+        _saveWatchProgress();
+      });
+
+      _playingSub?.cancel();
+      _playingSub = player.stream.playing.listen((playing) {
+        if (!playing) {
+          _saveWatchProgress(force: true);
         }
       });
 
@@ -204,7 +279,32 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       _videoParamsSub = player.stream.videoParams.listen((parameters) {
         final size = videoDisplaySize(parameters);
         if (size != null && size.height > 0 && mounted) {
-          _aspectRatio = size.width / size.height;
+          final nextRatio = size.width / size.height;
+          final wasLandscape = _aspectRatio >= 1;
+          final nowLandscape = nextRatio >= 1;
+          _aspectRatio = nextRatio;
+          if (_isFullScreen &&
+              !_isDesktopHost &&
+              !AppLayout.isTelevision(context) &&
+              !AppDevice.isPadDevice &&
+              wasLandscape != nowLandscape) {
+            unawaited(
+              (_orientationController?.setPlayback(
+                        this,
+                        fullscreen: true,
+                        aspectRatio: _aspectRatio,
+                      ) ??
+                      SystemChrome.setPreferredOrientations(
+                        AppOrientationController.orientations(
+                          television: false,
+                          fullscreen: true,
+                          aspectRatio: _aspectRatio,
+                        ),
+                      ))
+                  .catchError((Object _) {}),
+            );
+            _scheduleSystemUi(force: true);
+          }
         }
       });
 
@@ -221,6 +321,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   void _switchEpisode(int index) {
     if (index < 0 || index >= widget.completedJobs.length) return;
+    _saveWatchProgress(force: true);
     setState(() => _currentIndex = index);
     _initPlayback();
   }
@@ -243,15 +344,39 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
   }
 
+  void _scheduleSystemUi({bool force = false}) {
+    if (_isDesktopHost) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final fullscreen = _isFullScreen;
+      if (!force && _appliedSystemFullScreen == fullscreen) return;
+      _appliedSystemFullScreen = fullscreen;
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+        ).catchError((Object _) {}),
+      );
+    });
+  }
+
   @override
   void onWindowEnterFullScreen() {
     if (!mounted) return;
-    setState(() => _isFullScreen = true);
+    _fullscreenGeneration++;
+    _ignoreDesktopLeaveUntil = null;
+    if (!_isFullScreen) {
+      setState(() => _isFullScreen = true);
+    }
   }
 
   @override
   void onWindowLeaveFullScreen() {
     if (!mounted) return;
+    final guardUntil = _ignoreDesktopLeaveUntil;
+    if (guardUntil != null && DateTime.now().isBefore(guardUntil)) {
+      return;
+    }
+    _fullscreenGeneration++;
     setState(() {
       _isFullScreen = false;
       _enteredDesktopFullScreen = false;
@@ -263,6 +388,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     final target = !_isFullScreen;
     final previous = _isFullScreen;
     final previousEntered = _enteredDesktopFullScreen;
+    final television = AppLayout.isTelevision(context);
+    _fullscreenGeneration++;
     _rotating = true;
     setState(() {
       _isFullScreen = target;
@@ -274,31 +401,54 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     try {
       if (_isDesktopHost) {
         try {
-          await windowManager.setFullScreen(target);
+          if (target) {
+            _ignoreDesktopLeaveUntil = DateTime.now().add(
+              const Duration(milliseconds: 1200),
+            );
+          } else {
+            _ignoreDesktopLeaveUntil = null;
+          }
+          final currentNative = await windowManager.isFullScreen();
+          if (currentNative != target) {
+            await windowManager.setFullScreen(target);
+          }
         } on MissingPluginException {
-          // 单元测试或无原生窗口宿主环境下保留界面状态。
+          _ignoreDesktopLeaveUntil = null;
         }
       } else {
-        await SystemChrome.setEnabledSystemUIMode(
-          target ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-        );
-        await SystemChrome.setPreferredOrientations(
-          AppOrientationController.orientations(
-            television: false,
-            fullscreen: target,
-            aspectRatio: _aspectRatio,
-          ),
-        );
+        if (!television && !AppDevice.isPadDevice) {
+          if (target) {
+            await (_orientationController?.setPlayback(
+                  this,
+                  fullscreen: true,
+                  aspectRatio: _aspectRatio,
+                ) ??
+                SystemChrome.setPreferredOrientations(
+                  AppOrientationController.orientations(
+                    television: false,
+                    fullscreen: true,
+                    aspectRatio: _aspectRatio,
+                  ),
+                ));
+          } else {
+            await (_orientationController?.releasePlayback(this) ??
+                SystemChrome.setPreferredOrientations(
+                  DeviceOrientation.values,
+                ));
+          }
+        }
+        _scheduleSystemUi(force: true);
       }
     } catch (_) {
+      _ignoreDesktopLeaveUntil = null;
       if (mounted) {
         setState(() {
           _isFullScreen = previous;
           _enteredDesktopFullScreen = previousEntered;
         });
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('无法切换全屏，请重试')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text('无法切换全屏，请重试')));
       }
     } finally {
       _rotating = false;
@@ -317,10 +467,13 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void dispose() {
+    _saveWatchProgress(force: true);
     _loadTicket++;
+    WidgetsBinding.instance.removeObserver(this);
     _hideControlsTimer?.cancel();
     _completedSub?.cancel();
     _positionSub?.cancel();
+    _playingSub?.cancel();
     _videoParamsSub?.cancel();
     unawaited(_encryptedPlayback.close());
     if (_isDesktopHost) {
@@ -336,11 +489,16 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           SystemUiMode.edgeToEdge,
         ).catchError((Object _) {}),
       );
-      unawaited(
-        SystemChrome.setPreferredOrientations(
-          DeviceOrientation.values,
-        ).catchError((Object _) {}),
-      );
+      final release = _orientationController?.releasePlayback(this);
+      if (release != null) {
+        unawaited(release.catchError((Object _) {}));
+      } else if (!AppDevice.isTelevisionDevice) {
+        unawaited(
+          SystemChrome.setPreferredOrientations(
+            DeviceOrientation.values,
+          ).catchError((Object _) {}),
+        );
+      }
     }
     _player?.dispose();
     super.dispose();
@@ -375,18 +533,23 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       );
     }
 
-    return StreamBuilder<Duration>(
-      stream: player.stream.position,
-      builder: (context, posSnapshot) {
+    return StreamBuilder<bool>(
+      stream: player.stream.playing,
+      builder: (context, playingSnap) {
+        final isPlaying = playingSnap.data ?? player.state.playing;
         return StreamBuilder<Duration>(
           stream: player.stream.duration,
           builder: (context, durSnapshot) {
-            final currentPos = posSnapshot.data ?? player.state.position;
             final totalDur = durSnapshot.data ?? player.state.duration;
-            return StreamBuilder<bool>(
-              stream: player.stream.playing,
-              builder: (context, playingSnap) {
-                final isPlaying = playingSnap.data ?? player.state.playing;
+            return StreamBuilder<Duration>(
+              stream: (_controlsVisible || _isSeeking)
+                  ? player.stream.position
+                  : null,
+              initialData: player.state.position,
+              builder: (context, posSnapshot) {
+                final currentPos = (_controlsVisible || _isSeeking)
+                    ? (posSnapshot.data ?? player.state.position)
+                    : player.state.position;
                 return OfflinePlayerBottomBar(
                   currentPos: currentPos,
                   totalDur: totalDur,
@@ -410,13 +573,21 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                     _startHideControlsTimer();
                   },
                   onReplay10: () {
-                    final target = player.state.position - const Duration(seconds: 10);
-                    player.seek(target < Duration.zero ? Duration.zero : target);
+                    final target =
+                        player.state.position - const Duration(seconds: 10);
+                    player.seek(
+                      target < Duration.zero ? Duration.zero : target,
+                    );
                     _startHideControlsTimer();
                   },
                   onForward10: () {
-                    final target = player.state.position + const Duration(seconds: 10);
-                    player.seek(target > player.state.duration ? player.state.duration : target);
+                    final target =
+                        player.state.position + const Duration(seconds: 10);
+                    player.seek(
+                      target > player.state.duration
+                          ? player.state.duration
+                          : target,
+                    );
                     _startHideControlsTimer();
                   },
                   onShowEpisodes: _showOfflineEpisodes,
@@ -465,7 +636,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         : _buildVideoScaffold(context);
 
     return CallbackShortcuts(
-      bindings: _isDesktopHost && _isFullScreen
+      bindings: (_isDesktopHost && _isFullScreen)
           ? {
               const SingleActivator(LogicalKeyboardKey.escape): () =>
                   unawaited(_toggleFullScreen()),
@@ -491,39 +662,48 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             children: [
               Center(
                 child: _loading
-                    ? const CircularProgressIndicator(color: AppColors.hongguoRed)
+                    ? const CircularProgressIndicator(
+                        color: AppColors.hongguoRed,
+                      )
                     : _loadError != null
-                        ? Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.error_outline_rounded, color: AppColors.white54, size: 48),
-                                const SizedBox(height: 12),
-                                Text(
-                                  _loadError!,
-                                  style: const TextStyle(color: AppColors.white70),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 16),
-                                FilledButton(
-                                  onPressed: _initPlayback,
-                                  style: FilledButton.styleFrom(backgroundColor: AppColors.hongguoRed),
-                                  child: const Text('重试'),
-                                ),
-                              ],
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.error_outline_rounded,
+                              color: AppColors.white54,
+                              size: 48,
                             ),
-                          )
-                        : Video(
-                            controller: video,
-                            controls: NoVideoControls,
-                          ),
+                            const SizedBox(height: 12),
+                            Text(
+                              _loadError!,
+                              style: const TextStyle(color: AppColors.white70),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _initPlayback,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.hongguoRed,
+                              ),
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Video(controller: video, controls: NoVideoControls),
               ),
               StreamBuilder<bool>(
                 stream: player.stream.playing,
                 builder: (context, playingSnapshot) {
-                  final isPlaying = playingSnapshot.data ?? player.state.playing;
-                  if (!isPlaying && !_controlsVisible && !_loading && _loadError == null) {
+                  final isPlaying =
+                      playingSnapshot.data ?? player.state.playing;
+                  if (!isPlaying &&
+                      !_controlsVisible &&
+                      !_loading &&
+                      _loadError == null) {
                     return Center(
                       child: IconButton(
                         iconSize: 64,
