@@ -175,9 +175,33 @@ jobs:
         run: flutter config --enable-windows-desktop
       - name: 检查 Windows 构建环境
         run: flutter doctor -v
-      - name: 构建 Windows 便携包
+      - name: 构建 Windows 绿色免安装压缩包
         run: python .github/ci/build_windows.py
-      - name: 上传 Windows 安装包
+      - name: 校验 Windows 绿色压缩包结构
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path dist/windows -Filter "THLRedLook-*-windows-x64.zip" | Select-Object -First 1
+          if (-not $zip) { throw "未找到 Windows 绿色压缩包" }
+          $stage = Join-Path $env:RUNNER_TEMP "win-portable-check"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          Expand-Archive -Path $zip.FullName -DestinationPath $stage -Force
+          $required = @(
+            "THLRedLook\THLRedLook.exe",
+            "THLRedLook\flutter_windows.dll",
+            "THLRedLook\libffmpegkit.dll",
+            "THLRedLook\libmpv-2.dll",
+            "THLRedLook\msvcp140.dll",
+            "THLRedLook\vcruntime140.dll",
+            "THLRedLook\vcruntime140_1.dll",
+            "THLRedLook\data\icudtl.dat",
+            "THLRedLook\data\app.so"
+          )
+          foreach ($item in $required) {
+            $full = Join-Path $stage $item
+            if (-not (Test-Path $full)) { throw "绿色压缩包缺少必需文件: $item" }
+          }
+          Remove-Item -Recurse -Force $stage
+      - name: 上传 Windows 绿色免安装压缩包
         uses: actions/upload-artifact@v4
         with:
           name: windows-packages
@@ -564,7 +588,7 @@ jobs:
               if [ -f "$f" ]; then
                 fn=$(basename "$f")
                 encoded_fn=$(echo "$fn" | sed 's/+/%2B/g')
-                printf -- '- [%s](%s/%s)（Windows 10 / 11 64 位绿色免安装便携版，解压后直接双击运行主程序，支持专属 Shader 滤镜画质增强）\n' "$fn" "$base_url" "$encoded_fn"
+                printf -- '- [%s](%s/%s)（Windows 10 / 11 64 位绿色免安装压缩包，已内置完整 VC++ 运行库，解压后双击 `THLRedLook\\THLRedLook.exe` 即可直接运行）\n' "$fn" "$base_url" "$encoded_fn"
               fi
             done
 

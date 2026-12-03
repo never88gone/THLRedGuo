@@ -77,7 +77,7 @@ class PackagedSourceTests(unittest.TestCase):
 
     def test_android_and_windows_archive_paths(self):
         for source_path in ['assets/flutter_assets/assets/sources/hongguo.js',
-                            'data/flutter_assets/assets/sources/hongguo.js']:
+                            'THLRedLook/data/flutter_assets/assets/sources/hongguo.js']:
             with self.subTest(path=source_path):
                 path = self.archive(source_path, self.prepared)
                 self.assertEqual(manifest.verify_flutter_archive(path, source_path)['sha256'], manifest.digest(self.prepared))
@@ -108,7 +108,8 @@ class PackagedSourceTests(unittest.TestCase):
         (self.root / 'pubspec.yaml').write_text('version: 1.0.0+1\n')
         bundle = self.root / 'build/windows/x64/runner/Release'
         for name in ['THLRedLook.exe', 'flutter_windows.dll', 'libffmpegkit.dll', 'libmpv-2.dll',
-                     'msvcp140.dll', 'vcruntime140.dll', 'data/icudtl.dat', 'data/app.so',
+                     'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
+                     'data/icudtl.dat', 'data/app.so',
                      'data/flutter_assets/assets/sources/hongguo.js']:
             path = bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -125,10 +126,26 @@ class PackagedSourceTests(unittest.TestCase):
             result = subprocess.run(command, cwd=self.root, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             self.assertIn(b'Packaged Flutter official source verified:', result.stdout)
+            if platform == 'windows':
+                win_zip = self.root / 'dist/windows/THLRedLook-1.0.0+1-windows-x64.zip'
+                self.assertTrue(win_zip.is_file())
+                with ZipFile(win_zip) as archive:
+                    names = set(archive.namelist())
+                    self.assertIn('THLRedLook/THLRedLook.exe', names)
+                    self.assertIn('THLRedLook/vcruntime140_1.dll', names)
+                    self.assertTrue(all(n.startswith('THLRedLook/') for n in names))
             self.source.write_bytes(self.template)
             result = subprocess.run(command, cwd=self.root, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.source.write_bytes(self.prepared)
+
+        (bundle / 'vcruntime140_1.dll').unlink()
+        missing_dll = subprocess.run(
+            [sys.executable, str(tools / 'package_release.py'), '--platform', 'windows'],
+            cwd=self.root,
+            capture_output=True,
+        )
+        self.assertNotEqual(missing_dll.returncode, 0)
 
     def test_inspect_ipa_supports_ios_and_tvos_bundles(self):
         ios_ipa = self.root / 'ios.ipa'

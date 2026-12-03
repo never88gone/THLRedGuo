@@ -49,7 +49,8 @@ else:
 
     if os.name == 'nt' and bundle.is_dir():
         system_dir = Path(os.environ.get('WINDIR', 'C:\\Windows')) / 'System32'
-        for dll in ['msvcp140.dll', 'vcruntime140.dll']:
+        for dll in ['msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
+                    'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll']:
             target_dll = bundle / dll
             if not target_dll.exists():
                 src = system_dir / dll
@@ -66,14 +67,16 @@ else:
             actual_exe = candidate
             break
     if not actual_exe:
-        raise SystemExit(f'Windows 安装包缺少可执行文件：{exe_name}')
+        raise SystemExit(f'Windows 绿色包缺少可执行文件：{exe_name}')
 
-    required = ['flutter_windows.dll', 'libffmpegkit.dll',
-                'libmpv-2.dll', 'msvcp140.dll', 'vcruntime140.dll',
+    required = ['flutter_windows.dll', 'libffmpegkit.dll', 'libmpv-2.dll',
+                'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
                 'data/icudtl.dat', 'data/app.so']
     missing = [name for name in required if not (bundle / name).is_file()]
     if missing:
-        raise SystemExit('Windows 安装包缺少文件：' + ', '.join(missing))
+        raise SystemExit('Windows 绿色包缺少文件：' + ', '.join(missing))
+
+    package_root = variant.slug
     target = output / f'{variant.slug}-{version}-windows-x64.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for source in sorted(bundle.rglob('*')):
@@ -81,8 +84,8 @@ else:
                 relative = source.relative_to(bundle).as_posix()
                 if relative in ('zhenguojian.exe', 'THLRedLook.exe', 'hongguojian.exe'):
                     relative = variant.slug + '.exe'
-                archive.write(source, relative)
-    verify_flutter_archive(target, 'data/flutter_assets/assets/sources/hongguo.js')
+                archive.write(source, f'{package_root}/{relative}')
+    verify_flutter_archive(target, f'{package_root}/data/flutter_assets/assets/sources/hongguo.js')
     artifacts.append(target)
 
 checksums = []
