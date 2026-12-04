@@ -229,14 +229,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           () => widget.store.setSource(site.id),
                         );
                         try {
-                          await widget.repository.jsSourceSetActive(site.id);
-                          if (JsSourceService.current != null &&
-                              JsSourceService.current!.activeSourceId !=
-                                  site.id) {
-                            await JsSourceService.current!.switchSource(
-                              site.id,
-                            );
-                          }
+                          await JsSourceService.activateSource(
+                            site.id,
+                            repository: widget.repository,
+                          );
                         } catch (_) {}
                       },
                     ),

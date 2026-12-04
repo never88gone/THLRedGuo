@@ -330,6 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
       store: widget.store,
       repository: widget.repository,
       currentSource: _source,
+      autoApply: false,
     );
     if (chosen != null && mounted) {
       await _changeSource(chosen);
@@ -674,11 +675,10 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
       try {
-        await widget.repository.jsSourceSetActive(source.id);
-        if (JsSourceService.current != null &&
-            JsSourceService.current!.activeSourceId != source.id) {
-          await JsSourceService.current!.switchSource(source.id);
-        }
+        await JsSourceService.activateSource(
+          source.id,
+          repository: widget.repository,
+        );
       } catch (_) {}
     } finally {
       if (mounted) {

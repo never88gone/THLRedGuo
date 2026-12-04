@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
@@ -35,6 +36,15 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
   bool _retryQueued = false;
   String? _failedPath;
   String? _resolvedPath;
+
+  bool get _usesProxyCover {
+    final jsSources = JsSourceService.current?.sources;
+    if (jsSources == null) return false;
+    for (final meta in jsSources) {
+      if (meta.id == widget.drama.source) return meta.proxyCover;
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -214,6 +224,9 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
 
   Widget _buildImage(String path, int cacheWidth, bool animateFade) {
     final resolved = normalizeCoverUrl(path.trim());
+    if (resolved.isEmpty || resolved.startsWith('assets/')) {
+      return widget.placeholder;
+    }
     if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
       return _buildNetworkImage(
         resolved,
@@ -236,8 +249,9 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
             wasSynchronouslyLoaded,
             animateFade,
           ),
-      errorBuilder: (_, error, stack) =>
-          _networkFallback(cacheWidth, animateFade),
+      errorBuilder: (_, error, stack) => _usesProxyCover
+          ? _failed(resolved)
+          : _networkFallback(cacheWidth, animateFade),
     );
   }
 
@@ -265,7 +279,10 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
         }
 
         if (snapshot.connectionState != ConnectionState.done && !_coverFailed) {
-          final coverUrl = widget.drama.cover.trim();
+          if (_usesProxyCover) {
+            return widget.placeholder;
+          }
+          final coverUrl = normalizeCoverUrl(widget.drama.cover.trim());
           if (coverUrl.startsWith('http://') ||
               coverUrl.startsWith('https://')) {
             return _buildNetworkImage(
@@ -278,7 +295,17 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
           return widget.placeholder;
         }
 
-        return _networkFallback(targetCacheWidth, animateFade);
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.hasError) {
+          if (_usesProxyCover) {
+            return _failed(null);
+          }
+          return _networkFallback(targetCacheWidth, animateFade);
+        }
+
+        return _usesProxyCover
+            ? widget.placeholder
+            : _networkFallback(targetCacheWidth, animateFade);
       },
     );
   }

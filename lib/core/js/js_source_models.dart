@@ -56,6 +56,8 @@ class JsSourceMeta {
   final bool requiresAuth;
   final List<String> features;
 
+  bool get proxyCover => features.contains('cover');
+
   const JsSourceMeta({
     required this.id,
     required this.name,

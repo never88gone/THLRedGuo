@@ -21,6 +21,7 @@ Future<SourceSite?> showSourceSwitcherSheet(
   AppRepository? repository,
   SourceSite? currentSource,
   ValueChanged<SourceSite>? onSelect,
+  bool autoApply = true,
 }) =>
     showModalBottomSheet<SourceSite>(
       context: context,
@@ -38,6 +39,7 @@ Future<SourceSite?> showSourceSwitcherSheet(
         repository: repository,
         currentSource: currentSource ?? SourceSite.byId(store.source),
         onSelect: onSelect,
+        autoApply: autoApply,
       ),
     );
 
@@ -47,12 +49,14 @@ class _SourceSwitcherContent extends StatelessWidget {
     this.repository,
     required this.currentSource,
     this.onSelect,
+    this.autoApply = true,
   });
 
   final LocalStore store;
   final AppRepository? repository;
   final SourceSite currentSource;
   final ValueChanged<SourceSite>? onSelect;
+  final bool autoApply;
 
   IconData _iconForSource(String id) {
     switch (id) {
@@ -292,37 +296,34 @@ class _SourceSwitcherContent extends StatelessWidget {
                           if (isPrivate) {
                             store.markPrivateSourceUnlocked(site.id);
                           }
+                          final messenger = ScaffoldMessenger.maybeOf(context);
                           Navigator.pop(context, site);
                           if (onSelect != null) {
                             onSelect!(site);
-                          } else {
+                          } else if (autoApply) {
                             try {
                               await store.setSource(site.id);
                             } catch (_) {}
                             try {
-                              await repository?.jsSourceSetActive(site.id);
-                              if (JsSourceService.current != null &&
-                                  JsSourceService.current!.activeSourceId !=
-                                      site.id) {
-                                await JsSourceService.current!.switchSource(
-                                  site.id,
-                                );
-                              }
+                              await JsSourceService.activateSource(
+                                site.id,
+                                repository: repository,
+                              );
                             } catch (_) {}
                           }
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                isPrivate
-                                    ? '已验证并切换至隐私数据源：${site.name}'
-                                    : '已切换至数据源：${site.name}',
+                          messenger
+                            ?..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  isPrivate
+                                      ? '已验证并切换至隐私数据源：${site.name}'
+                                      : '已切换至数据源：${site.name}',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                                duration: const Duration(seconds: 2),
                               ),
-                              behavior: SnackBarBehavior.floating,
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
+                            );
                         },
                         onLongPress: () => _handleDeleteSource(context, site),
                       ),

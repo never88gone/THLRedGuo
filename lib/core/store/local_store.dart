@@ -178,6 +178,40 @@ class LocalStore extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  String _cloudSettingsKey(String name) =>
+      'thl_icloud_${_current}_$name';
+  int get sourceUpdatedAtMs =>
+      preferences.getInt(_cloudSettingsKey('source_updated_at')) ?? 0;
+  bool get hasPendingSourceSync =>
+      preferences.getBool(_cloudSettingsKey('source_dirty')) ?? false;
+  int get playbackUpdatedAtMs =>
+      preferences.getInt(_cloudSettingsKey('playback_updated_at')) ?? 0;
+  bool get hasPendingPlaybackSync =>
+      preferences.getBool(_cloudSettingsKey('playback_dirty')) ?? false;
+
+  Future<void> markICloudSettingsSynced({
+    int? syncedSourceAtMs,
+    int? syncedPlaybackAtMs,
+  }) async {
+    if (syncedSourceAtMs != null && sourceUpdatedAtMs == syncedSourceAtMs) {
+      await preferences.setBool(_cloudSettingsKey('source_dirty'), false);
+    }
+    if (syncedPlaybackAtMs != null &&
+        playbackUpdatedAtMs == syncedPlaybackAtMs) {
+      await preferences.setBool(_cloudSettingsKey('playback_dirty'), false);
+    }
+  }
+
+  Future<void> _recordLocalSettingMutation(String field, {bool dirty = true, int? atMs}) async {
+    final tsKey = _cloudSettingsKey('${field}_updated_at');
+    final dirtyKey = _cloudSettingsKey('${field}_dirty');
+    final prev = preferences.getInt(tsKey) ?? 0;
+    final candidate = atMs ?? DateTime.now().millisecondsSinceEpoch;
+    final nextTs = atMs != null ? candidate : (candidate > prev ? candidate : prev + 1);
+    await preferences.setInt(tsKey, nextTs);
+    await preferences.setBool(dirtyKey, dirty);
+  }
+
   String? _string(String key) => _snapshot?.getString(key);
   bool? _bool(String key) => _snapshot?.getBool(key);
   String _key(String key, [String? id]) =>
@@ -833,9 +867,18 @@ class LocalStore extends ChangeNotifier {
     values.putIfAbsent('activeProfile', () => _current);
     try {
       await snapshot.commit(values);
+      final mutatedKeys = {...changes.keys, ...remove};
+      if (trackSync || replace) {
+        if (mutatedKeys.contains(_key('source'))) {
+          await _recordLocalSettingMutation('source');
+        }
+        if (mutatedKeys.contains(_key('playback'))) {
+          await _recordLocalSettingMutation('playback');
+        }
+      }
       if (trackSync &&
           !replace &&
-          {...changes.keys, ...remove}.any(
+          mutatedKeys.any(
             (key) =>
                 key == _key('favorites') ||
                 key == _key('history') ||
@@ -1833,6 +1876,8 @@ class LocalStore extends ChangeNotifier {
     Map<String, int>? deletedHistory,
     String? source,
     PlaybackPreferences? playback,
+    int? sourceUpdatedAtMs,
+    int? playbackUpdatedAtMs,
   }) {
     final epoch = _epoch;
     return _queue(() async {
@@ -1852,13 +1897,29 @@ class LocalStore extends ChangeNotifier {
       if (deletedHistory != null) {
         changes[_key('deletedHistory')] = jsonEncode(deletedHistory);
       }
-      if (source != null && source.isNotEmpty && allowsSource(source)) {
+      final applySource =
+          source != null && source.isNotEmpty && allowsSource(source);
+      if (applySource) {
         changes[_key('source')] = source;
       }
       if (playback != null) {
         changes[_key('playback')] = jsonEncode(playback.toJson());
       }
       await _commit(changes, trackSync: false);
+      if (applySource && sourceUpdatedAtMs != null) {
+        await _recordLocalSettingMutation(
+          'source',
+          dirty: false,
+          atMs: sourceUpdatedAtMs,
+        );
+      }
+      if (playback != null && playbackUpdatedAtMs != null) {
+        await _recordLocalSettingMutation(
+          'playback',
+          dirty: false,
+          atMs: playbackUpdatedAtMs,
+        );
+      }
       _loadLibrary();
       _notify();
     });

@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import '../account/hongguo_account_session.dart';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/js/cover_worker_isolate.dart';
 import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
@@ -22,6 +25,7 @@ class DartCoreEngine {
   static final DartCoreEngine instance = DartCoreEngine._();
 
   final CatPawRuntimePool _spiderPool;
+  final CoverWorkerIsolate _coverWorker = CoverWorkerIsolate();
   final DownloadManager _downloadManager = DownloadManager.instance;
   final _activeReads =
       <String, ({int sequence, String source, String scope})>{};
@@ -45,6 +49,9 @@ class DartCoreEngine {
 
   // 内存目录缓存
   final Map<String, Map<String, dynamic>> _catalogCache = {};
+  final Map<String, Future<String>> _pendingCovers = {};
+  final List<Completer<void>> _coverQueue = [];
+  int _activeCoverDownloads = 0;
   int _accountRevision = -1;
 
   void _clearCatalogCache([String? sourceId]) {
@@ -261,6 +268,7 @@ class DartCoreEngine {
         final meta = _parseScriptMeta(script, fileName);
         if (meta != null) {
           _spiderPool.remove(meta.id);
+          _coverWorker.invalidateSource(meta.id);
           _clearCatalogCache(meta.id);
           _installedSources[meta.id] = meta;
           _sourceScripts[meta.id] = script;
@@ -290,6 +298,7 @@ class DartCoreEngine {
           }
           if (!isSameScript) {
             _spiderPool.remove(meta.id);
+            _coverWorker.invalidateSource(meta.id);
             _clearCatalogCache(meta.id);
           }
           _installedSources[meta.id] = meta;
@@ -315,6 +324,7 @@ class DartCoreEngine {
           }
         }
         _spiderPool.remove(source);
+        _coverWorker.invalidateSource(source);
         _clearCatalogCache(source);
         _installedSources.remove(source);
         _sourceScripts.remove(source);
@@ -332,6 +342,7 @@ class DartCoreEngine {
           }
         }
         _spiderPool.clear();
+        _coverWorker.clearSources();
         _clearCatalogCache();
         _installedSources.clear();
         _sourceScripts.clear();
@@ -432,13 +443,7 @@ class DartCoreEngine {
       // 海报加载与解码
       case 'cover':
       case 'prepareCover':
-        final drama = input['drama'] as Map? ?? {};
-        final rawCover = drama['cover'] as String? ?? '';
-        final coverUrl = normalizeCoverUrl(rawCover);
-        return {
-          'path': coverUrl.isNotEmpty ? coverUrl : 'assets/icons/app_icon.png',
-          'heic': false,
-        };
+        return await _resolveCover(input);
 
       case 'downloads':
         await _ensureDirectories();
@@ -589,6 +594,7 @@ class DartCoreEngine {
     for (final entry in _sourceScripts.entries) {
       if (scannedScripts[entry.key] != entry.value) {
         _spiderPool.remove(entry.key);
+        _coverWorker.invalidateSource(entry.key);
       }
     }
     _installedSources
@@ -1283,5 +1289,112 @@ class DartCoreEngine {
 
   Map<String, dynamic> _fallbackPlayback(Map<String, dynamic> input) {
     throw StateError('无备用播放流');
+  }
+
+  Future<Map<String, dynamic>> _resolveCover(Map<String, dynamic> input) async {
+    final drama = input['drama'] as Map? ?? {};
+    final rawCover = drama['cover'] as String? ?? '';
+    final coverUrl = normalizeCoverUrl(rawCover);
+    if (coverUrl.isEmpty) {
+      return {'path': '', 'heic': false};
+    }
+
+    var sourceId = drama['source']?.toString().trim() ?? '';
+    if (sourceId.isEmpty) {
+      final id = drama['id']?.toString() ?? '';
+      if (id.contains(':')) sourceId = id.split(':').first.trim();
+    }
+    final meta = _installedSources[sourceId];
+    if (meta == null || !meta.proxyCover) {
+      return {'path': coverUrl, 'heic': false};
+    }
+
+    await _ensureDirectories();
+    final force = input['force'] == true;
+    final cacheKey = sha256
+        .convert(utf8.encode('$sourceId|$coverUrl'))
+        .toString();
+    if (!force) {
+      final cachedPath = await _findCachedCoverFile(cacheKey);
+      if (cachedPath != null) {
+        return {'path': cachedPath, 'heic': false};
+      }
+    }
+
+    final existing = _pendingCovers[cacheKey];
+    if (existing != null) {
+      return {'path': await existing, 'heic': false};
+    }
+
+    final task = _downloadAndCacheCover(
+      cacheKey: cacheKey,
+      sourceId: sourceId,
+      coverUrl: coverUrl,
+    );
+    _pendingCovers[cacheKey] = task;
+    try {
+      return {'path': await task, 'heic': false};
+    } finally {
+      if (identical(_pendingCovers[cacheKey], task)) {
+        _pendingCovers.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<String?> _findCachedCoverFile(String cacheKey) async {
+    const exts = ['.jpg', '.png', '.webp', '.gif', '.bmp', '.ico'];
+    for (final ext in exts) {
+      final file = File(p.join(_coversDir, '$cacheKey$ext'));
+      try {
+        if (await file.exists() && await file.length() > 16) {
+          return file.path;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> _acquireCoverSlot() async {
+    if (_activeCoverDownloads < 8) {
+      _activeCoverDownloads++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _coverQueue.add(waiter);
+    await waiter.future;
+  }
+
+  void _releaseCoverSlot() {
+    if (_coverQueue.isNotEmpty) {
+      final next = _coverQueue.removeAt(0);
+      if (!next.isCompleted) next.complete();
+      return;
+    }
+    if (_activeCoverDownloads > 0) {
+      _activeCoverDownloads--;
+    }
+  }
+
+  Future<String> _downloadAndCacheCover({
+    required String cacheKey,
+    required String sourceId,
+    required String coverUrl,
+  }) async {
+    final script = _sourceScripts[sourceId];
+    if (script == null || script.isEmpty) {
+      return coverUrl;
+    }
+    await _acquireCoverSlot();
+    try {
+      return await _coverWorker.resolveAndCache(
+        sourceId: sourceId,
+        script: script,
+        coverUrl: coverUrl,
+        coversDir: _coversDir,
+        cacheKey: cacheKey,
+      );
+    } finally {
+      _releaseCoverSlot();
+    }
   }
 }

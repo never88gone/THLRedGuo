@@ -6,9 +6,37 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/js/js_source_models.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+
+class _TwoSourceRepo extends AppRepository {
+  String _active = 'hongguo';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<int> jsSourceScan() async => 2;
+
+  @override
+  Future<List<JsSourceMeta>> jsSourceList() async => const [
+    JsSourceMeta(id: 'hongguo', name: '红果短剧'),
+    JsSourceMeta(id: 'ext_source', name: '外部测试源'),
+  ];
+
+  @override
+  Future<bool> jsSourceSetActive(String sourceId) async {
+    _active = sourceId;
+    return true;
+  }
+
+  @override
+  Future<String> jsSourceGetActive() async => _active;
+}
 
 void main() => runICloudRegressionTests();
 
@@ -314,4 +342,52 @@ void runICloudRegressionTests({String? fixtureJson}) {
     expect(service.lastSyncDate, isNull);
     expect(service.lastStatusMessage, contains('失败'));
   });
+
+  test(
+    'local source switch is never reverted by older or slightly skewed cloud settings and syncs cleanly',
+    () async {
+      final jsService = JsSourceService(_TwoSourceRepo());
+      addTearDown(jsService.dispose);
+      await jsService.reload();
+
+      cloud[ICloudSyncService.keySettings] = jsonEncode({
+        'source': 'hongguo',
+        'danmaku': false,
+        'updatedAt': DateTime.now()
+            .toUtc()
+            .add(const Duration(seconds: 30))
+            .toIso8601String(),
+      });
+
+      await store.setCatalogSource('ext_source', allSources: false);
+      expect(store.source, 'ext_source');
+      expect(store.hasPendingSourceSync, isTrue);
+
+      await service.syncWithCloud(store);
+
+      expect(store.source, 'ext_source');
+      expect(store.hasPendingSourceSync, isFalse);
+      final uploadedSettings =
+          jsonDecode(cloud[ICloudSyncService.keySettings]!) as Map;
+      expect(uploadedSettings['source'], 'ext_source');
+
+      final futureMs = DateTime.now()
+          .toUtc()
+          .add(const Duration(minutes: 5))
+          .millisecondsSinceEpoch;
+      cloud[ICloudSyncService.keySettings] = jsonEncode({
+        'source': 'hongguo',
+        'danmaku': false,
+        'updatedAt': DateTime.fromMillisecondsSinceEpoch(
+          futureMs,
+          isUtc: true,
+        ).toIso8601String(),
+      });
+      await service.syncWithCloud(store);
+      expect(store.source, 'hongguo');
+      final writeCountAfterPull = writes.length;
+      await service.syncWithCloud(store);
+      expect(writes.length, writeCountAfterPull);
+    },
+  );
 }

@@ -245,6 +245,7 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
       });
       String? remoteSource;
       bool? remoteDanmaku;
+      int remoteSettingsUpdatedAtMs = 0;
       final Map<String, dynamic> remoteSettings = {};
       if (settingsRaw != null && settingsRaw.isNotEmpty) {
         try {
@@ -252,6 +253,14 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
           remoteSettings.addAll(sMap);
           remoteSource = sMap['source'] as String?;
           remoteDanmaku = sMap['danmaku'] as bool?;
+          final updatedRaw = sMap['updatedAt'];
+          if (updatedRaw is String && updatedRaw.isNotEmpty) {
+            remoteSettingsUpdatedAtMs =
+                DateTime.tryParse(updatedRaw)?.toUtc().millisecondsSinceEpoch ??
+                0;
+          } else if (updatedRaw is num) {
+            remoteSettingsUpdatedAtMs = updatedRaw.toInt();
+          }
         } catch (e) {
           rethrow;
         }
@@ -352,10 +361,21 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
 
-      // 4.4 合并设置项
+      // 4.4 合并设置项（本地未同步变更优先，否则采用较新时间戳）
+      final String? sourceToApply =
+          !store.hasPendingSourceSync &&
+              remoteSource != null &&
+              remoteSource.isNotEmpty &&
+              remoteSettingsUpdatedAtMs > store.sourceUpdatedAtMs &&
+              remoteSource != store.source
+          ? remoteSource
+          : null;
+
       PlaybackPreferences? updatedPlayback;
-      if (remoteDanmaku != null &&
-          remoteDanmaku != store.playbackPreferences.danmaku) {
+      if (!store.hasPendingPlaybackSync &&
+          remoteDanmaku != null &&
+          remoteDanmaku != store.playbackPreferences.danmaku &&
+          remoteSettingsUpdatedAtMs > store.playbackUpdatedAtMs) {
         updatedPlayback = store.playbackPreferences.copyWith(
           danmaku: remoteDanmaku,
         );
@@ -368,10 +388,17 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         followStates: mergedStates,
         deletedFollows: mergedDeletedFollows,
         deletedHistory: mergedDeletedHistory,
-        source: remoteSource,
+        source: sourceToApply,
         playback: updatedPlayback,
+        sourceUpdatedAtMs:
+            sourceToApply != null ? remoteSettingsUpdatedAtMs : null,
+        playbackUpdatedAtMs:
+            updatedPlayback != null ? remoteSettingsUpdatedAtMs : null,
       );
       if (!current()) return;
+
+      final syncedSourceAtMs = store.sourceUpdatedAtMs;
+      final syncedPlaybackAtMs = store.playbackUpdatedAtMs;
 
       // 6. 回写云端（确保云端也是最新的合并结果）
       var wrote = false;
@@ -453,11 +480,20 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         await write(keyFollows, followsPayload);
       }
 
+      final latestLocalSettingsMs =
+          syncedSourceAtMs > syncedPlaybackAtMs
+              ? syncedSourceAtMs
+              : syncedPlaybackAtMs;
+      final settingsTimestampMs =
+          nowMs > latestLocalSettingsMs ? nowMs : latestLocalSettingsMs;
       final settingsPayload = {
         ...remoteSettings,
         'source': store.source,
         'danmaku': store.playbackPreferences.danmaku,
-        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        'updatedAt': DateTime.fromMillisecondsSinceEpoch(
+          settingsTimestampMs,
+          isUtc: true,
+        ).toIso8601String(),
       };
       if (settingsPayload.entries.any(
         (e) => e.key != 'updatedAt' && remoteSettings[e.key] != e.value,
@@ -477,6 +513,10 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       if (!current()) return;
+      await store.markICloudSettingsSynced(
+        syncedSourceAtMs: syncedSourceAtMs,
+        syncedPlaybackAtMs: syncedPlaybackAtMs,
+      );
 
       _lastSyncDate = DateTime.now();
       await store.preferences.setInt(

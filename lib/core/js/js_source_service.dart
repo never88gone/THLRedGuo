@@ -83,6 +83,20 @@ class JsSourceService extends ChangeNotifier {
     }).whenComplete(() => _initializing = null);
   }
 
+  static Future<void> activateSource(
+    String sourceId, {
+    AppRepository? repository,
+  }) async {
+    final service = current;
+    if (service != null) {
+      await service.switchSource(sourceId);
+      return;
+    }
+    if (repository != null) {
+      await repository.jsSourceSetActive(sourceId);
+    }
+  }
+
   Future<bool> switchSource(String sourceId) async {
     if (_activeSourceId == sourceId) return true;
     if (!_sources.any((source) => source.id == sourceId)) return false;

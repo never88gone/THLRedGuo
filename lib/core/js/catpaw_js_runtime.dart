@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
@@ -14,6 +16,87 @@ import 'hongguo_playback_profile.dart';
 import 'safe_jscore_runtime.dart';
 
 import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
+import 'package:THLRedLook/utils/media/cover_decoder.dart';
+
+final _aesCbcHost = AesCbc.with128bits(macAlgorithm: MacAlgorithm.empty);
+
+Uint8List _unwrapAsciiCipherBytes(Uint8List raw) {
+  if (raw.isEmpty) return raw;
+  for (var i = 0; i < raw.length; i++) {
+    if (raw[i] > 0x7F) return raw;
+  }
+  final text = ascii.decode(raw, allowInvalid: true).trim();
+  if (text.isEmpty) return raw;
+  if (text.length >= 32 &&
+      text.length.isEven &&
+      RegExp(r'^[0-9a-fA-F]+$').hasMatch(text)) {
+    final out = Uint8List(text.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(text.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+  final compact = text.replaceAll(RegExp(r'\s+'), '');
+  if (compact.length > 20 &&
+      RegExp(r'^[A-Za-z0-9+/\-_]+={0,2}$').hasMatch(compact)) {
+    try {
+      var normalized = compact.replaceAll('-', '+').replaceAll('_', '/');
+      while (normalized.length % 4 != 0) {
+        normalized += '=';
+      }
+      final decoded = base64.decode(normalized);
+      if (decoded.isNotEmpty && decoded.length % 16 == 0) {
+        return Uint8List.fromList(decoded);
+      }
+    } catch (_) {}
+  }
+  return raw;
+}
+
+String _mimeFromImageBytes(Uint8List bytes) => switch (detectImageExtension(
+  bytes,
+)) {
+  '.jpg' => 'image/jpeg',
+  '.png' => 'image/png',
+  '.gif' => 'image/gif',
+  '.webp' => 'image/webp',
+  _ => '',
+};
+
+Future<({Uint8List bytes, String mimeType})> _decryptAesCbcPayload({
+  required Uint8List raw,
+  required Uint8List keyBytes,
+  required Uint8List ivBytes,
+  required bool passthroughPlainImage,
+  required bool unwrapAsciiEncoding,
+}) async {
+  if (raw.isEmpty) {
+    throw const FormatException('密文响应体为空');
+  }
+  if (passthroughPlainImage) {
+    final plainMime = _mimeFromImageBytes(raw);
+    if (plainMime.isNotEmpty) {
+      return (bytes: raw, mimeType: plainMime);
+    }
+  }
+  if (keyBytes.length != 16 || ivBytes.length != 16) {
+    throw const FormatException('AES 密钥或 IV 长度必须为 16 字节');
+  }
+  final cipher = unwrapAsciiEncoding ? _unwrapAsciiCipherBytes(raw) : raw;
+  if (cipher.isEmpty || cipher.length % 16 != 0) {
+    throw const FormatException('AES 密文长度异常');
+  }
+  final plain = await _aesCbcHost.decrypt(
+    SecretBox(cipher, nonce: ivBytes, mac: Mac.empty),
+    secretKey: SecretKey(keyBytes),
+  );
+  final out = Uint8List.fromList(plain);
+  final mimeType = _mimeFromImageBytes(out);
+  if (mimeType.isEmpty) {
+    throw const FormatException('解密结果非有效图像格式');
+  }
+  return (bytes: out, mimeType: mimeType);
+}
 
 class CatPawHomeResult {
   final List<Map<String, dynamic>> classes;
@@ -134,6 +217,7 @@ class CatPawJsRuntime {
   final SourceDiagnostics diagnostics;
   final String diagnosticContext;
   final bool persistentDeviceSession;
+  final bool enableHongguoBindings;
   SourceDiagnosticEntry? _lastSearchTrace;
   String? _injectedDeviceSession;
   DateTime? _injectedDeviceCreatedAt;
@@ -145,6 +229,11 @@ class CatPawJsRuntime {
   int _evaluationSequence = 0;
   List<SourceDiagnosticEntry> _modelResponses = [];
   final HongguoGuestSession guestSessions;
+  final Map<String, Uint8List> _blobs = {};
+  int _blobSeq = 0;
+  final Map<int, Completer<dynamic>> _concurrentTasks = {};
+  bool _concurrentPumpRunning = false;
+  Completer<void>? _pumpWakeup;
   bool _ready = false;
   bool _localProfileUnavailable = false;
   bool _supportsSigningCache = false;
@@ -174,6 +263,7 @@ class CatPawJsRuntime {
     SourceDiagnostics? recorder,
     this.diagnosticContext = '日常使用',
     this.persistentDeviceSession = true,
+    this.enableHongguoBindings = true,
     HongguoGuestSession? guestSessions,
   }) : _httpClient = client ?? http.Client(),
        _isOwnedClient = client == null,
@@ -183,13 +273,25 @@ class CatPawJsRuntime {
   bool get isReady => _ready;
   bool get isDisposed => _isDisposed;
   bool get localProfileUnavailable => _localProfileUnavailable;
-  bool get hasPendingWork => _activeRequests > 0 || _activeEvals > 0;
+  bool get hasPendingWork =>
+      _activeRequests > 0 || _activeEvals > 0 || _concurrentTasks.isNotEmpty;
+
+  String _putBlob(Uint8List bytes) {
+    final id = 'blob_${++_blobSeq}';
+    _blobs[id] = bytes;
+    while (_blobs.length > 128) {
+      _blobs.remove(_blobs.keys.first);
+    }
+    return id;
+  }
+
+  Uint8List? takeBlob(String blobId) => _blobs.remove(blobId);
 
   Future<void> init(String script) async {
     if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
     _localProfileUnavailable = false;
     _supportsSigningCache = false;
-    if (persistentDeviceSession) {
+    if (enableHongguoBindings && persistentDeviceSession) {
       await guestSessions.preload();
       if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
     }
@@ -206,7 +308,9 @@ class CatPawJsRuntime {
             .evaluate('globalThis.__hongguoHasBuiltInSigning === true')
             .stringResult ==
         'true';
-    if (HongguoPlaybackProfile.supported && !builtInSigning) {
+    if (enableHongguoBindings &&
+        HongguoPlaybackProfile.supported &&
+        !builtInSigning) {
       final bundled = await rootBundle.loadString('assets/sources/hongguo.js');
       if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
       if (sha256.convert(utf8.encode(script)) ==
@@ -217,12 +321,13 @@ class CatPawJsRuntime {
       }
     }
     _officialSource =
+        enableHongguoBindings &&
         _rt
-            .evaluate(
-              'typeof spider !== "undefined" && spider.meta ? String(spider.meta.id) : ""',
-            )
-            .stringResult ==
-        'hongguo';
+                .evaluate(
+                  'typeof spider !== "undefined" && spider.meta ? String(spider.meta.id) : ""',
+                )
+                .stringResult ==
+            'hongguo';
     if (_officialSource) {
       try {
         final bundled = await rootBundle.loadString(
@@ -346,6 +451,7 @@ try {
     cancelPending();
     _isDisposed = true;
     _ready = false;
+    _blobs.clear();
 
     if (_activeRequests == 0 && _activeEvals == 0) {
       _cleanup();
@@ -370,15 +476,25 @@ try {
     _cancellation++;
     _cancelSignal.complete();
     _cancelSignal = Completer<void>();
+    for (final completer in _concurrentTasks.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(CatPawSourceFailure.playback('cancelled'));
+      }
+    }
+    _concurrentTasks.clear();
+    _blobs.clear();
     _rt.evaluate(r'''
 globalThis.__hongguoCancelled = true;
 Object.keys(globalThis.__fetchWaiters || {}).forEach(function(id) { __rejectFetch(id, 'CANCELLED'); });
 globalThis.__fetchPendingQueue = [];
+Object.keys(globalThis.__cryptoWaiters || {}).forEach(function(id) { __rejectCrypto(id, 'CANCELLED'); });
+globalThis.__cryptoPendingQueue = [];
 ''');
     _rt.executePendingJob();
     for (final abort in _requestAborts.toList()) {
       if (!abort.isCompleted) abort.complete();
     }
+    _notifyConcurrentPump();
   }
 
   void _cleanup() {
@@ -448,6 +564,7 @@ globalThis.console = {
 
     _rt.evaluate(_evalAsyncShim);
     _rt.evaluate(_fetchShim);
+    _rt.evaluate(_cryptoShim);
 
     _syncDeviceSession();
     _rt.evaluate(r'''
@@ -483,13 +600,17 @@ globalThis.__native_save_device = function(json) {
       final body = params['body']?.toString();
 
       final uri = Uri.parse(url);
-      final account = HongguoAccountSession.shared;
+      final account = enableHongguoBindings ? HongguoAccountSession.shared : null;
       final accountBusiness =
-          _officialSource && HongguoAccountSession.businessUrl(uri);
-      if (accountBusiness && _activeAccountRevision != account.revision) {
+          enableHongguoBindings &&
+          _officialSource &&
+          HongguoAccountSession.businessUrl(uri);
+      if (accountBusiness &&
+          account != null &&
+          _activeAccountRevision != account.revision) {
         throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
       }
-      if (accountBusiness && account.loggedIn) {
+      if (accountBusiness && account != null && account.loggedIn) {
         if (!_trustedAccountSource) {
           throw const HongguoAccountFailure(
             '请更新官方数据源后使用账号',
@@ -533,7 +654,7 @@ globalThis.__native_save_device = function(json) {
             http.AbortableRequest(method, uri, abortTrigger: abort.future)
               ..headers.addAll(headers)
               ..followRedirects =
-                  !(accountBusiness && account.loggedIn) &&
+                  !(accountBusiness && (account?.loggedIn ?? false)) &&
                   params['redirect'] != 'manual';
         if (body != null && method != 'HEAD' && method != 'GET') {
           request.body = body;
@@ -561,26 +682,50 @@ globalThis.__native_save_device = function(json) {
         if (!abort.isCompleted) abort.complete();
       }
 
-      if (accountBusiness && _activeAccountRevision != account.revision) {
+      if (accountBusiness &&
+          account != null &&
+          _activeAccountRevision != account.revision) {
         throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
       }
       if (_isDisposed) {
         return {'status': 0, 'headers': <String, String>{}, 'body': ''};
       }
-      final entry = diagnostics.record(
-        url: url,
-        context: diagnosticContext,
-        elapsedMs: clock.elapsedMilliseconds,
-        status: resp.statusCode,
-        body: resp.body,
-        headers: resp.headers,
-        method: method,
-        sessionStatus: _guestStatus,
-      );
+      final responseType = params['responseType']?.toString() ?? '';
+      final wantsBase64 = responseType == 'base64';
+      final wantsBlob = responseType == 'blob';
+      final isBinary = wantsBase64 || wantsBlob;
+      final entry = enableHongguoBindings
+          ? diagnostics.record(
+              url: url,
+              context: diagnosticContext,
+              elapsedMs: clock.elapsedMilliseconds,
+              status: resp.statusCode,
+              body: isBinary ? '' : resp.body,
+              headers: resp.headers,
+              method: method,
+              sessionStatus: _guestStatus,
+            )
+          : null;
       if (entry?.stage == '搜索') _lastSearchTrace = entry;
       if (entry?.stage == '播放解析' &&
           params['evaluation'] == _evaluationSequence) {
         _modelResponses.add(entry!);
+      }
+      if (wantsBlob) {
+        return {
+          'status': resp.statusCode,
+          'headers': resp.headers,
+          'body': '',
+          'blobId': _putBlob(resp.bodyBytes),
+        };
+      }
+      if (wantsBase64) {
+        return {
+          'status': resp.statusCode,
+          'headers': resp.headers,
+          'body': '',
+          'bodyBase64': base64Encode(resp.bodyBytes),
+        };
       }
       return {
         'status': resp.statusCode,
@@ -710,6 +855,31 @@ globalThis.__native_save_device = function(json) {
     return CatPawDetailResult(
       vod: Map<String, dynamic>.from(vod is Map ? vod : {'vod_id': id}),
     );
+  }
+
+  Future<Map<String, dynamic>?> resolveCover(String url) async {
+    _assertReady();
+    final res = await _evalConcurrent(
+      'typeof spider !== "undefined" && typeof spider.cover === "function" ? spider.cover(${jsonEncode(url)}) : null',
+      timeout: const Duration(seconds: 25),
+    );
+    if (res == null) return null;
+    if (res is String) {
+      final trimmed = res.trim();
+      if (trimmed.isEmpty) return null;
+      if (trimmed.startsWith('data:')) {
+        final commaIdx = trimmed.indexOf(',');
+        if (commaIdx <= 5) return null;
+        final header = trimmed.substring(5, commaIdx);
+        final mimeType = header.split(';').first.trim();
+        return {'data': trimmed.substring(commaIdx + 1), 'mimeType': mimeType};
+      }
+      return {'url': trimmed};
+    }
+    if (res is Map) {
+      return Map<String, dynamic>.from(res);
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _discovery(
@@ -1164,6 +1334,279 @@ globalThis.__native_save_device = function(json) {
     return data;
   }
 
+  dynamic _decodeTaskResult(dynamic rawResult) {
+    final raw = rawResult?.toString() ?? '';
+    if (raw.isEmpty || raw == 'null' || raw == 'undefined') {
+      return null;
+    }
+    dynamic data;
+    try {
+      data = jsonDecode(raw);
+      if (data is String) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {}
+      }
+    } catch (_) {
+      data = raw;
+    }
+    if (data is Map && data['__error'] == true) {
+      final code = data['code']?.toString() ?? '';
+      throw CatPawSourceFailure(
+        '站源执行失败：${data['message']}',
+        code: RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(code)
+            ? code
+            : 'JS_EXECUTION',
+      );
+    }
+    return data;
+  }
+
+  void _notifyConcurrentPump() {
+    final wakeup = _pumpWakeup;
+    if (wakeup != null && !wakeup.isCompleted) {
+      wakeup.complete();
+    }
+  }
+
+  Uint8List _decodeKeyParam(String value, String encoding) {
+    if (encoding == 'hex') {
+      final hex = value.trim();
+      final out = Uint8List(hex.length ~/ 2);
+      for (var i = 0; i < out.length; i++) {
+        out[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+      }
+      return out;
+    }
+    if (encoding == 'base64') {
+      return Uint8List.fromList(base64.decode(value.trim()));
+    }
+    return Uint8List.fromList(utf8.encode(value));
+  }
+
+  Future<Map<String, dynamic>> _executeCrypto(
+    Map<String, dynamic> params,
+  ) async {
+    if (_isDisposed) {
+      throw CatPawSourceFailure.playback('cancelled');
+    }
+    final input = params['input']?.toString() ?? '';
+    final keyStr = params['key']?.toString() ?? '';
+    final ivStr = params['iv']?.toString() ?? '';
+    final keyEnc = params['keyEncoding']?.toString() ?? 'utf8';
+    final ivEnc = params['ivEncoding']?.toString() ?? 'utf8';
+    final passthrough = params['passthroughPlainImage'] != false;
+    final unwrapAscii = params['unwrapAsciiEncoding'] != false;
+    final outputMode = params['output']?.toString() ?? 'blob';
+
+    final raw =
+        takeBlob(input) ??
+        Uint8List.fromList(
+          base64.decode(input.replaceAll(RegExp(r'\s+'), '')),
+        );
+    final keyBytes = _decodeKeyParam(keyStr, keyEnc);
+    final ivBytes = _decodeKeyParam(ivStr, ivEnc);
+
+    // 若运行在根 Isolate，则下沉至短生命周期后台 Isolate 避免阻塞 UI；若已处于后台 Worker Isolate，则就地异步计算。
+    final decoded = enableHongguoBindings
+        ? await Isolate.run(
+            () => _decryptAesCbcPayload(
+              raw: raw,
+              keyBytes: keyBytes,
+              ivBytes: ivBytes,
+              passthroughPlainImage: passthrough,
+              unwrapAsciiEncoding: unwrapAscii,
+            ),
+          )
+        : await _decryptAesCbcPayload(
+            raw: raw,
+            keyBytes: keyBytes,
+            ivBytes: ivBytes,
+            passthroughPlainImage: passthrough,
+            unwrapAsciiEncoding: unwrapAscii,
+          );
+
+    if (_isDisposed) {
+      throw CatPawSourceFailure.playback('cancelled');
+    }
+    if (outputMode == 'base64') {
+      return {
+        'data': base64Encode(decoded.bytes),
+        'mimeType': decoded.mimeType,
+      };
+    }
+    return {
+      'blobId': _putBlob(decoded.bytes),
+      'mimeType': decoded.mimeType,
+    };
+  }
+
+  Future<dynamic> _evalConcurrent(
+    String jsCode, {
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    _assertReady();
+    final cancellation = _cancellation;
+    final evalStart = _rt.evaluate(
+      '__startEval(function() { return ($jsCode); })',
+    );
+    if (evalStart.isError) {
+      throw Exception('JS 表达式启动失败: ${evalStart.rawResult}');
+    }
+    final taskId = int.tryParse(evalStart.stringResult) ?? 0;
+    if (taskId == 0) {
+      throw Exception('JS 任务初始化失败: ${evalStart.rawResult}');
+    }
+
+    final completer = Completer<dynamic>();
+    _concurrentTasks[taskId] = completer;
+    _ensureConcurrentPump(cancellation);
+
+    try {
+      return await completer.future.timeout(timeout);
+    } on TimeoutException {
+      _concurrentTasks.remove(taskId);
+      rethrow;
+    } finally {
+      _concurrentTasks.remove(taskId);
+    }
+  }
+
+  void _ensureConcurrentPump(int cancellation) {
+    if (_concurrentPumpRunning) {
+      _notifyConcurrentPump();
+      return;
+    }
+    _concurrentPumpRunning = true;
+    unawaited(_runConcurrentPump(cancellation));
+  }
+
+  void _drainPendingAsyncChannels(int cancellation) {
+    final drainResult = _rt.evaluate('__drainFetches()');
+    final drainStr = drainResult.stringResult;
+    if (drainStr.isNotEmpty && drainStr != '[]' && drainStr != 'null') {
+      try {
+        final dynamic list = jsonDecode(drainStr);
+        if (list is List) {
+          for (final item in list) {
+            if (item is Map) {
+              final req = Map<String, dynamic>.from(item);
+              final id = req['id'];
+              unawaited(
+                _executeFetch(req)
+                    .then((resp) {
+                      if (!_isDisposed && cancellation == _cancellation) {
+                        final safeJson = jsonEncode(resp)
+                            .replaceAll('\u2028', '\\u2028')
+                            .replaceAll('\u2029', '\\u2029');
+                        _rt.evaluate('__resolveFetch($id, $safeJson);');
+                        _notifyConcurrentPump();
+                      }
+                    })
+                    .catchError((err) {
+                      if (!_isDisposed && cancellation == _cancellation) {
+                        _rt.evaluate(
+                          '__rejectFetch($id, ${jsonEncode(err.toString())});',
+                        );
+                        _notifyConcurrentPump();
+                      }
+                    }),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final cryptoDrain = _rt.evaluate('__drainCryptos()');
+    final cryptoStr = cryptoDrain.stringResult;
+    if (cryptoStr.isNotEmpty && cryptoStr != '[]' && cryptoStr != 'null') {
+      try {
+        final dynamic list = jsonDecode(cryptoStr);
+        if (list is List) {
+          for (final item in list) {
+            if (item is Map) {
+              final req = Map<String, dynamic>.from(item);
+              final id = req['id'];
+              unawaited(
+                _executeCrypto(req)
+                    .then((resp) {
+                      if (!_isDisposed && cancellation == _cancellation) {
+                        final safeJson = jsonEncode(resp)
+                            .replaceAll('\u2028', '\\u2028')
+                            .replaceAll('\u2029', '\\u2029');
+                        _rt.evaluate('__resolveCrypto($id, $safeJson);');
+                        _notifyConcurrentPump();
+                      }
+                    })
+                    .catchError((err) {
+                      if (!_isDisposed && cancellation == _cancellation) {
+                        _rt.evaluate(
+                          '__rejectCrypto($id, ${jsonEncode(err.toString())});',
+                        );
+                        _notifyConcurrentPump();
+                      }
+                    }),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _runConcurrentPump(int initialCancellation) async {
+    try {
+      while (!_isDisposed &&
+          _concurrentTasks.isNotEmpty &&
+          initialCancellation == _cancellation) {
+        _drainPendingAsyncChannels(initialCancellation);
+
+        final ids = _concurrentTasks.keys.toList();
+        if (ids.isNotEmpty) {
+          final pollResult = _rt.evaluate(
+            '__pollEvalBatch(${jsonEncode(ids)})',
+          );
+          final pollStr = pollResult.stringResult;
+          if (pollStr.isNotEmpty && pollStr != '{}' && pollStr != 'null') {
+            try {
+              final dynamic pollMap = jsonDecode(pollStr);
+              if (pollMap is Map) {
+                pollMap.forEach((key, value) {
+                  final taskId = int.tryParse(key.toString());
+                  if (taskId == null) return;
+                  final completer = _concurrentTasks.remove(taskId);
+                  if (completer == null || completer.isCompleted) return;
+                  try {
+                    completer.complete(_decodeTaskResult(value));
+                  } catch (err) {
+                    completer.completeError(err);
+                  }
+                });
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (_concurrentTasks.isEmpty) break;
+        _rt.executePendingJob();
+        final wakeup = Completer<void>();
+        _pumpWakeup = wakeup;
+        await Future.any([
+          wakeup.future,
+          Future.delayed(const Duration(milliseconds: 12)),
+        ]);
+        if (identical(_pumpWakeup, wakeup)) _pumpWakeup = null;
+      }
+    } finally {
+      _concurrentPumpRunning = false;
+      _pumpWakeup = null;
+      if (_concurrentTasks.isNotEmpty && !_isDisposed) {
+        _ensureConcurrentPump(_cancellation);
+      }
+    }
+  }
+
   String get _guestStatus {
     if (!persistentDeviceSession) return '独立游客会话';
     final now = guestSessions.now();
@@ -1325,6 +1768,24 @@ globalThis.__pollEval = function(id) {
   }
   return '{"done":false}';
 };
+
+globalThis.__pollEvalBatch = function(ids) {
+  var done = {};
+  var count = 0;
+  for (var i = 0; i < ids.length; i++) {
+    var id = ids[i];
+    var task = globalThis.__evalTasks[id];
+    if (!task) {
+      done[id] = null;
+      count++;
+    } else if (task.done) {
+      done[id] = task.result;
+      delete globalThis.__evalTasks[id];
+      count++;
+    }
+  }
+  return count === 0 ? '{}' : JSON.stringify(done);
+};
 ''';
 
   static const _fetchShim = r'''
@@ -1350,7 +1811,8 @@ globalThis.fetch = function(url, opts) {
       headers: headers,
       body: String(body),
       timeoutMs: opts.timeoutMs || 12000,
-      redirect: opts.redirect || 'follow'
+      redirect: opts.redirect || 'follow',
+      responseType: opts.responseType ? String(opts.responseType) : ''
     });
   });
 };
@@ -1368,6 +1830,8 @@ globalThis.__resolveFetch = function(id, respObj) {
     delete globalThis.__fetchWaiters[id];
     var status = (respObj && typeof respObj.status === 'number') ? respObj.status : 200;
     var respBody = (respObj && respObj.body != null) ? String(respObj.body) : '';
+    var respBodyBase64 = (respObj && respObj.bodyBase64 != null) ? String(respObj.bodyBase64) : '';
+    var respBlobId = (respObj && respObj.blobId != null) ? String(respObj.blobId) : '';
     var respHeaders = (respObj && respObj.headers) ? respObj.headers : {};
     if (status === 0 && respObj && respObj.error) {
       var failure = new Error(respObj.errorDetail || '网络请求失败');
@@ -1381,6 +1845,9 @@ globalThis.__resolveFetch = function(id, respObj) {
       ok: status >= 200 && status < 300,
       headers: respHeaders,
       body: respBody,
+      bodyBase64: respBodyBase64,
+      blobId: respBlobId,
+      base64: async function() { return respBodyBase64; },
       text: async function() { return respBody; },
       json: async function() {
         try {
@@ -1400,6 +1867,58 @@ globalThis.__rejectFetch = function(id, errMsg) {
     delete globalThis.__fetchWaiters[id];
     var failure = new Error(errMsg || 'Network request failed');
     failure.code = errMsg === 'CANCELLED' ? 'CANCELLED' : 'HTTP_0';
+    waiter.reject(failure);
+  }
+};
+''';
+
+  static const _cryptoShim = r'''
+globalThis.__cryptoReqId = 0;
+globalThis.__cryptoPendingQueue = [];
+globalThis.__cryptoWaiters = {};
+
+globalThis.cryptoHost = {
+  decryptAesCbc: function(input, opts) {
+    opts = opts || {};
+    var id = ++globalThis.__cryptoReqId;
+    return new Promise(function(resolve, reject) {
+      globalThis.__cryptoWaiters[id] = { resolve: resolve, reject: reject };
+      globalThis.__cryptoPendingQueue.push({
+        id: id,
+        input: input == null ? '' : String(input),
+        key: opts.key == null ? '' : String(opts.key),
+        iv: opts.iv == null ? '' : String(opts.iv),
+        keyEncoding: opts.keyEncoding ? String(opts.keyEncoding) : 'utf8',
+        ivEncoding: opts.ivEncoding ? String(opts.ivEncoding) : 'utf8',
+        passthroughPlainImage: opts.passthroughPlainImage !== false,
+        unwrapAsciiEncoding: opts.unwrapAsciiEncoding !== false,
+        output: opts.output ? String(opts.output) : 'blob'
+      });
+    });
+  }
+};
+
+globalThis.__drainCryptos = function() {
+  if (globalThis.__cryptoPendingQueue.length === 0) return '[]';
+  var list = globalThis.__cryptoPendingQueue;
+  globalThis.__cryptoPendingQueue = [];
+  return JSON.stringify(list);
+};
+
+globalThis.__resolveCrypto = function(id, respObj) {
+  var waiter = globalThis.__cryptoWaiters[id];
+  if (waiter) {
+    delete globalThis.__cryptoWaiters[id];
+    waiter.resolve(respObj || {});
+  }
+};
+
+globalThis.__rejectCrypto = function(id, errMsg) {
+  var waiter = globalThis.__cryptoWaiters[id];
+  if (waiter) {
+    delete globalThis.__cryptoWaiters[id];
+    var failure = new Error(errMsg || 'Crypto operation failed');
+    failure.code = errMsg === 'CANCELLED' ? 'CANCELLED' : 'CRYPTO_ERROR';
     waiter.reject(failure);
   }
 };

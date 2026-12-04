@@ -9,9 +9,13 @@ class DownloadActiveTask {
   final http.Client client;
   bool isCancelled = false;
   IOSink? sink;
+  void Function()? onCancel;
 
   void cancel() {
     isCancelled = true;
+    try {
+      onCancel?.call();
+    } catch (_) {}
     try {
       sink?.close();
     } catch (_) {}

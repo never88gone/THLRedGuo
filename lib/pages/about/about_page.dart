@@ -56,11 +56,10 @@ class _AboutPageState extends State<AboutPage> {
   Future<void> _switchToSource(String sourceId) async {
     await widget.store.setSource(sourceId);
     try {
-      await widget.repository?.jsSourceSetActive(sourceId);
-      if (JsSourceService.current != null &&
-          JsSourceService.current!.activeSourceId != sourceId) {
-        await JsSourceService.current!.switchSource(sourceId);
-      }
+      await JsSourceService.activateSource(
+        sourceId,
+        repository: widget.repository,
+      );
     } catch (_) {}
     if (mounted) setState(() {});
   }
