@@ -1,4 +1,5 @@
 import Cocoa
+import Darwin
 import FlutterMacOS
 import Security
 
@@ -66,14 +67,40 @@ class AppDelegate: FlutterAppDelegate {
     }
   }
 
+  private func realUserHomeDirectory() -> URL {
+    if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+      return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+    }
+    return FileManager.default.homeDirectoryForCurrentUser
+  }
+
   private func defaultICloudDriveDirectory() -> URL {
-    let docs = FileManager.default.homeDirectoryForCurrentUser
+    let realHome = realUserHomeDirectory()
+    let docs = realHome
       .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
     var isDir: ObjCBool = false
     if FileManager.default.fileExists(atPath: docs.path, isDirectory: &isDir), isDir.boolValue {
       return docs
     }
-    return FileManager.default.homeDirectoryForCurrentUser
+    let containerDocs = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    if FileManager.default.fileExists(atPath: containerDocs.path, isDirectory: &isDir), isDir.boolValue {
+      return containerDocs
+    }
+    return docs
+  }
+
+  private func restoreLogicalURLIfPlaceholder(_ itemURL: URL) -> URL {
+    let name = itemURL.lastPathComponent
+    if name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > 8 {
+      let start = name.index(after: name.startIndex)
+      let end = name.index(name.endIndex, offsetBy: -7)
+      let logicalName = String(name[start..<end])
+      if !logicalName.isEmpty {
+        return itemURL.deletingLastPathComponent().appendingPathComponent(logicalName, isDirectory: false)
+      }
+    }
+    return itemURL
   }
 
   private func buildCapabilities() -> [String: Any] {
@@ -170,6 +197,10 @@ class AppDelegate: FlutterAppDelegate {
     if !FileManager.default.fileExists(atPath: target.path),
        FileManager.default.fileExists(atPath: placeholder.path) {
       try? FileManager.default.startDownloadingUbiquitousItem(at: target)
+      let deadline = Date().addingTimeInterval(1.5)
+      while !FileManager.default.fileExists(atPath: target.path), Date() < deadline {
+        Thread.sleep(forTimeInterval: 0.1)
+      }
     }
     var readError: NSError?
     var result: String?
@@ -327,7 +358,8 @@ class AppDelegate: FlutterAppDelegate {
               options: []
             ) {
               for item in files where item.lastPathComponent.hasSuffix(".icloud") {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: item)
+                let logicalURL = self.restoreLogicalURLIfPlaceholder(item)
+                try? FileManager.default.startDownloadingUbiquitousItem(at: logicalURL)
               }
             }
             var isDir: ObjCBool = false
@@ -400,6 +432,7 @@ class AppDelegate: FlutterAppDelegate {
           let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
           self?.icloudChannel?.invokeMethod("onICloudChanged", arguments: ["reason": reason ?? 0])
         }
+        NSUbiquitousKeyValueStore.default.synchronize()
       }
     }
   }

@@ -43,6 +43,8 @@ class MacOSSigningTests(unittest.TestCase):
             )
             data = plistlib.loads(out_plist.read_bytes())
             self.assertNotIn('com.apple.developer.ubiquity-kvstore-identifier', data)
+            self.assertNotIn('com.apple.application-identifier', data)
+            self.assertNotIn('com.apple.developer.team-identifier', data)
             self.assertTrue(data.get('com.apple.security.app-sandbox'))
             self.assertTrue(data.get('com.apple.security.cs.allow-jit'))
 
@@ -60,9 +62,78 @@ class MacOSSigningTests(unittest.TestCase):
             )
             data = plistlib.loads(out_plist.read_bytes())
             self.assertEqual(
+                data.get('com.apple.application-identifier'),
+                '876385K952.com.never88gone.redlook',
+            )
+            self.assertEqual(
+                data.get('com.apple.developer.team-identifier'),
+                '876385K952',
+            )
+            self.assertEqual(
                 data.get('com.apple.developer.ubiquity-kvstore-identifier'),
                 '876385K952.com.never88gone.redlook',
             )
+
+    def test_find_developer_id_profile_matches_bundle_icloud_and_cert(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            profiles_dir = tmp / 'Library' / 'MobileDevice' / 'Provisioning Profiles'
+            profiles_dir.mkdir(parents=True)
+            other_app = profiles_dir / 'aaa.provisionprofile'
+            other_app.write_bytes(b'other')
+            no_icloud = profiles_dir / 'bbb.provisionprofile'
+            no_icloud.write_bytes(b'no-icloud')
+            wrong_cert = profiles_dir / 'ccc.provisionprofile'
+            wrong_cert.write_bytes(b'wrong-cert')
+            valid_devid = profiles_dir / 'ddd.provisionprofile'
+            valid_devid.write_bytes(b'valid-devid')
+
+            fake_plists = {
+                str(other_app): plistlib.dumps({
+                    'DeveloperCertificates': [b'DEV_ID_DER'],
+                    'Entitlements': {
+                        'com.apple.application-identifier': '876385K952.com.other.app',
+                        'com.apple.developer.ubiquity-kvstore-identifier': '876385K952.*',
+                    },
+                }),
+                str(no_icloud): plistlib.dumps({
+                    'DeveloperCertificates': [b'DEV_ID_DER'],
+                    'Entitlements': {
+                        'com.apple.application-identifier': '876385K952.com.never88gone.redlook',
+                    },
+                }),
+                str(wrong_cert): plistlib.dumps({
+                    'DeveloperCertificates': [b'APP_STORE_CERT_DER'],
+                    'Entitlements': {
+                        'com.apple.application-identifier': '876385K952.com.never88gone.redlook',
+                        'com.apple.developer.ubiquity-kvstore-identifier': '876385K952.*',
+                    },
+                }),
+                str(valid_devid): plistlib.dumps({
+                    'ProvisionsAllDevices': True,
+                    'DeveloperCertificates': [b'DEV_ID_DER'],
+                    'Entitlements': {
+                        'com.apple.application-identifier': '876385K952.com.never88gone.redlook',
+                        'com.apple.developer.ubiquity-kvstore-identifier': '876385K952.*',
+                    },
+                }),
+            }
+
+            def fake_cms(cmd, **kwargs):
+                class R:
+                    returncode = 0
+                    stdout = fake_plists[cmd[-1]]
+                return R()
+
+            with patch('build_macos.Path.home', return_value=tmp), \
+                 patch('build_macos.get_certificate_der_set', return_value={b'DEV_ID_DER'}), \
+                 patch('build_macos.subprocess.run', side_effect=fake_cms):
+                matched = build_macos.find_developer_id_profile(
+                    identity='Developer ID Application: Test (876385K952)',
+                    bundle_id='com.never88gone.redlook',
+                    team_id='876385K952',
+                )
+            self.assertEqual(matched, valid_devid)
 
     def test_sign_and_prepare_removes_stale_profile_and_verifies_order(self):
         with tempfile.TemporaryDirectory() as tmp_dir:

@@ -173,6 +173,15 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
     _lastStatusMessage = enabled ? '正在同步...' : '已停用';
     notifyListeners();
     if (enabled) {
+      await refreshCapabilities(notify: false);
+      if (_syncMode == 'needs_drive_folder') {
+        final picked = await pickDriveFolder(store);
+        if (!picked) {
+          _lastStatusMessage = '同步失败：请先授权 iCloud 云盘同步目录';
+          notifyListeners();
+        }
+        return;
+      }
       await syncWithCloud(store);
     }
   }

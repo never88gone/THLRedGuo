@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import argparse
+import base64
 import hashlib
 import os
 import platform
 import plistlib
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -35,24 +37,87 @@ def get_developer_id_identity():
         return None
 
 
-def find_developer_id_profile():
-    """仅查找适用于 Developer ID 直接分发的描述文件，跳过 Mac App Store 专用描述文件。"""
+def get_certificate_der_set(identity: str) -> set[bytes]:
+    if not identity:
+        return set()
+    cn = re.sub(r'\s*\([A-Z0-9]+\)\s*$', '', identity).strip()
+    targets = [identity] + ([cn] if cn and cn != identity else [])
+    ders: set[bytes] = set()
+    for target in targets:
+        try:
+            res = subprocess.run(
+                ["security", "find-certificate", "-a", "-c", target, "-p"],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode != 0 or not res.stdout:
+                continue
+            for block in re.findall(
+                r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+                res.stdout,
+                flags=re.DOTALL,
+            ):
+                ders.add(ssl.PEM_cert_to_DER_cert(block + "\n"))
+        except Exception:
+            continue
+    return ders
+
+
+def _read_app_bundle_id(app_path: Path) -> str:
+    info_plist = app_path / "Contents" / "Info.plist"
+    if info_plist.exists():
+        info = plistlib.loads(info_plist.read_bytes())
+        bundle_id = info.get("CFBundleIdentifier")
+        if isinstance(bundle_id, str) and bundle_id.strip():
+            return bundle_id.strip()
+    return "com.never88gone.redlook"
+
+
+def _extract_team_id(identity: str | None) -> str | None:
+    if not identity:
+        return None
+    team_match = re.search(r"\(([A-Z0-9]+)\)\s*$", identity)
+    return team_match.group(1) if team_match else None
+
+
+def find_developer_id_profile(
+    identity: str | None = None,
+    bundle_id: str = "com.never88gone.redlook",
+    team_id: str | None = None,
+):
     profiles_dir = Path.home() / "Library" / "MobileDevice" / "Provisioning Profiles"
     if not profiles_dir.exists():
         return None
+    cert_ders = get_certificate_der_set(identity) if identity else set()
+    resolved_team = team_id or _extract_team_id(identity)
     for candidate in sorted(profiles_dir.glob("*.provisionprofile")):
-        if "macOS_dis" in candidate.name or "appstore" in candidate.name.lower():
-            continue
         try:
             res = subprocess.run(["security", "cms", "-D", "-i", str(candidate)], capture_output=True)
             if res.returncode != 0:
                 continue
             plist = plistlib.loads(res.stdout)
-            if plist.get("ProvisionsAllDevices") or plist.get("ProvisionedDevices"):
+            if plist.get("ProvisionedDevices"):
+                continue
+            entitlements = plist.get("Entitlements") or {}
+            app_id = entitlements.get("com.apple.application-identifier")
+            if not isinstance(app_id, str):
+                continue
+            if resolved_team:
+                if app_id != f"{resolved_team}.{bundle_id}":
+                    continue
+            elif not app_id.endswith(f".{bundle_id}"):
+                continue
+            if not entitlements.get("com.apple.developer.ubiquity-kvstore-identifier"):
                 continue
             certs = plist.get("DeveloperCertificates") or []
-            if certs:
-                return candidate
+            if not certs:
+                continue
+            if cert_ders:
+                if not any(bytes(c) in cert_ders for c in certs):
+                    continue
+            elif "macOS_dis" in candidate.name or "appstore" in candidate.name.lower():
+                continue
+            return candidate
         except Exception:
             continue
     return None
@@ -63,18 +128,20 @@ def _build_resolved_entitlements(app_path: Path, output_plist: Path, allow_iclou
     data = plistlib.loads(entitlements_path.read_bytes())
 
     if allow_icloud and team_id:
-        info_plist = app_path / "Contents" / "Info.plist"
-        bundle_id = "com.never88gone.redlook"
-        if info_plist.exists():
-            info = plistlib.loads(info_plist.read_bytes())
-            bundle_id = info.get("CFBundleIdentifier") or bundle_id
+        bundle_id = _read_app_bundle_id(app_path)
+        data["com.apple.application-identifier"] = f"{team_id}.{bundle_id}"
+        data["com.apple.developer.team-identifier"] = team_id
         kv = data.get("com.apple.developer.ubiquity-kvstore-identifier")
         if isinstance(kv, str):
             kv = kv.replace("$(TeamIdentifierPrefix)", f"{team_id}.")
             kv = kv.replace("$(CFBundleIdentifier)", bundle_id)
             data["com.apple.developer.ubiquity-kvstore-identifier"] = kv
+        else:
+            data["com.apple.developer.ubiquity-kvstore-identifier"] = f"{team_id}.{bundle_id}"
     else:
         data.pop("com.apple.developer.ubiquity-kvstore-identifier", None)
+        data.pop("com.apple.application-identifier", None)
+        data.pop("com.apple.developer.team-identifier", None)
 
     output_plist.write_bytes(plistlib.dumps(data))
 
@@ -124,12 +191,10 @@ def sign_and_prepare_app(app_path: Path):
             if exe.is_file() and not exe.is_symlink():
                 exe.chmod(exe.stat().st_mode | 0o755)
 
+    bundle_id = _read_app_bundle_id(app_path)
     identity = get_developer_id_identity()
-    profile = find_developer_id_profile() if identity else None
-    team_id = None
-    if identity:
-        team_match = re.search(r'\(([A-Z0-9]+)\)\s*$', identity)
-        team_id = team_match.group(1) if team_match else None
+    team_id = _extract_team_id(identity)
+    profile = find_developer_id_profile(identity=identity, bundle_id=bundle_id, team_id=team_id) if identity else None
 
     if identity and profile and profile.exists():
         shutil.copy2(profile, embedded_dest)
@@ -209,7 +274,7 @@ def create_dmg(app_path: Path, dmg_target: Path, volume_name: str = "糖葫芦Ha
             identity = get_developer_id_identity()
             if identity:
                 print(f"正在对 DMG 安装包进行代码签名 [{identity}]...")
-                subprocess.run(["codesign", "--force", "--sign", identity, str(dmg_target)], check=True)
+                subprocess.run(["codesign", "--force", "--sign", identity, "--timestamp", str(dmg_target)], check=True)
         except Exception as e:
             print(f"[NOTE] 跳过 DMG 签名: {e}")
 
@@ -217,6 +282,45 @@ def create_dmg(app_path: Path, dmg_target: Path, volume_name: str = "糖葫芦Ha
     finally:
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def _resolve_notary_key_file(key_id: str, tmp_dir: Path) -> Path | None:
+    default_key = Path.home() / ".appstoreconnect" / "private_keys" / f"AuthKey_{key_id}.p8"
+    if default_key.exists():
+        return default_key
+    raw_key = os.environ.get("APP_STORE_CONNECT_PRIVATE_KEY", "").strip()
+    if not raw_key:
+        return None
+    if "BEGIN PRIVATE KEY" not in raw_key:
+        raw_key = base64.b64decode(raw_key).decode("utf-8")
+    temp_key = tmp_dir / f"AuthKey_{key_id}.p8"
+    temp_key.write_text(raw_key, encoding="utf-8")
+    temp_key.chmod(0o600)
+    return temp_key
+
+
+def notarize_dmg_if_configured(dmg_target: Path):
+    if not get_developer_id_identity():
+        return
+    key_id = os.environ.get("APP_STORE_CONNECT_KEY_ID", "").strip()
+    issuer_id = os.environ.get("APP_STORE_CONNECT_ISSUER_ID", "").strip()
+    if not key_id or not issuer_id:
+        return
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        key_file = _resolve_notary_key_file(key_id, Path(tmp_dir))
+        if not key_file:
+            return
+        print(f"正在提交 macOS DMG 进行 Apple 公证 -> {dmg_target.name}...")
+        run([
+            "xcrun", "notarytool", "submit", str(dmg_target),
+            "--key", str(key_file),
+            "--key-id", key_id,
+            "--issuer", issuer_id,
+            "--wait",
+        ])
+        run(["xcrun", "stapler", "staple", str(dmg_target)])
+        run(["xcrun", "stapler", "validate", str(dmg_target)])
+        print(f"macOS DMG 公证装订完成: {dmg_target}")
 
 
 def main():
@@ -264,7 +368,6 @@ def build(options, variant, flutter, xcodebuild):
     os.environ["TZ"] = "Asia/Shanghai"
     os.environ["BUILD_NUMBER"] = beijing_build
 
-    # 未持有 Developer ID Application 与配套描述文件时，编译阶段剥离受限 iCloud Entitlement 并禁止绑定 App Store 描述文件
     entitlements_path = root / "macos" / "Runner" / "Release.entitlements"
     orig_entitlements = entitlements_path.read_text()
     stripped_entitlements = re.sub(
@@ -272,102 +375,55 @@ def build(options, variant, flutter, xcodebuild):
         '',
         orig_entitlements
     )
-    dev_id = get_developer_id_identity()
-    dev_profile = find_developer_id_profile() if dev_id else None
-    has_dev_signing = bool(dev_id and dev_profile)
-    if not has_dev_signing and stripped_entitlements != orig_entitlements:
+    if stripped_entitlements != orig_entitlements:
         entitlements_path.write_text(stripped_entitlements)
 
     try:
-        if options.export_options:
-            archive_path = root / "build" / "macos" / "Runner.xcarchive"
-            if archive_path.exists():
-                shutil.rmtree(archive_path)
-            archive_path.parent.mkdir(parents=True, exist_ok=True)
+        archive_path = root / "build" / "macos" / "Runner.xcarchive"
+        if archive_path.exists():
+            shutil.rmtree(archive_path)
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
 
-            archive_cmd = [
-                xcodebuild,
-                "archive",
-                "-workspace", str(root / "macos" / "Runner.xcworkspace"),
-                "-scheme", "Runner",
-                "-configuration", "Release",
-                "-destination", "generic/platform=macOS",
-                "-archivePath", str(archive_path),
-                "MARKETING_VERSION=1.0.0",
-                f"CURRENT_PROJECT_VERSION={beijing_build}",
-                f"BUILD_NUMBER={beijing_build}",
-            ]
-            if not has_dev_signing:
-                archive_cmd.extend([
-                    "CODE_SIGN_IDENTITY=-",
-                    "CODE_SIGNING_REQUIRED=NO",
-                    "CODE_SIGNING_ALLOWED=NO",
-                    "PROVISIONING_PROFILE_SPECIFIER=",
-                ])
-            if options.clean:
-                archive_cmd.insert(archive_cmd.index("archive") + 1, "clean")
-            print(f"开始归档 macOS 工程 -> {archive_path}...")
-            run(archive_cmd)
+        run([
+            flutter, "build", "macos", "--config-only", "--release",
+            "--no-pub", "--build-name=1.0.0", f"--build-number={beijing_build}",
+            *variant.flutter_arguments,
+        ])
 
-            app_dir = archive_path / "Products" / "Applications"
-            app_candidates = list(app_dir.glob("*.app"))
-            if not app_candidates:
-                raise SystemExit("归档产物中未找到 .app 目录。")
-            target_app = app_candidates[0]
+        archive_cmd = [
+            xcodebuild,
+            "archive",
+            "-workspace", str(root / "macos" / "Runner.xcworkspace"),
+            "-scheme", "Runner",
+            "-configuration", "Release",
+            "-destination", "generic/platform=macOS",
+            "-archivePath", str(archive_path),
+            "MARKETING_VERSION=1.0.0",
+            f"CURRENT_PROJECT_VERSION={beijing_build}",
+            f"BUILD_NUMBER={beijing_build}",
+            "CODE_SIGN_IDENTITY=-",
+            "CODE_SIGNING_REQUIRED=NO",
+            "CODE_SIGNING_ALLOWED=NO",
+            "PROVISIONING_PROFILE_SPECIFIER=",
+        ]
+        if options.clean:
+            archive_cmd.insert(archive_cmd.index("archive") + 1, "clean")
+        print(f"开始归档 macOS 工程 -> {archive_path}...")
+        run(archive_cmd)
 
-            sign_and_prepare_app(target_app)
-            dmg_target = output_dir / f"{variant.slug}-{version}-macos.dmg"
-            create_dmg(target_app, dmg_target)
-            artifacts.append(dmg_target)
-        else:
-            if not has_dev_signing:
-                # 兜底确保本地无 App Store 描述文件时 flutter build macos 也可由下方 xcodebuild/ad-hoc 顺利完成
-                archive_path = root / "build" / "macos" / "Runner.xcarchive"
-                if archive_path.exists():
-                    shutil.rmtree(archive_path)
-                archive_path.parent.mkdir(parents=True, exist_ok=True)
-                run([
-                    flutter, "build", "macos", "--config-only", "--release",
-                    "--no-pub", "--build-name=1.0.0", f"--build-number={beijing_build}",
-                    *variant.flutter_arguments,
-                ])
-                run([
-                    xcodebuild,
-                    "archive",
-                    "-workspace", str(root / "macos" / "Runner.xcworkspace"),
-                    "-scheme", "Runner",
-                    "-configuration", "Release",
-                    "-destination", "generic/platform=macOS",
-                    "-archivePath", str(archive_path),
-                    "MARKETING_VERSION=1.0.0",
-                    f"CURRENT_PROJECT_VERSION={beijing_build}",
-                    f"BUILD_NUMBER={beijing_build}",
-                    "CODE_SIGN_IDENTITY=-",
-                    "CODE_SIGNING_REQUIRED=NO",
-                    "CODE_SIGNING_ALLOWED=NO",
-                    "PROVISIONING_PROFILE_SPECIFIER=",
-                ])
-                app_candidates = list((archive_path / "Products" / "Applications").glob("*.app"))
-                if not app_candidates:
-                    raise SystemExit("未找到归档生成的 macOS .app 产物")
-                app_path = app_candidates[0]
-            else:
-                run([flutter, "build", "macos", "--release", "--no-pub", "--build-name=1.0.0", f"--build-number={beijing_build}", *variant.flutter_arguments])
-                app_path = root / "build" / "macos" / "Build" / "Products" / "Release" / "THLRedLook.app"
-                if not app_path.exists():
-                    candidates = list((root / "build" / "macos" / "Build" / "Products" / "Release").glob("*.app"))
-                    if candidates:
-                        app_path = candidates[0]
-                    else:
-                        raise SystemExit("未找到编译生成的 macOS .app 产物")
-
-            sign_and_prepare_app(app_path)
-            dmg_target = output_dir / f"{variant.slug}-{version}-macos.dmg"
-            create_dmg(app_path, dmg_target)
-            artifacts.append(dmg_target)
+        app_candidates = list((archive_path / "Products" / "Applications").glob("*.app"))
+        if not app_candidates:
+            raise SystemExit("归档产物中未找到 .app 目录。")
+        target_app = app_candidates[0]
     finally:
         if entitlements_path.read_text() != orig_entitlements:
             entitlements_path.write_text(orig_entitlements)
+
+    sign_and_prepare_app(target_app)
+    dmg_target = output_dir / f"{variant.slug}-{version}-macos.dmg"
+    create_dmg(target_app, dmg_target)
+    notarize_dmg_if_configured(dmg_target)
+    artifacts.append(dmg_target)
 
     checksums = []
     for artifact in sorted(output_dir.glob(f"*-{version}-macos*")):
