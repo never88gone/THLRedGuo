@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -9,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
+import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/video_output_size.dart';
@@ -18,6 +20,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
 import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
 import 'package:THLRedLook/views/downloads/offline_player_top_bar.dart';
+import 'package:THLRedLook/views/player/player_gesture_hud_overlay.dart';
 
 class OfflinePlayerPage extends StatefulWidget {
   const OfflinePlayerPage({
@@ -46,10 +49,13 @@ class OfflinePlayerPage extends StatefulWidget {
 class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     with WindowListener, WidgetsBindingObserver {
   final EncryptedPlayback _encryptedPlayback = EncryptedPlayback();
+  final FocusNode _playerFocus = FocusNode();
   late int _currentIndex;
   int _loadTicket = 0;
   Player? _player;
+  bool _ownsPlayer = false;
   VideoController? _video;
+  PlayerInteractions? _interactions;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<bool>? _playingSub;
@@ -102,22 +108,61 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             .catchError((Object _) {}),
       );
     }
-    if (widget.videoBuilder == null) {
+    final injectedPlayer = widget.player;
+    if (injectedPlayer != null || widget.videoBuilder == null) {
+      _ownsPlayer = injectedPlayer == null && widget.videoBuilder == null;
       _player =
-          widget.player ??
+          injectedPlayer ??
           Player(
             configuration: const PlayerConfiguration(
               logLevel: MPVLogLevel.error,
             ),
           );
-      _video = VideoController(
-        _player!,
-        configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: !Platform.isIOS,
-          hwdec: Platform.isWindows ? 'auto-copy-safe' : 'auto-safe',
-        ),
+      if (widget.videoBuilder == null) {
+        _video = VideoController(
+          _player!,
+          configuration: VideoControllerConfiguration(
+            enableHardwareAcceleration: !Platform.isIOS,
+            hwdec: Platform.isWindows ? 'auto-copy-safe' : 'auto-safe',
+          ),
+        );
+        _initPlayback();
+      } else {
+        _loading = false;
+      }
+      _interactions = PlayerInteractions(
+        player: _player!,
+        available: () =>
+            mounted &&
+            !_loading &&
+            _loadError == null &&
+            _player != null &&
+            _player!.state.duration > Duration.zero,
+        baseSpeed: () => 1.0,
+        onTogglePlayback: () {
+          final player = _player;
+          if (player == null) return;
+          player.playOrPause();
+          _startHideControlsTimer();
+        },
+        onFullscreen: () => unawaited(_toggleFullScreen()),
+        onEpisode: (direction) {
+          final next = _currentIndex + direction;
+          if (next < 0) return '已是第一集';
+          if (next >= widget.completedJobs.length) return '已是最后一集';
+          _switchEpisode(next);
+          return '播放第 ${widget.completedJobs[next].episode.number} 集';
+        },
+        onSeek: (target) async {
+          final player = _player;
+          if (player == null) return;
+          await player.seek(target);
+          _saveWatchProgress(force: true);
+          if (mounted) {
+            _startHideControlsTimer();
+          }
+        },
       );
-      _initPlayback();
     } else {
       _loading = false;
     }
@@ -500,7 +545,11 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
       }
     }
-    _player?.dispose();
+    _interactions?.dispose();
+    _playerFocus.dispose();
+    if (_ownsPlayer) {
+      _player?.dispose();
+    }
     super.dispose();
   }
 
@@ -550,48 +599,63 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                 final currentPos = (_controlsVisible || _isSeeking)
                     ? (posSnapshot.data ?? player.state.position)
                     : player.state.position;
-                return OfflinePlayerBottomBar(
-                  currentPos: currentPos,
-                  totalDur: totalDur,
-                  isPlaying: isPlaying,
-                  isSeeking: _isSeeking,
-                  seekPositionMs: _seekPositionMs,
-                  isFullScreen: _isFullScreen,
-                  episodeCount: widget.completedJobs.length,
-                  onSeekStart: () {
-                    _isSeeking = true;
-                    _hideControlsTimer?.cancel();
-                  },
-                  onSeekChanged: (val) => setState(() => _seekPositionMs = val),
-                  onSeekEnd: (val) {
-                    player.seek(Duration(milliseconds: val.toInt()));
-                    _isSeeking = false;
-                    _startHideControlsTimer();
-                  },
-                  onPlayPause: () {
-                    player.playOrPause();
-                    _startHideControlsTimer();
-                  },
-                  onReplay10: () {
-                    final target =
-                        player.state.position - const Duration(seconds: 10);
-                    player.seek(
-                      target < Duration.zero ? Duration.zero : target,
+                return ListenableBuilder(
+                  listenable: _interactions ?? const _NoopListenable(),
+                  builder: (context, _) {
+                    final gestureSeeking =
+                        !_isSeeking && (_interactions?.isSeekActive ?? false);
+                    final effectiveIsSeeking = _isSeeking || gestureSeeking;
+                    final effectiveSeekMs = _isSeeking
+                        ? _seekPositionMs
+                        : (gestureSeeking
+                              ? _interactions!.hudState.position.inMilliseconds
+                                    .toDouble()
+                              : 0.0);
+                    return OfflinePlayerBottomBar(
+                      currentPos: currentPos,
+                      totalDur: totalDur,
+                      isPlaying: isPlaying,
+                      isSeeking: effectiveIsSeeking,
+                      seekPositionMs: effectiveSeekMs,
+                      isFullScreen: _isFullScreen,
+                      episodeCount: widget.completedJobs.length,
+                      onSeekStart: () {
+                        _isSeeking = true;
+                        _hideControlsTimer?.cancel();
+                      },
+                      onSeekChanged: (val) =>
+                          setState(() => _seekPositionMs = val),
+                      onSeekEnd: (val) {
+                        player.seek(Duration(milliseconds: val.toInt()));
+                        _isSeeking = false;
+                        _startHideControlsTimer();
+                      },
+                      onPlayPause: () {
+                        player.playOrPause();
+                        _startHideControlsTimer();
+                      },
+                      onReplay10: () {
+                        final target =
+                            player.state.position - const Duration(seconds: 10);
+                        player.seek(
+                          target < Duration.zero ? Duration.zero : target,
+                        );
+                        _startHideControlsTimer();
+                      },
+                      onForward10: () {
+                        final target =
+                            player.state.position + const Duration(seconds: 10);
+                        player.seek(
+                          target > player.state.duration
+                              ? player.state.duration
+                              : target,
+                        );
+                        _startHideControlsTimer();
+                      },
+                      onShowEpisodes: _showOfflineEpisodes,
+                      onToggleFullScreen: _toggleFullScreen,
                     );
-                    _startHideControlsTimer();
                   },
-                  onForward10: () {
-                    final target =
-                        player.state.position + const Duration(seconds: 10);
-                    player.seek(
-                      target > player.state.duration
-                          ? player.state.duration
-                          : target,
-                    );
-                    _startHideControlsTimer();
-                  },
-                  onShowEpisodes: _showOfflineEpisodes,
-                  onToggleFullScreen: _toggleFullScreen,
                 );
               },
             );
@@ -601,8 +665,83 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     );
   }
 
+  Widget _buildGestureSurface(BuildContext context) {
+    final interactions = _interactions;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Listener(
+          key: const ValueKey('offline-player-gesture-surface'),
+          behavior: HitTestBehavior.opaque,
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent && AppLayout.isDesktop(context)) {
+              interactions?.handleScrollVolume(event.scrollDelta.dy);
+            }
+          },
+          onPointerDown: (event) {
+            _playerFocus.requestFocus();
+            interactions?.pointerDown(
+              event,
+              swipeEnabled: !AppLayout.isTelevision(context),
+              allowMouseSeek: true,
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+            );
+          },
+          onPointerMove: interactions?.pointerMove,
+          onPointerUp: interactions?.pointerUp,
+          onPointerCancel: interactions?.pointerCancel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _playerFocus.requestFocus();
+              if (interactions?.suppressTap == true) return;
+              _toggleControls();
+            },
+            onDoubleTap: interactions == null
+                ? null
+                : () {
+                    _playerFocus.requestFocus();
+                    if (interactions.available()) {
+                      _player?.playOrPause();
+                      _startHideControlsTimer();
+                    }
+                  },
+            child: const SizedBox.expand(),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFeedbackBanner(PlayerInteractions interactions) {
+    return ListenableBuilder(
+      listenable: interactions,
+      builder: (context, _) {
+        final msg = interactions.feedback;
+        if (msg.isEmpty) return const SizedBox.shrink();
+        return IgnorePointer(
+          child: Align(
+            alignment: const Alignment(0, -0.68),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.playerGestureHudBackground,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text(
+                msg,
+                style: const TextStyle(color: AppColors.white, fontSize: 13),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildControls(BuildContext context) {
-    return AnimatedOpacity(
+    final interactions = _interactions;
+    final controls = AnimatedOpacity(
       opacity: _controlsVisible ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 200),
       child: IgnorePointer(
@@ -620,6 +759,17 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         ),
       ),
     );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _buildGestureSurface(context),
+        controls,
+        if (interactions != null) ...[
+          PlayerGestureHudOverlay(interactions: interactions),
+          _buildFeedbackBanner(interactions),
+        ],
+      ],
+    );
   }
 
   @override
@@ -627,13 +777,18 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     final child = widget.videoBuilder != null
         ? Scaffold(
             backgroundColor: AppColors.black,
-            body: GestureDetector(
-              onTap: _toggleControls,
-              behavior: HitTestBehavior.opaque,
-              child: widget.videoBuilder!(context, _buildControls(context)),
-            ),
+            body: widget.videoBuilder!(context, _buildControls(context)),
           )
         : _buildVideoScaffold(context);
+
+    final withKeys = _interactions == null
+        ? child
+        : Focus(
+            focusNode: _playerFocus,
+            autofocus: true,
+            onKeyEvent: (_, event) => _interactions!.key(event),
+            child: child,
+          );
 
     return CallbackShortcuts(
       bindings: (_isDesktopHost && _isFullScreen)
@@ -642,7 +797,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                   unawaited(_toggleFullScreen()),
             }
           : const <ShortcutActivator, VoidCallback>{},
-      child: child,
+      child: withKeys,
     );
   }
 
@@ -654,76 +809,82 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       backgroundColor: AppColors.black,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: GestureDetector(
-          onTap: _toggleControls,
-          behavior: HitTestBehavior.opaque,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Center(
-                child: _loading
-                    ? const CircularProgressIndicator(
-                        color: AppColors.hongguoRed,
-                      )
-                    : _loadError != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              color: AppColors.white54,
-                              size: 48,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: _loading
+                  ? const CircularProgressIndicator(
+                      color: AppColors.hongguoRed,
+                    )
+                  : _loadError != null
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: AppColors.white54,
+                            size: 48,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _loadError!,
+                            style: const TextStyle(color: AppColors.white70),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: _initPlayback,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.hongguoRed,
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _loadError!,
-                              style: const TextStyle(color: AppColors.white70),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: _initPlayback,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.hongguoRed,
-                              ),
-                              child: const Text('重试'),
-                            ),
-                          ],
-                        ),
-                      )
-                    : Video(controller: video, controls: NoVideoControls),
-              ),
-              StreamBuilder<bool>(
-                stream: player.stream.playing,
-                builder: (context, playingSnapshot) {
-                  final isPlaying =
-                      playingSnapshot.data ?? player.state.playing;
-                  if (!isPlaying &&
-                      !_controlsVisible &&
-                      !_loading &&
-                      _loadError == null) {
-                    return Center(
-                      child: IconButton(
-                        iconSize: 64,
-                        color: AppColors.white70,
-                        icon: const Icon(Icons.play_circle_fill_rounded),
-                        onPressed: () {
-                          player.play();
-                          _startHideControlsTimer();
-                        },
+                            child: const Text('重试'),
+                          ),
+                        ],
                       ),
-                    );
-                  }
-                  return const SizedBox.shrink();
-                },
-              ),
-              _buildControls(context),
-            ],
-          ),
+                    )
+                  : Video(controller: video, controls: NoVideoControls),
+            ),
+            _buildControls(context),
+            StreamBuilder<bool>(
+              stream: player.stream.playing,
+              builder: (context, playingSnapshot) {
+                final isPlaying =
+                    playingSnapshot.data ?? player.state.playing;
+                if (!isPlaying &&
+                    !_controlsVisible &&
+                    !_loading &&
+                    _loadError == null) {
+                  return Center(
+                    child: IconButton(
+                      iconSize: 64,
+                      color: AppColors.white70,
+                      icon: const Icon(Icons.play_circle_fill_rounded),
+                      onPressed: () {
+                        player.play();
+                        _startHideControlsTimer();
+                      },
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _NoopListenable extends Listenable {
+  const _NoopListenable();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }

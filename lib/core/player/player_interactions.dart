@@ -72,6 +72,7 @@ class PlayerInteractions extends ChangeNotifier {
   Duration _started = Duration.zero;
   double _swipeThreshold = 70;
   bool _swipeEnabled = false;
+  bool _horizontalSeekOnly = false;
   bool _moved = false;
   bool _held = false;
   bool _boosting = false;
@@ -189,6 +190,7 @@ class PlayerInteractions extends ChangeNotifier {
   void pointerDown(
     PointerDownEvent event, {
     required bool swipeEnabled,
+    bool allowMouseSeek = false,
     double width = 0.0,
     required double height,
   }) {
@@ -202,6 +204,7 @@ class PlayerInteractions extends ChangeNotifier {
     _origin = _lastPosition = event.localPosition;
     _started = event.timeStamp;
     _swipeEnabled = swipeEnabled && event.kind == PointerDeviceKind.touch;
+    _horizontalSeekOnly = !_swipeEnabled && allowMouseSeek;
     _swipeThreshold = math.max(30, math.min(80, height * .08));
     _viewHeight = height;
     _viewWidth = width;
@@ -222,7 +225,9 @@ class PlayerInteractions extends ChangeNotifier {
       _moved = true;
       _endHold();
     }
-    if (!_swipeEnabled || !_moved || _viewHeight <= 0) return;
+    if ((!_swipeEnabled && !_horizontalSeekOnly) || !_moved || _viewHeight <= 0) {
+      return;
+    }
 
     final dx = event.localPosition.dx - _origin!.dx;
     final dy = _origin!.dy - event.localPosition.dy; // 向上滑动为正，向下滑动为负
@@ -231,7 +236,7 @@ class PlayerInteractions extends ChangeNotifier {
       if (dx.abs() > dy.abs() * 1.1) {
         _swipeAction = SwipeAction.seek;
         _initialPosition = player.state.position;
-      } else if (dy.abs() > dx.abs() * 1.1) {
+      } else if (_swipeEnabled && dy.abs() > dx.abs() * 1.1) {
         if (_viewWidth > 0 && _origin!.dx < _viewWidth * 0.35) {
           _swipeAction = SwipeAction.brightness;
           AppDevice.getBrightness().then((val) {
@@ -282,7 +287,9 @@ class PlayerInteractions extends ChangeNotifier {
     final isVertical = delta.dy.abs() >= _swipeThreshold && delta.dy.abs() > delta.dx.abs() * 1.5;
 
     if (_swipeAction == SwipeAction.seek) {
-      if (_moved && _seekDeltaSeconds != 0 && available()) {
+      if (_moved &&
+          (_seekDeltaSeconds != 0 || _targetPosition != _initialPosition) &&
+          available()) {
         unawaited((onSeek ?? player.seek)(_targetPosition));
       }
       _scheduleDismissHud();
