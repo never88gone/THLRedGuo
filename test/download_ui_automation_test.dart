@@ -183,5 +183,53 @@ void main() {
       expect(batchResult.completed.length, 3);
       expect(await repository.downloads(), isEmpty);
     });
+
+    testWidgets('5. DownloadPicker 自动排除并锁定已下载集数，全部已下载时禁用提交', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DownloadPicker(
+              detail: testDetail,
+              preferences: store.downloadPreferences,
+              existingNumbers: const {1, 2},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('已选 1'), findsOneWidget);
+      expect(find.text('已有 2 集已下载或已在下载列表中，已自动跳过。'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('download-episode-1')));
+      await tester.pump();
+      expect(find.text('已选 1'), findsOneWidget);
+      expect(find.text('第 1 集已下载或已在下载列表中'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, '全选'));
+      await tester.pump();
+      expect(find.text('已选 1'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DownloadPicker(
+              detail: testDetail,
+              preferences: store.downloadPreferences,
+              existingNumbers: const {1, 2, 3},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('全部已下载'), findsOneWidget);
+      final submitBtn = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('enqueue-downloads')),
+      );
+      expect(submitBtn.onPressed, isNull);
+    });
   });
 }

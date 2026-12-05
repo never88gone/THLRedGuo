@@ -371,11 +371,29 @@ class _DetailScreenState extends State<DetailScreen> {
         _profileEpoch != widget.store.profileEpoch) {
       return;
     }
+    var existingNumbers = <int>{};
+    if (widget.repository.supportsDownloads) {
+      try {
+        final jobs = await widget.repository.downloads();
+        if (!mounted ||
+            !widget.store.canDownload ||
+            _profileEpoch != widget.store.profileEpoch) {
+          return;
+        }
+        existingNumbers = {
+          for (final job in jobs)
+            if (job.drama.id == detail.drama.id && job.state != 'failed')
+              job.episode.number,
+        };
+      } catch (_) {}
+    }
     final selection = await Navigator.of(context).push<DownloadSelection>(
       MaterialPageRoute(
         builder: (_) => DownloadPicker(
           detail: detail,
           preferences: widget.store.downloadPreferences,
+          existingNumbers: existingNumbers,
+          repository: widget.repository,
         ),
       ),
     );

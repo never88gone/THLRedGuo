@@ -127,28 +127,40 @@ class DownloadManager {
           await mp4File.exists() && await mp4File.length() > 0;
 
       final existing = _jobs[jobId];
-      if (existing != null && !force) {
+      if (existsCompleted) {
+        if (existing == null || existing['state'] != 'completed') {
+          _jobs[jobId] = {
+            'id': jobId,
+            'drama': drama,
+            'chapter': chapter,
+            'index': index,
+            'state': 'completed',
+            'bytes': await mp4File.length(),
+            'total': await mp4File.length(),
+            'progress': 1.0,
+            'quality': quality,
+            'actualQuality': quality,
+            'error': '',
+            'created':
+                existing?['created'] ?? DateTime.now().millisecondsSinceEpoch,
+            'revision': ((existing?['revision'] as num?)?.toInt() ?? 0) + 1,
+            'archived': existing?['archived'] ?? false,
+          };
+        }
         continue;
       }
 
-      if (existsCompleted && !force) {
-        _jobs[jobId] = {
-          'id': jobId,
-          'drama': drama,
-          'chapter': chapter,
-          'index': index,
-          'state': 'completed',
-          'bytes': await mp4File.length(),
-          'total': await mp4File.length(),
-          'progress': 1.0,
-          'quality': quality,
-          'actualQuality': quality,
-          'error': '',
-          'created': DateTime.now().millisecondsSinceEpoch,
-          'revision': 1,
-          'archived': false,
-        };
-        continue;
+      if (existing != null) {
+        final existingState = existing['state']?.toString() ?? '';
+        if (existingState == 'completed' ||
+            existingState == 'queued' ||
+            existingState == 'downloading' ||
+            existingState == 'paused') {
+          continue;
+        }
+        if (!force) {
+          continue;
+        }
       }
 
       _jobs[jobId] = {
@@ -340,11 +352,14 @@ class DownloadManager {
           completed.add(id);
         } else if (command == 'resume') {
           final job = _jobs[id];
-          if (job != null) {
+          if (job != null &&
+              (job['state'] == 'paused' || job['state'] == 'failed')) {
             job['state'] = 'queued';
             job['error'] = '';
             job['revision'] = ((job['revision'] as num?)?.toInt() ?? 0) + 1;
             completed.add(id);
+          } else if (job != null) {
+            failures[id] = '该任务无需继续下载';
           } else {
             failures[id] = '任务不存在';
           }

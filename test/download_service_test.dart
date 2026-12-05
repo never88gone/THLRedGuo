@@ -156,5 +156,37 @@ void main() {
       expect(removeBatch.completed.length, ids.length);
       expect(await repository.downloads(), isEmpty);
     });
+
+    test('6. 已下载完成的视频即使触发更新合集(force)或批量继续也不会重复下载', () async {
+      final downloadsDir = Directory(
+        p.join(sandbox.path, 'pure_core', 'downloads'),
+      );
+      await downloadsDir.create(recursive: true);
+      final cleanDramaDir = Directory(
+        p.join(downloadsDir.path, 'hongguo_download_test_1001'),
+      );
+      await cleanDramaDir.create(recursive: true);
+      final videoFile = File(p.join(cleanDramaDir.path, 'ep_1.mp4'));
+      await videoFile.writeAsBytes(List.filled(2048, 0x24));
+
+      await repository.enqueueDownloads(testDetail, [testEpisodes[0]]);
+      final forcedAdded = await repository.updateDownloadCollection(
+        testDetail,
+        [testEpisodes[0]],
+      );
+      expect(forcedAdded, 0);
+
+      final jobs = await repository.downloads();
+      final job = jobs.firstWhere(
+        (j) => j.id == 'hongguo:download_test_1001_1',
+      );
+      expect(job.completed, isTrue);
+
+      final batchResume = await repository.controlDownloadBatch('resume', [
+        job.id,
+      ]);
+      expect(batchResume.completed, isEmpty);
+      expect(batchResume.failures[job.id], isNotNull);
+    });
   });
 }

@@ -109,9 +109,26 @@ class BatchDownloads extends ChangeNotifier {
     warning = '';
     _notify();
     try {
+      Map<String, Set<int>> existingByDrama = const {};
+      if (repository.supportsDownloads) {
+        try {
+          final existingJobs = await repository.downloads();
+          final grouped = <String, Set<int>>{};
+          for (final job in existingJobs) {
+            if (job.state != 'failed') {
+              (grouped[job.drama.id] ??= <int>{}).add(job.episode.number);
+            }
+          }
+          existingByDrama = grouped;
+        } catch (_) {}
+      }
       for (final item in items) {
         if (!_valid || stopping) break;
         if (!item.selected || item.detail != null) continue;
+        final existing = existingByDrama[item.drama.id];
+        if (existing != null) {
+          item._submitted.addAll(existing);
+        }
         item.error = null;
         if (!store.allowsSource(item.drama.source)) {
           item.error = '当前用户没有此站源权限';

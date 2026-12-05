@@ -21,6 +21,7 @@ import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
 import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
 import 'package:THLRedLook/views/downloads/offline_player_top_bar.dart';
 import 'package:THLRedLook/views/player/player_gesture_hud_overlay.dart';
+import 'package:THLRedLook/views/player/player_speed_sheet_view.dart';
 
 class OfflinePlayerPage extends StatefulWidget {
   const OfflinePlayerPage({
@@ -75,6 +76,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   int? _lastSavedEpisode;
   int? _lastSavedSecond;
   double _aspectRatio = 9 / 16;
+  double _speed = 1.0;
   String? _loadError;
   bool _loading = true;
 
@@ -91,6 +93,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       0,
       widget.completedJobs.length - 1,
     );
+    _speed = widget.store.playbackPreferences.speed;
     if (_isDesktopHost && widget.videoBuilder == null) {
       windowManager.addListener(this);
       final gen = _fullscreenGeneration;
@@ -138,7 +141,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             _loadError == null &&
             _player != null &&
             _player!.state.duration > Duration.zero,
-        baseSpeed: () => 1.0,
+        baseSpeed: () => _speed,
         onTogglePlayback: () {
           final player = _player;
           if (player == null) return;
@@ -297,6 +300,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       if (!mounted || ticket != _loadTicket) return;
       if (resumeMs > 0) {
         await player.seek(Duration(milliseconds: resumeMs));
+      }
+      if (_speed != 1.0) {
+        await player.setRate(_speed);
       }
 
       _completedSub?.cancel();
@@ -510,6 +516,39 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     );
   }
 
+  Future<void> _applySpeed(double speed) async {
+    if (!mounted) return;
+    setState(() => _speed = speed);
+    final interactions = _interactions;
+    if (interactions != null) {
+      await interactions.applySpeed();
+    } else {
+      await _player?.setRate(speed);
+    }
+    unawaited(
+      widget.store
+          .setPlaybackPreferences(
+            widget.store.playbackPreferences.copyWith(speed: speed),
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _showSpeedSheet() async {
+    _hideControlsTimer?.cancel();
+    final chosen = await PlayerSpeedSheetView.show(
+      context: context,
+      currentSpeed: _speed,
+      onSpeedSelected: (speed) => unawaited(_applySpeed(speed)),
+    );
+    if (chosen != null && chosen != _speed) {
+      await _applySpeed(chosen);
+    }
+    if (mounted) {
+      _startHideControlsTimer();
+    }
+  }
+
   @override
   void dispose() {
     _saveWatchProgress(force: true);
@@ -579,6 +618,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         onForward10: () {},
         onShowEpisodes: _showOfflineEpisodes,
         onToggleFullScreen: _toggleFullScreen,
+        speed: _speed,
+        onShowSpeed: _showSpeedSheet,
       );
     }
 
@@ -654,6 +695,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                       },
                       onShowEpisodes: _showOfflineEpisodes,
                       onToggleFullScreen: _toggleFullScreen,
+                      speed: _speed,
+                      onShowSpeed: _showSpeedSheet,
                     );
                   },
                 );

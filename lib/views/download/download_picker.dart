@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/download/download_preferences.dart';
+import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/browser/episode_browser.dart';
 
 class DownloadSelection {
@@ -15,11 +19,15 @@ class DownloadPicker extends StatefulWidget {
     super.key,
     required this.detail,
     this.preferences = const DownloadPreferences(),
+    this.existingNumbers = const {},
+    this.repository,
     this.embedded = false,
     this.onSubmit,
   });
   final DramaDetail detail;
   final DownloadPreferences preferences;
+  final Set<int> existingNumbers;
+  final AppRepository? repository;
   final bool embedded;
   final Future<void> Function(DownloadSelection selection)? onSubmit;
 
@@ -28,16 +36,87 @@ class DownloadPicker extends StatefulWidget {
 }
 
 class _DownloadPickerState extends State<DownloadPicker> {
+  late final Set<int> _existing = {...widget.existingNumbers};
   late final _selected = widget.detail.episodes
-      .where((episode) => widget.preferences.includeVip || !episode.vip)
+      .where(
+        (episode) =>
+            !_existing.contains(episode.number) &&
+            (widget.preferences.includeVip || !episode.vip),
+      )
       .take(500)
       .map((episode) => episode.number)
       .toSet();
   late int _quality = widget.preferences.quality;
   bool _submitting = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_syncExistingJobs());
+  }
+
+  @override
+  void didUpdateWidget(DownloadPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.detail.drama.id != widget.detail.drama.id) {
+      _existing
+        ..clear()
+        ..addAll(widget.existingNumbers);
+      _selected
+        ..clear()
+        ..addAll(
+          widget.detail.episodes
+              .where(
+                (episode) =>
+                    !_existing.contains(episode.number) &&
+                    (widget.preferences.includeVip || !episode.vip),
+              )
+              .take(500)
+              .map((episode) => episode.number),
+        );
+      unawaited(_syncExistingJobs());
+    } else if (!setEquals(oldWidget.existingNumbers, widget.existingNumbers)) {
+      _existing
+        ..clear()
+        ..addAll(widget.existingNumbers);
+      _selected.removeAll(_existing);
+    }
+  }
+
+  Future<void> _syncExistingJobs() async {
+    final repo = widget.repository;
+    if (repo == null || !repo.supportsDownloads) return;
+    try {
+      final jobs = await repo.downloads();
+      if (!mounted) return;
+      final existing = {
+        for (final job in jobs)
+          if (job.drama.id == widget.detail.drama.id && job.state != 'failed')
+            job.episode.number,
+      };
+      if (existing.isEmpty) return;
+      setState(() {
+        _existing.addAll(existing);
+        _selected.removeAll(existing);
+      });
+    } catch (_) {}
+  }
+
+  Iterable<Episode> get _selectableEpisodes => widget.detail.episodes.where(
+    (episode) => !_existing.contains(episode.number),
+  );
+
   void _select(Iterable<Episode> episodes) {
-    final choices = episodes.toList();
+    final choices = episodes
+        .where((episode) => !_existing.contains(episode.number))
+        .toList();
+    if (choices.isEmpty) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前范围内的视频均已下载或已在队列中')),
+      );
+      return;
+    }
     setState(() {
       _selected.clear();
       _selected.addAll(choices.take(500).map((episode) => episode.number));
@@ -50,6 +129,13 @@ class _DownloadPickerState extends State<DownloadPicker> {
   }
 
   void _toggle(Episode episode) {
+    if (_existing.contains(episode.number)) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('第 ${episode.number} 集已下载或已在下载列表中')),
+      );
+      return;
+    }
     if (!_selected.contains(episode.number) && _selected.length >= 500) {
       ScaffoldMessenger.of(
         context,
@@ -63,12 +149,18 @@ class _DownloadPickerState extends State<DownloadPicker> {
 
   Future<void> _submit() async {
     if (_selected.isEmpty || _submitting) return;
-    final selection = DownloadSelection(
-      widget.detail.episodes
-          .where((episode) => _selected.contains(episode.number))
-          .toList(),
-      _quality,
-    );
+    final episodes = widget.detail.episodes
+        .where(
+          (episode) =>
+              _selected.contains(episode.number) &&
+              !_existing.contains(episode.number),
+        )
+        .toList();
+    if (episodes.isEmpty) {
+      setState(() => _selected.clear());
+      return;
+    }
+    final selection = DownloadSelection(episodes, _quality);
     if (widget.onSubmit == null) {
       if (mounted) Navigator.pop(context, selection);
       return;
@@ -76,7 +168,12 @@ class _DownloadPickerState extends State<DownloadPicker> {
     setState(() => _submitting = true);
     try {
       await widget.onSubmit!(selection);
-      if (mounted) setState(() => _selected.clear());
+      if (mounted) {
+        setState(() {
+          _existing.addAll(episodes.map((episode) => episode.number));
+          _selected.clear();
+        });
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -91,6 +188,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
   @override
   Widget build(BuildContext context) {
     final episodes = widget.detail.episodes;
+    final selectableEmpty = _selectableEpisodes.isEmpty;
     final hasVip = episodes.any(
       (episode) => episode.vip && _selected.contains(episode.number),
     );
@@ -139,7 +237,9 @@ class _DownloadPickerState extends State<DownloadPicker> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               TextButton(
-                onPressed: _submitting ? null : () => _select(episodes),
+                onPressed: _submitting || selectableEmpty
+                    ? null
+                    : () => _select(episodes),
                 child: const Text('全选'),
               ),
               TextButton(
@@ -149,7 +249,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
                 child: Text(widget.embedded ? '清空' : '取消全选'),
               ),
               TextButton(
-                onPressed: _submitting
+                onPressed: _submitting || selectableEmpty
                     ? null
                     : () => _select(
                         episodes.where((episode) => !episode.vip),
@@ -191,6 +291,25 @@ class _DownloadPickerState extends State<DownloadPicker> {
             ),
           ),
         ),
+        if (_existing.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              widget.embedded ? 10 : 18,
+              6,
+              widget.embedded ? 10 : 18,
+              0,
+            ),
+            child: Text(
+              selectableEmpty
+                  ? '本剧所有分集均已下载或已在下载列表中。'
+                  : '已有 ${_existing.length} 集已下载或已在下载列表中，已自动跳过。',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
         if (hasVip)
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -223,6 +342,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
                   header: downloadHeader,
                   episodes: episodes,
                   selectedNumbers: _selected,
+                  downloadedNumbers: _existing,
                   keyPrefix: 'download-episode',
                   compact: widget.embedded,
                   onSelected: (index) => _toggle(episodes[index]),
@@ -237,16 +357,26 @@ class _DownloadPickerState extends State<DownloadPicker> {
                 ),
                 child: FilledButton.icon(
                   key: const ValueKey('enqueue-downloads'),
-                  onPressed: _selected.isEmpty || _submitting ? null : _submit,
+                  onPressed: _selected.isEmpty || _submitting || selectableEmpty
+                      ? null
+                      : _submit,
                   icon: _submitting
                       ? const SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.download_rounded),
+                      : Icon(
+                          selectableEmpty
+                              ? Icons.download_done_rounded
+                              : Icons.download_rounded,
+                        ),
                   label: Text(
-                    _submitting ? '正在加入下载…' : '加入下载 · ${_selected.length} 集',
+                    selectableEmpty
+                        ? '全部已下载'
+                        : (_submitting
+                              ? '正在加入下载…'
+                              : '加入下载 · ${_selected.length} 集'),
                   ),
                 ),
               ),

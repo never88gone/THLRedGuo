@@ -279,6 +279,7 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
     return DownloadPicker(
       detail: widget.detail,
       preferences: widget.store.downloadPreferences,
+      repository: widget.repository,
       embedded: true,
       onSubmit: widget.onSubmitDownload,
     );

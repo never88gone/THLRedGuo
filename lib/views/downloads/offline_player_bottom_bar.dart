@@ -22,6 +22,8 @@ class OfflinePlayerBottomBar extends StatelessWidget {
     required this.onForward10,
     required this.onShowEpisodes,
     required this.onToggleFullScreen,
+    this.speed = 1.0,
+    this.onShowSpeed,
   });
 
   final Duration currentPos;
@@ -39,6 +41,8 @@ class OfflinePlayerBottomBar extends StatelessWidget {
   final VoidCallback onForward10;
   final VoidCallback onShowEpisodes;
   final VoidCallback onToggleFullScreen;
+  final double speed;
+  final VoidCallback? onShowSpeed;
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -180,6 +184,29 @@ class OfflinePlayerBottomBar extends StatelessWidget {
                                         '选集 ($episodeCount)',
                                         style: const TextStyle(
                                           color: AppColors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  if (onShowSpeed != null)
+                                    TextButton.icon(
+                                      key: const ValueKey('offline-speed-btn'),
+                                      onPressed: onShowSpeed,
+                                      icon: Icon(
+                                        Icons.speed_rounded,
+                                        color: speed != 1.0
+                                            ? AppColors.hongguoRed
+                                            : AppColors.white,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        speed == 1.0 ? '倍速' : '${speed}x',
+                                        style: TextStyle(
+                                          color: speed != 1.0
+                                              ? AppColors.hongguoRed
+                                              : AppColors.white,
+                                          fontWeight: speed != 1.0
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
                                         ),
                                       ),
                                     ),

@@ -175,6 +175,7 @@ class EpisodeBrowser extends StatefulWidget {
     required this.onSelected,
     this.currentNumber,
     this.selectedNumbers,
+    this.downloadedNumbers,
     this.keyPrefix = 'episode',
     this.title = '选集',
     this.compact = false,
@@ -184,6 +185,7 @@ class EpisodeBrowser extends StatefulWidget {
   final ValueChanged<int> onSelected;
   final int? currentNumber;
   final Set<int>? selectedNumbers;
+  final Set<int>? downloadedNumbers;
   final String keyPrefix;
   final String title;
   final bool compact;
@@ -323,6 +325,9 @@ class _EpisodeBrowserState extends State<EpisodeBrowser> {
                     number: episode.number,
                     vip: episode.vip,
                     compact: widget.compact,
+                    downloaded:
+                        widget.downloadedNumbers?.contains(episode.number) ??
+                        false,
                     current:
                         widget.selectedNumbers?.contains(episode.number) ??
                         episode.number == widget.currentNumber,
@@ -458,6 +463,8 @@ class _EpisodeBrowserState extends State<EpisodeBrowser> {
             number: episode.number,
             vip: episode.vip,
             compact: true,
+            downloaded:
+                widget.downloadedNumbers?.contains(episode.number) ?? false,
             current:
                 widget.selectedNumbers?.contains(episode.number) ??
                 episode.number == widget.currentNumber,
