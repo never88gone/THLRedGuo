@@ -681,11 +681,12 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
   }
   if(action==="subscribeDelete") {
     const rawIds=Array.isArray(payload.itemIds)?payload.itemIds:String(payload.ids||payload.id||"").split(",");
-    const ids=rawIds.map(v=>String(v||"").trim()).filter(Boolean).map(identity);
+    const ids=[...new Set(rawIds.map(v=>String(v||"").trim()).filter(Boolean).map(identity))];
     if(!ids.length||ids.length>50)throw new Error("预约删除编号无效");
     const isOnline=payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1";
     const tabType=payload.tabType!==undefined&&payload.tabType!==null&&String(payload.tabType)!==""?integer(payload.tabType):13;
     body={item_id:ids,all_select:false,not_del_item_id:[],is_online:isOnline,tab_type:tabType};
+    customWireBody='{"item_id":['+ids.join(',')+'],"all_select":false,"not_del_item_id":[],"is_online":'+isOnline+',"tab_type":'+tabType+'}';
   }
   let dev;
   if(action==="profile"&&payload.device) {
@@ -694,7 +695,7 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     dev={...he,iid:String(bound.iid),device_id:String(bound.device_id),cdid:bound.cdid};
   } else dev=await Ot();
   const wireBody=customWireBody!==null?customWireBody:(body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body));
-  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
+  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","subscribeDelete","socialDetail"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
   return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
@@ -2734,8 +2735,11 @@ spider.accountParse = function (action, text) {
       const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
       const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
       rememberHongguoSeriesHint(id, contentType, itemType);
+      const rawItemId = plain(item.item_id_str || item.item_id);
+      const itemId = /^[1-9]\d{0,29}$/.test(rawItemId) ? rawItemId : id;
       list.push({
         id,
+        itemId,
         title: name,
         cover,
         description,
@@ -2762,7 +2766,8 @@ spider.accountParse = function (action, text) {
     };
   }
   if (action === 'subscribeAction' || action === 'subscribeDelete') {
-    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    const code = response.code ?? response.status_code ?? response.err_no;
+    if (String(code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(code));
     return {
       valid: true,
       isOnline: Boolean(data && data.is_online),

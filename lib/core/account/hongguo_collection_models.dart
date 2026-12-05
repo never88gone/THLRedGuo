@@ -61,6 +61,7 @@ class HongguoLikedVideo {
 class HongguoSubscribeItem {
   const HongguoSubscribeItem({
     required this.id,
+    this.itemId = '',
     required this.title,
     this.cover = '',
     this.description = '',
@@ -78,6 +79,7 @@ class HongguoSubscribeItem {
   });
 
   final String id;
+  final String itemId;
   final String title;
   final String cover;
   final String description;
@@ -120,6 +122,7 @@ class HongguoSubscribeItem {
   factory HongguoSubscribeItem.fromJson(Map<String, dynamic> row) =>
       HongguoSubscribeItem(
         id: row['id']?.toString() ?? '',
+        itemId: row['itemId']?.toString() ?? '',
         title: row['title']?.toString() ?? '',
         cover: row['cover']?.toString() ?? '',
         description: row['description']?.toString() ?? '',

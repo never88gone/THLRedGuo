@@ -1338,6 +1338,7 @@ class HongguoAccountService {
     final cleanIds = ids
         .map((e) => e.replaceFirst('hongguo:', '').trim())
         .where((e) => e.isNotEmpty)
+        .toSet()
         .toList();
     if (cleanIds.isEmpty) return;
     final revision = session.revision;

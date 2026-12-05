@@ -41,11 +41,19 @@ class HongguoCollectionController<T> extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeWhere(bool Function(T item) test) {
+    final before = items.length;
+    items.removeWhere(test);
+    if (items.length != before && !_disposed) {
+      notifyListeners();
+    }
+  }
+
   Future<void> load({bool refresh = false}) async {
     refresh = refresh || _retryRefresh;
     if (_disposed ||
         !session.loggedIn ||
-        loading ||
+        (!refresh && loading) ||
         (!refresh && loaded && !hasMore)) {
       return;
     }

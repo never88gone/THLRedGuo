@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:THLRedLook/core/account/hongguo_account_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
+import 'package:THLRedLook/core/account/hongguo_collection_models.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/feed/video_feed_controller.dart';
@@ -726,6 +727,91 @@ var spider = {
       expect(find.text('红果云端剧目'), findsOneWidget);
       expect(find.text('Alpha本机测试剧'), findsNothing);
     });
+
+    testWidgets('我的预约移除待上线与已上线记录后传递 itemId 并刷新消失', (tester) async {
+      final session = HongguoAccountSession();
+      await session.bindProfile('remove-reservation-test');
+      await session.accept(
+        HongguoAccountCookies([
+          {
+            'name': 'sessionid',
+            'value': 'mock-sid',
+            'domain': 'hongguoduanju.com',
+          },
+        ]),
+        const {'id': '889901', 'nickname': '预约测试号'},
+        expectedRevision: session.revision,
+      );
+
+      final repo = _FeedSourceRepo();
+      _TestJsService(repo);
+      final store = LocalStore(await SharedPreferences.getInstance());
+      await store.setSource('hongguo');
+
+      final reserveService = _ReservationAccountService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AccountScreen(
+              repository: repo,
+              store: store,
+              service: reserveService,
+              session: session,
+              localLibraryBuilder: (_) => const SizedBox(),
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('我的预约'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('待上线测试预约剧'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('remove-reserve-pre:7712340773387111448')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '取消预约'));
+      await tester.pumpAndSettle();
+
+      expect(
+        reserveService.deletedBatches.any(
+          (b) =>
+              b.isOnline == false &&
+              b.ids.contains('7799887766554433111') &&
+              b.ids.contains('7712340773387111448'),
+        ),
+        isTrue,
+      );
+      expect(find.text('待上线测试预约剧'), findsNothing);
+      expect(find.text('暂无待上线预约剧集'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('reserve-filter-online')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('已上线测试预约剧'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('remove-reserve-on:7712340773387111555')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '移除'));
+      await tester.pumpAndSettle();
+
+      expect(
+        reserveService.deletedBatches.any(
+          (b) =>
+              b.isOnline == true &&
+              b.ids.contains('7799887766554433222') &&
+              b.ids.contains('7712340773387111555'),
+        ),
+        isTrue,
+      );
+      expect(find.text('已上线测试预约剧'), findsNothing);
+      expect(find.text('暂无已上线的预约剧集'), findsOneWidget);
+    });
   });
 }
 
@@ -822,5 +908,68 @@ class _LoggedInHongguoAccountService extends HongguoAccountService {
         updatedAt: DateTime(2026, 1, 1),
       ),
     ];
+  }
+}
+
+class _ReservationAccountService extends HongguoAccountService {
+  final List<({List<String> ids, bool isOnline})> deletedBatches = [];
+  final List<HongguoSubscribeItem> _coming = [
+    const HongguoSubscribeItem(
+      id: '7712340773387111448',
+      itemId: '7799887766554433111',
+      title: '待上线测试预约剧',
+      onlineDate: '明日上线',
+      isOnline: false,
+    ),
+  ];
+  final List<HongguoSubscribeItem> _online = [
+    const HongguoSubscribeItem(
+      id: '7712340773387111555',
+      itemId: '7799887766554433222',
+      title: '已上线测试预约剧',
+      episodes: 24,
+      isOnline: true,
+    ),
+  ];
+
+  @override
+  Future<void> verify() async {}
+
+  @override
+  Future<List<WatchEntry>> library({required bool history}) async => const [];
+
+  @override
+  Future<HongguoCollectionPage<HongguoSubscribeItem>> subscribedDramas({
+    int offset = 0,
+    bool isOnline = false,
+    int tabType = 13,
+    String sessionId = '',
+  }) async {
+    final items = isOnline ? _online : _coming;
+    return HongguoCollectionPage<HongguoSubscribeItem>(
+      List<HongguoSubscribeItem>.from(items),
+      hasMore: false,
+      nextOffset: items.length,
+    );
+  }
+
+  @override
+  Future<void> setDramaSubscribed(Drama drama, bool subscribe) async {
+    if (!subscribe) {
+      _coming.removeWhere((item) => item.id == drama.cleanSourceId);
+    }
+  }
+
+  @override
+  Future<void> deleteSubscribedDramas(
+    List<String> ids, {
+    bool isOnline = false,
+    int tabType = 13,
+  }) async {
+    deletedBatches.add((ids: List<String>.from(ids), isOnline: isOnline));
+    final list = isOnline ? _online : _coming;
+    list.removeWhere(
+      (item) => ids.contains(item.id) || ids.contains(item.itemId),
+    );
   }
 }
