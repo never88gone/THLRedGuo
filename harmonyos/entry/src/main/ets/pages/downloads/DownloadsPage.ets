@@ -4,6 +4,7 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { DownloadTask, DownloadStatus } from '../../models/Download';
 import { DownloadManager } from '../../core/download/DownloadManager';
+import { DownloadExporter, DownloadExportHandle, ExportDestination, ExportProgress } from '../../core/download/DownloadExporter';
 import { LocalStore } from '../../core/store/LocalStore';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 
@@ -29,6 +30,15 @@ export struct DownloadsPage {
   @State expandedDramaIds: Record<string, boolean> = {};
   @State freeSpaceText: string = '计算中...';
   @State downloadsUsedText: string = '0.0 MB';
+  @State isExporting: boolean = false;
+  @State exportProgress: ExportProgress = {
+    currentIndex: 0,
+    totalCount: 0,
+    currentTitle: '',
+    fraction: 0,
+    statusText: ''
+  };
+  private exportHandle: DownloadExportHandle | null = null;
 
   private downloadListener = (newTasks: DownloadTask[]) => {
     this.tasks = [...newTasks];
@@ -116,11 +126,18 @@ export struct DownloadsPage {
     this.expandedDramaIds = next;
   }
 
-  private playOfflineTask(task: DownloadTask): void {
+  private async playOfflineTask(task: DownloadTask): Promise<void> {
     if (task.status !== DownloadStatus.COMPLETED || !task.localFilePath) {
       promptAction.showToast({ message: '该集尚未下载完成' });
       return;
     }
+    let resumePosMs = 0;
+    try {
+      const history = await LocalStore.getInstance().getHistoryByDramaId(task.dramaId);
+      if (history && history.episodeIndex === task.episodeIndex && history.positionMs > 1500) {
+        resumePosMs = history.positionMs;
+      }
+    } catch (_) {}
     router.pushUrl({
       url: 'pages/player/PlayerPage',
       params: {
@@ -128,6 +145,7 @@ export struct DownloadsPage {
         dramaTitle: task.dramaTitle,
         coverUrl: task.dramaCover,
         episodeIndex: task.episodeIndex,
+        initialPosition: resumePosMs,
         localFilePath: task.localFilePath,
         initialFullscreen: false
       }
@@ -140,6 +158,80 @@ export struct DownloadsPage {
       this.playOfflineTask(first);
     } else {
       promptAction.showToast({ message: '该剧暂无已下载完成的分集' });
+    }
+  }
+
+  private promptExportTasks(tasks: DownloadTask[]): void {
+    const completed = DownloadExporter.filterCompletedTasks(tasks);
+    if (completed.length === 0) {
+      promptAction.showToast({ message: '请选择已下载完成的视频进行导出' });
+      return;
+    }
+    if (this.isExporting) {
+      promptAction.showToast({ message: '正在执行导出任务，请稍候' });
+      return;
+    }
+    promptAction.showActionMenu({
+      title: `导出 ${completed.length} 集视频`,
+      buttons: [
+        { text: '导出到手机“文件”（指定保存位置）', color: AppColors.textPrimary },
+        { text: '导出到应用共享文件夹', color: AppColors.textPrimary }
+      ]
+    }, (err, data) => {
+      if (!err) {
+        const dest: ExportDestination = data.index === 0 ? 'systemFiles' : 'appDirectory';
+        this.runExport(completed, dest);
+      }
+    });
+  }
+
+  private async runExport(tasks: DownloadTask[], destination: ExportDestination): Promise<void> {
+    const ctx = LocalStore.getInstance().getContext();
+    if (!ctx) {
+      promptAction.showToast({ message: '导出环境尚未就绪' });
+      return;
+    }
+    const handle = new DownloadExportHandle();
+    this.exportHandle = handle;
+    this.isExporting = true;
+    this.exportProgress = {
+      currentIndex: 0,
+      totalCount: tasks.length,
+      currentTitle: tasks[0]?.dramaTitle || '',
+      fraction: 0,
+      statusText: destination === 'systemFiles' ? '正在唤起系统文件保存器...' : '正在准备导出...'
+    };
+    try {
+      const result = destination === 'systemFiles'
+        ? await DownloadExporter.exportToSystemFiles(ctx, tasks, handle, (p: ExportProgress) => {
+            this.exportProgress = p;
+          })
+        : await DownloadExporter.exportToAppDirectory(ctx, tasks, handle, (p: ExportProgress) => {
+            this.exportProgress = p;
+          });
+      this.isExporting = false;
+      this.exportHandle = null;
+      if (result.cancelled) {
+        promptAction.showToast({
+          message: result.successCount > 0
+            ? `已取消导出，已保留 ${result.successCount} 集文件`
+            : '已取消视频导出'
+        });
+      } else if (result.errorMessage) {
+        promptAction.showToast({
+          message: `导出遇到问题（成功 ${result.successCount} 集）：${result.errorMessage}`
+        });
+      } else {
+        promptAction.showToast({
+          message: destination === 'systemFiles'
+            ? `已成功导出 ${result.successCount} 集至手机“文件”`
+            : `已导出 ${result.successCount} 集至 ${result.outputTarget}`
+        });
+      }
+    } catch (_) {
+      this.isExporting = false;
+      this.exportHandle = null;
+      promptAction.showToast({ message: '视频导出失败，请稍后重试' });
     }
   }
 
@@ -173,6 +265,7 @@ export struct DownloadsPage {
   }
 
   build() {
+    Stack({ alignContent: Alignment.Center }) {
     Column() {
       Row() {
         if (this.showBackButton) {
@@ -345,6 +438,17 @@ export struct DownloadsPage {
                           .onClick(() => {
                             this.playFirstCompleted(group);
                           })
+
+                        Button('导出')
+                          .fontSize(11.5)
+                          .fontColor(AppColors.textPrimary)
+                          .backgroundColor(AppColors.bgElevated)
+                          .height(26)
+                          .padding({ left: 10, right: 10 })
+                          .borderRadius(13)
+                          .onClick(() => {
+                            this.promptExportTasks(group.tasks);
+                          })
                       }
 
                       Blank()
@@ -402,6 +506,16 @@ export struct DownloadsPage {
                             .onClick(() => {
                               this.playOfflineTask(task);
                             })
+
+                          Button('导出')
+                            .fontSize(11)
+                            .fontColor(AppColors.textPrimary)
+                            .backgroundColor(AppColors.bgElevated)
+                            .height(26)
+                            .borderRadius(13)
+                            .onClick(() => {
+                              this.promptExportTasks([task]);
+                            })
                         } else {
                           Button(task.status === DownloadStatus.DOWNLOADING ? '暂停' : '重试')
                             .fontSize(11)
@@ -449,5 +563,56 @@ export struct DownloadsPage {
     .width('100%')
     .height('100%')
     .backgroundColor(AppColors.bgDark)
+
+    if (this.isExporting) {
+      Column() {
+        Column({ space: 12 }) {
+          Text('正在导出视频')
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppColors.textPrimary)
+
+          if (this.exportProgress.currentTitle) {
+            Text(this.exportProgress.currentTitle)
+              .fontSize(12.5)
+              .fontColor(AppColors.textSecondary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+
+          Progress({ value: Math.round(this.exportProgress.fraction * 100), total: 100, type: ProgressType.Linear })
+            .color(AppColors.hongguoRed)
+            .backgroundColor(AppColors.whiteAlpha15)
+            .width('100%')
+            .height(6)
+
+          Text(this.exportProgress.statusText)
+            .fontSize(12)
+            .fontColor(AppColors.hongguoGold)
+
+          Button('取消导出')
+            .width('100%')
+            .height(36)
+            .fontSize(13)
+            .fontColor(AppColors.textPrimary)
+            .backgroundColor(AppColors.bgElevated)
+            .borderRadius(18)
+            .onClick(() => {
+              this.exportHandle?.cancel();
+            })
+        }
+        .width('82%')
+        .padding(20)
+        .backgroundColor(AppColors.bgCard)
+        .borderRadius(16)
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(AppColors.maskDark65)
+      .justifyContent(FlexAlign.Center)
+    }
+    }
+    .width('100%')
+    .height('100%')
   }
 }

@@ -13,6 +13,7 @@ export interface PlayResult {
   isEncrypted?: boolean;
   decryptionKey?: string;
   mediaBytes?: number;
+  mimeType?: string;
   localFilePath?: string;
 }
 

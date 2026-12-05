@@ -1,5 +1,6 @@
 import preferences from '@ohos.data.preferences';
 import Context from '@ohos.app.ability.common';
+import hilog from '@ohos.hilog';
 import { DramaItem } from '../../models/Drama';
 import { Constants } from '../../common/Constants';
 import { DownloadTask } from '../../models/Download';
@@ -59,7 +60,7 @@ export class LocalStore {
       this.prefStore = await preferences.getPreferences(ctx, Constants.PREF_STORE_NAME);
       await this.loadPreferencesInternal();
     } catch (err) {
-      console.error('LocalStore init error: ' + JSON.stringify(err));
+      hilog.error(0x0000, 'LocalStore', 'init error: %{public}s', JSON.stringify(err));
     }
   }
 
@@ -315,6 +316,25 @@ export class LocalStore {
     try {
       await this.prefStore.put(Constants.KEY_USER_SESSION, '');
       await this.prefStore.put(Constants.KEY_ACCOUNT_COOKIES, '');
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  public async getActiveSource(): Promise<string> {
+    if (!this.prefStore) return Constants.OFFICIAL_SOURCE_ID;
+    try {
+      const saved = await this.prefStore.get(Constants.KEY_ACTIVE_SOURCE, Constants.OFFICIAL_SOURCE_ID) as string;
+      return saved || Constants.OFFICIAL_SOURCE_ID;
+    } catch {
+      return Constants.OFFICIAL_SOURCE_ID;
+    }
+  }
+
+  public async setActiveSource(sourceId: string): Promise<void> {
+    if (!this.prefStore || !sourceId) return;
+    try {
+      await this.prefStore.put(Constants.KEY_ACTIVE_SOURCE, sourceId);
+      await this.prefStore.put(`${Constants.KEY_ACTIVE_SOURCE}_updated_at`, Date.now());
       await this.prefStore.flush();
     } catch (_) {}
   }

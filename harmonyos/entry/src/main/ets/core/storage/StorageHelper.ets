@@ -28,6 +28,26 @@ export class StorageHelper {
     return dir;
   }
 
+  public static getExportsDir(ctx: Context.UIAbilityContext): string {
+    const dir = `${ctx.filesDir}/exports`;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+    } catch (_) {}
+    return dir;
+  }
+
+  public static getCoversDir(ctx: Context.UIAbilityContext): string {
+    const dir = `${ctx.cacheDir}/covers`;
+    try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+    } catch (_) {}
+    return dir;
+  }
+
   public static getDirectorySize(dirPath: string): number {
     let total = 0;
     try {

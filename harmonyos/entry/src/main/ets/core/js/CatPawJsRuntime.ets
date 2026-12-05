@@ -47,7 +47,10 @@ import {
   bridgeLikeUpdate,
   bridgeProgressUpdate,
   bridgeSubscribeList,
-  bridgeSubscribeAction
+  bridgeSubscribeAction,
+  bridgeHasCoverFeature,
+  bridgeResolveCover,
+  bridgeTakeBlob
 } from './HongGuoBridge';
 
 const TAG = 'CatPawJsRuntime';
@@ -102,6 +105,7 @@ interface RawPlayResponse {
   parse?: number;
   decryptionKey?: string;
   mediaBytes?: number;
+  mimeType?: string;
   quality?: number;
   qualities?: number[];
   expiresAt?: number;
@@ -453,11 +457,37 @@ export class CatPawJsRuntime {
           danmakuId: res.danmakuId || '',
           isEncrypted: !!res.decryptionKey,
           decryptionKey: res.decryptionKey || '',
-          mediaBytes: res.mediaBytes || 0
+          mediaBytes: res.mediaBytes || 0,
+          mimeType: res.mimeType || ''
         };
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'resolvePlay error: %{public}s', JSON.stringify(e));
+    }
+    return null;
+  }
+
+  public hasCoverFeature(): boolean {
+    return Boolean(bridgeHasCoverFeature());
+  }
+
+  public async resolveCoverHook(url: string): Promise<Record<string, Object> | null> {
+    await this.ensureReady();
+    try {
+      const res = (await bridgeResolveCover(url)) as Record<string, Object> | null;
+      if (res && typeof res === 'object') {
+        return res;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'resolveCoverHook error: %{public}s', JSON.stringify(e));
+    }
+    return null;
+  }
+
+  public takeBlob(blobId: string): Uint8Array | null {
+    const raw = bridgeTakeBlob(blobId) as Uint8Array | null;
+    if (raw instanceof Uint8Array) {
+      return raw;
     }
     return null;
   }

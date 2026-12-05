@@ -411,3 +411,43 @@ export async function bridgeSubscribeAction(seriesId, contentType, itemType, sub
     itemType: Number(itemType || 1)
   });
 }
+
+export function bridgeHasCoverFeature() {
+  if (!isBridgeReady() || !spider) return false;
+  const features = spider.meta && Array.isArray(spider.meta.features) ? spider.meta.features : [];
+  return features.indexOf('cover') >= 0 && typeof spider.cover === 'function';
+}
+
+export async function bridgeResolveCover(url) {
+  if (!bridgeHasCoverFeature()) return null;
+  try {
+    const res = await spider.cover(String(url || ''));
+    if (res == null) return null;
+    if (typeof res === 'string') {
+      const trimmed = res.trim();
+      if (!trimmed) return null;
+      if (trimmed.indexOf('data:') === 0) {
+        const commaIdx = trimmed.indexOf(',');
+        if (commaIdx <= 5) return null;
+        const header = trimmed.substring(5, commaIdx);
+        const mimeType = header.split(';')[0].trim();
+        return { data: trimmed.substring(commaIdx + 1), mimeType: mimeType };
+      }
+      return { url: trimmed };
+    }
+    if (typeof res === 'object') {
+      return res;
+    }
+    return null;
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'bridgeResolveCover error: %{public}s', formatError(e));
+    return null;
+  }
+}
+
+export function bridgeTakeBlob(blobId) {
+  if (typeof globalThis.__thlTakeBlob === 'function') {
+    return globalThis.__thlTakeBlob(String(blobId || ''));
+  }
+  return null;
+}

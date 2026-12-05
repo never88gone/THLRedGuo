@@ -1,4 +1,5 @@
 import router from '@ohos.router';
+import hilog from '@ohos.hilog';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { RankingBoard, RankingItem, RankingPageResult } from '../../models/Ranking';
@@ -27,7 +28,7 @@ export struct RankingsPage {
         await this.loadRankings(this.selectedBoardIndex, 1, false);
       }
     } catch (e) {
-      console.error('Failed to load ranking boards: ' + JSON.stringify(e));
+      hilog.error(0x0000, 'RankingsPage', 'Failed to load ranking boards: %{public}s', JSON.stringify(e));
     }
     this.isLoading = false;
   }
@@ -64,7 +65,7 @@ export struct RankingsPage {
       this.page = res.page;
       this.hasMore = res.hasMore;
     } catch (e) {
-      console.error('Failed to load rankings: ' + JSON.stringify(e));
+      hilog.error(0x0000, 'RankingsPage', 'Failed to load rankings: %{public}s', JSON.stringify(e));
     } finally {
       this.isLoading = false;
       this.isLoadingMore = false;

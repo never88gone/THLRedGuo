@@ -12,6 +12,7 @@ import {
   SocialDetailResult
 } from '../../models/Account';
 import { CatPawJsRuntime, NetworkDiagnosticLog } from '../js/CatPawJsRuntime';
+import { CoverCacheService } from '../js/CoverCacheService';
 
 export class CoreEngine {
   private static instance: CoreEngine;
@@ -34,6 +35,14 @@ export class CoreEngine {
 
   public getNetworkDiagnostics(): NetworkDiagnosticLog[] {
     return this.runtime.getDiagnosticsLogs();
+  }
+
+  public hasCoverFeature(): boolean {
+    return this.runtime.hasCoverFeature();
+  }
+
+  public async resolveCover(coverUrl: string, force: boolean = false): Promise<string> {
+    return await CoverCacheService.getInstance().resolveCover(coverUrl, force);
   }
 
   public async getCategories(): Promise<CategoryItem[]> {

@@ -1,14 +1,182 @@
 import http from '@ohos.net.http';
+import cryptoFramework from '@ohos.security.cryptoFramework';
 import hilog from '@ohos.hilog';
 
-if (!globalThis.console) {
-  globalThis.console = {
-    log: function() {},
-    warn: function() {},
-    error: function() {},
-    info: function() {}
-  };
+if (!globalThis.__thlBlobs) {
+  globalThis.__thlBlobs = {};
+  globalThis.__thlBlobKeys = [];
+  globalThis.__thlBlobSeq = 0;
 }
+
+function bytesToBase64(bytes) {
+  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var out = '';
+  var len = bytes.length;
+  for (var i = 0; i < len; i += 3) {
+    var b0 = bytes[i];
+    var has1 = i + 1 < len;
+    var has2 = i + 2 < len;
+    var b1 = has1 ? bytes[i + 1] : 0;
+    var b2 = has2 ? bytes[i + 2] : 0;
+    var triple = (b0 << 16) | (b1 << 8) | b2;
+    out += chars.charAt((triple >> 18) & 63);
+    out += chars.charAt((triple >> 12) & 63);
+    out += has1 ? chars.charAt((triple >> 6) & 63) : '=';
+    out += has2 ? chars.charAt(triple & 63) : '=';
+  }
+  return out;
+}
+
+function base64ToBytes(input) {
+  var clean = String(input || '').replace(/[\r\n\s]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (!clean) return new Uint8Array(0);
+  while (clean.length % 4 !== 0) clean += '=';
+  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var outLen = Math.floor((clean.length * 3) / 4);
+  if (clean.endsWith('==')) outLen -= 2;
+  else if (clean.endsWith('=')) outLen -= 1;
+  var out = new Uint8Array(Math.max(0, outLen));
+  var p = 0;
+  for (var i = 0; i < clean.length; i += 4) {
+    var c0 = chars.indexOf(clean.charAt(i));
+    var c1 = chars.indexOf(clean.charAt(i + 1));
+    var c2 = clean.charAt(i + 2) === '=' ? 0 : chars.indexOf(clean.charAt(i + 2));
+    var c3 = clean.charAt(i + 3) === '=' ? 0 : chars.indexOf(clean.charAt(i + 3));
+    if (c0 < 0 || c1 < 0) break;
+    var triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    if (p < out.length) out[p++] = (triple >> 16) & 0xff;
+    if (p < out.length) out[p++] = (triple >> 8) & 0xff;
+    if (p < out.length) out[p++] = triple & 0xff;
+  }
+  return out;
+}
+
+function hexToBytes(hex) {
+  var clean = String(hex || '').trim();
+  var out = new Uint8Array(Math.floor(clean.length / 2));
+  for (var i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.substring(i * 2, i * 2 + 2), 16) & 0xff;
+  }
+  return out;
+}
+
+function utf8ToBytes(str) {
+  var encoded = unescape(encodeURIComponent(String(str || '')));
+  var out = new Uint8Array(encoded.length);
+  for (var i = 0; i < encoded.length; i++) {
+    out[i] = encoded.charCodeAt(i) & 0xff;
+  }
+  return out;
+}
+
+function decodeKeyBytes(val, enc) {
+  if (enc === 'hex') return hexToBytes(val);
+  if (enc === 'base64') return base64ToBytes(val);
+  return utf8ToBytes(val);
+}
+
+function detectImageMime(bytes) {
+  if (!bytes || bytes.length < 3) return '';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'image/gif';
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp';
+  return '';
+}
+
+function unwrapAsciiCipher(raw) {
+  if (!raw || raw.length === 0) return raw;
+  for (var i = 0; i < raw.length; i++) {
+    if (raw[i] > 0x7f) return raw;
+  }
+  var s = '';
+  for (var j = 0; j < raw.length; j++) s += String.fromCharCode(raw[j]);
+  var trimmed = s.trim();
+  if (!trimmed) return raw;
+  if (trimmed.length >= 32 && trimmed.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(trimmed)) {
+    return hexToBytes(trimmed);
+  }
+  var compact = trimmed.replace(/\s+/g, '');
+  if (compact.length > 20 && /^[A-Za-z0-9+/\-_]+={0,2}$/.test(compact)) {
+    var decoded = base64ToBytes(compact);
+    if (decoded.length > 0 && decoded.length % 16 === 0) return decoded;
+  }
+  return raw;
+}
+
+globalThis.__thlPutBlob = function(uint8) {
+  var id = 'blob_' + (++globalThis.__thlBlobSeq);
+  globalThis.__thlBlobs[id] = uint8;
+  globalThis.__thlBlobKeys.push(id);
+  while (globalThis.__thlBlobKeys.length > 128) {
+    var oldId = globalThis.__thlBlobKeys.shift();
+    if (oldId) delete globalThis.__thlBlobs[oldId];
+  }
+  return id;
+};
+
+globalThis.__thlTakeBlob = function(blobId) {
+  if (!blobId || !Object.prototype.hasOwnProperty.call(globalThis.__thlBlobs, blobId)) {
+    return null;
+  }
+  var bytes = globalThis.__thlBlobs[blobId];
+  delete globalThis.__thlBlobs[blobId];
+  var idx = globalThis.__thlBlobKeys.indexOf(blobId);
+  if (idx >= 0) globalThis.__thlBlobKeys.splice(idx, 1);
+  return bytes;
+};
+
+globalThis.cryptoHost = {
+  decryptAesCbc: async function(input, opts) {
+    opts = opts || {};
+    var inputStr = input == null ? '' : String(input);
+    var raw = globalThis.__thlTakeBlob(inputStr);
+    if (!raw) {
+      raw = base64ToBytes(inputStr);
+    }
+    if (!raw || raw.length === 0) {
+      throw new Error('密文响应体为空');
+    }
+    var passthrough = opts.passthroughPlainImage !== false;
+    var unwrapAscii = opts.unwrapAsciiEncoding !== false;
+    var outputMode = opts.output ? String(opts.output) : 'blob';
+    if (passthrough) {
+      var plainMime = detectImageMime(raw);
+      if (plainMime) {
+        return outputMode === 'base64'
+          ? { data: bytesToBase64(raw), mimeType: plainMime }
+          : { blobId: globalThis.__thlPutBlob(raw), mimeType: plainMime };
+      }
+    }
+    var keyBytes = decodeKeyBytes(opts.key == null ? '' : String(opts.key), opts.keyEncoding ? String(opts.keyEncoding) : 'utf8');
+    var ivBytes = decodeKeyBytes(opts.iv == null ? '' : String(opts.iv), opts.ivEncoding ? String(opts.ivEncoding) : 'utf8');
+    if (keyBytes.length !== 16 || ivBytes.length !== 16) {
+      throw new Error('AES 密钥或 IV 长度必须为 16 字节');
+    }
+    var cipherBytes = unwrapAscii ? unwrapAsciiCipher(raw) : raw;
+    if (cipherBytes.length === 0 || cipherBytes.length % 16 !== 0) {
+      throw new Error('AES 密文长度异常');
+    }
+    var symKeyGen = cryptoFramework.createSymKeyGenerator('AES128');
+    var symKey = await symKeyGen.convertKey({ data: keyBytes });
+    var cipher = cryptoFramework.createCipher('AES128|CBC|PKCS7');
+    await cipher.init(cryptoFramework.CryptoMode.DECRYPT_MODE, symKey, {
+      algName: 'IvParamsSpec',
+      iv: { data: ivBytes }
+    });
+    var plainBlob = await cipher.doFinal({ data: cipherBytes });
+    var outBytes = plainBlob.data;
+    var mimeType = detectImageMime(outBytes);
+    if (!mimeType) {
+      throw new Error('解密结果非有效图像格式');
+    }
+    return outputMode === 'base64'
+      ? { data: bytesToBase64(outBytes), mimeType: mimeType }
+      : { blobId: globalThis.__thlPutBlob(outBytes), mimeType: mimeType };
+  }
+};
 
 if (!globalThis.__hongguoEntropy) {
   let entropy = '';
@@ -171,11 +339,15 @@ globalThis.fetch = function(url, options) {
   else if (method === 'PUT') httpMethod = http.RequestMethod.PUT;
   else if (method === 'DELETE') httpMethod = http.RequestMethod.DELETE;
 
+  var responseType = options.responseType ? String(options.responseType) : '';
+  var wantsBlob = responseType === 'blob';
+  var wantsBase64 = responseType === 'base64';
+  var isBinary = wantsBlob || wantsBase64;
   var timeoutMs = Math.min(30000, Math.max(Number(options.timeoutMs) || 15000, 5000));
   var reqOpts = {
     method: httpMethod,
     header: headers,
-    expectDataType: http.HttpDataType.STRING,
+    expectDataType: isBinary ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
     readTimeout: timeoutMs,
     connectTimeout: Math.min(timeoutMs, 10000)
   };
@@ -247,7 +419,16 @@ globalThis.fetch = function(url, options) {
       }
 
       var resultStr = '';
-      if (typeof data.result === 'string') {
+      var resultBase64 = '';
+      var resultBlobId = '';
+      if (isBinary && data.result instanceof ArrayBuffer) {
+        var binBytes = new Uint8Array(data.result);
+        if (wantsBlob) {
+          resultBlobId = globalThis.__thlPutBlob(binBytes);
+        } else {
+          resultBase64 = bytesToBase64(binBytes);
+        }
+      } else if (typeof data.result === 'string') {
         resultStr = data.result;
       } else if (typeof data.result === 'object' && data.result !== null) {
         if (data.result instanceof ArrayBuffer) {
@@ -273,7 +454,7 @@ globalThis.fetch = function(url, options) {
 
       var isOk = respCode >= 200 && respCode < 300;
       recordDiagnostic(method, url, respCode, elapsed, isOk, '');
-      hilog.info(0x0000, 'HongGuoFetch', 'Fetch %{public}s %{public}s -> %{public}d (%{public}dms, len=%{public}d)', method, String(url).slice(0, 90), respCode, elapsed, resultStr.length);
+      hilog.info(0x0000, 'HongGuoFetch', 'Fetch %{public}s %{public}s -> %{public}d (%{public}dms, len=%{public}d)', method, String(url).slice(0, 90), respCode, elapsed, isBinary ? (resultBlobId ? 1 : resultBase64.length) : resultStr.length);
 
       var normHeaders = normalizeHeaders(rawRespHeaders);
       resolve({
@@ -283,6 +464,11 @@ globalThis.fetch = function(url, options) {
         headers: normHeaders,
         rawSetCookies: setCookies,
         body: resultStr,
+        bodyBase64: resultBase64,
+        blobId: resultBlobId,
+        base64: function() {
+          return Promise.resolve(resultBase64);
+        },
         text: function() {
           return Promise.resolve(resultStr);
         },
