@@ -174,7 +174,7 @@ class PlayerInteractions extends ChangeNotifier {
     }
   }
 
-  void cancel() {
+  void cancel({bool clearHint = true}) {
     if (_disposed) return;
     if (_pointers.isNotEmpty) {
       _cancelUntilRelease = true;
@@ -184,7 +184,7 @@ class PlayerInteractions extends ChangeNotifier {
     _origin = null;
     _lastPosition = null;
     _endHold(silent: true);
-    hint('');
+    if (clearHint) hint('');
   }
 
   void pointerDown(

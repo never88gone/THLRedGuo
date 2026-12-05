@@ -55,6 +55,8 @@ class PlayerControls extends StatefulWidget {
     this.enhancement,
     this.backgroundAudio = false,
     this.onToggleBackgroundAudio,
+    this.switchingEpisode = false,
+    this.episodeTransition = true,
   });
 
   final Player player;
@@ -95,6 +97,8 @@ class PlayerControls extends StatefulWidget {
   final VideoEnhancementController? enhancement;
   final bool backgroundAudio;
   final VoidCallback? onToggleBackgroundAudio;
+  final bool switchingEpisode;
+  final bool episodeTransition;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -103,7 +107,9 @@ class PlayerControls extends StatefulWidget {
 class _PlayerControlsState extends State<PlayerControls> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _hideTimer;
+  Timer? _bufferingDelayTimer;
   bool _visible = true;
+  bool _showBufferingIndicator = false;
   double? _seekValue;
 
   @override
@@ -118,7 +124,9 @@ class _PlayerControlsState extends State<PlayerControls> {
     ]) {
       _subscriptions.add(
         stream.listen((_) {
-          if (mounted) setState(() {});
+          if (!mounted) return;
+          _syncBufferingIndicator();
+          setState(() {});
         }),
       );
     }
@@ -134,7 +142,31 @@ class _PlayerControlsState extends State<PlayerControls> {
         }
       }),
     );
+    _syncBufferingIndicator();
     _scheduleHide();
+  }
+
+  bool get _canShowBufferingIndicator =>
+      widget.enabled &&
+      widget.episodeTransition &&
+      !widget.switchingEpisode &&
+      widget.player.state.buffering;
+
+  void _syncBufferingIndicator() {
+    if (!_canShowBufferingIndicator) {
+      _bufferingDelayTimer?.cancel();
+      _bufferingDelayTimer = null;
+      _showBufferingIndicator = false;
+      return;
+    }
+    if (_showBufferingIndicator || _bufferingDelayTimer != null) return;
+    _bufferingDelayTimer = Timer(const Duration(milliseconds: 500), () {
+      _bufferingDelayTimer = null;
+      if (!mounted || !_canShowBufferingIndicator) return;
+      if (!_showBufferingIndicator) {
+        setState(() => _showBufferingIndicator = true);
+      }
+    });
   }
 
   @override
@@ -145,8 +177,11 @@ class _PlayerControlsState extends State<PlayerControls> {
     }
     if (widget.enabled != oldWidget.enabled ||
         widget.panelOpen != oldWidget.panelOpen ||
-        widget.fullscreen != oldWidget.fullscreen) {
+        widget.fullscreen != oldWidget.fullscreen ||
+        widget.switchingEpisode != oldWidget.switchingEpisode ||
+        widget.episodeTransition != oldWidget.episodeTransition) {
       _seekValue = null;
+      _syncBufferingIndicator();
       if (widget.enabled && !oldWidget.enabled) {
         if (widget.showOnPlaybackReady) {
           _show();
@@ -160,6 +195,7 @@ class _PlayerControlsState extends State<PlayerControls> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _bufferingDelayTimer?.cancel();
     for (final s in _subscriptions) {
       s.cancel();
     }
@@ -271,7 +307,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                   ),
                 ),
               ),
-              if (state.buffering && widget.enabled)
+              if (_showBufferingIndicator && _canShowBufferingIndicator)
                 Center(
                   child: Transform.translate(
                     offset: const Offset(0, -76),

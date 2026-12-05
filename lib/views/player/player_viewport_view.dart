@@ -110,6 +110,7 @@ class PlayerViewportView extends StatelessWidget {
     this.transitionSnapshot,
     this.transitionSnapshotVisible = false,
     this.transitionDirection = 1,
+    this.switchingEpisode = false,
     this.switchingSlowHint = false,
   });
 
@@ -125,6 +126,7 @@ class PlayerViewportView extends StatelessWidget {
   final ui.Image? transitionSnapshot;
   final bool transitionSnapshotVisible;
   final int transitionDirection;
+  final bool switchingEpisode;
   final bool switchingSlowHint;
   final VoidCallback? onToggleBackgroundAudio;
   final VoidCallback? onComments;
@@ -293,6 +295,8 @@ class PlayerViewportView extends StatelessWidget {
                 : null,
             backgroundAudio: backgroundAudio,
             onToggleBackgroundAudio: onToggleBackgroundAudio,
+            switchingEpisode: switchingEpisode,
+            episodeTransition: episodeTransition,
           );
 
     final layeredControls = Stack(
@@ -405,10 +409,10 @@ class PlayerViewportView extends StatelessWidget {
                               color: AppColors.blackWithAlpha(0.55),
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                SizedBox(
+                                const SizedBox(
                                   width: 15,
                                   height: 15,
                                   child: CircularProgressIndicator(
@@ -416,10 +420,14 @@ class PlayerViewportView extends StatelessWidget {
                                     color: AppColors.white,
                                   ),
                                 ),
-                                SizedBox(width: 8),
+                                const SizedBox(width: 8),
                                 Text(
-                                  '正在切换下一集…',
-                                  style: TextStyle(
+                                  transitionDirection < 0
+                                      ? '正在切换上一集（第 ${detail.episodes[index].number} 集）…'
+                                      : transitionDirection > 0
+                                      ? '正在切换下一集（第 ${detail.episodes[index].number} 集）…'
+                                      : '正在重新加载第 ${detail.episodes[index].number} 集…',
+                                  style: const TextStyle(
                                     color: AppColors.white,
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,

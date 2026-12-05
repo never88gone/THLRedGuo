@@ -1,15 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
+import 'package:THLRedLook/core/enhancement/video_enhancement.dart';
+import 'package:THLRedLook/core/enhancement/video_enhancement_preferences.dart';
 import 'package:THLRedLook/core/player/background_audio_service.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
+import 'package:THLRedLook/core/player/player_interactions.dart';
+import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/player/player_pip_bounds.dart';
 import 'package:THLRedLook/views/feed/feed_player_overlay.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/views/player/player_bottom_bar_view.dart';
+import 'package:THLRedLook/views/player/player_controls_view.dart';
 import 'package:THLRedLook/views/player/player_top_bar_view.dart';
 import 'package:THLRedLook/views/player/player_menu.dart';
 import 'package:THLRedLook/views/player/player_save_warning_banner.dart';
+import 'package:THLRedLook/views/player/player_viewport_view.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -337,5 +350,305 @@ void main() {
       await tester.tap(dismissFinder);
       expect(dismissed, isTrue);
     });
+
+    testWidgets('8. 切集过渡动画关闭时移除居中缓冲红圈；开启时过滤 500ms 内瞬时缓冲且切集中不显示', (
+      tester,
+    ) async {
+      final player = _MockPlaybackPlayer();
+      addTearDown(player.dispose);
+      final interactions = PlayerInteractions(
+        player: player,
+        available: () => true,
+        baseSpeed: () => 1.0,
+        onVolumeChanged: (_) {},
+        onTogglePlayback: () {},
+        onSeek: (_) async {},
+        onFullscreen: () {},
+        onEpisode: (_) => '',
+      );
+      addTearDown(interactions.dispose);
+
+      Widget buildControls({
+        required bool episodeTransition,
+        required bool switchingEpisode,
+      }) => MaterialApp(
+        home: Scaffold(
+          body: PlayerControls(
+            player: player,
+            interactions: interactions,
+            enabled: true,
+            fullscreen: false,
+            showOnPlaybackReady: false,
+            onFullscreen: () {},
+            onBack: () {},
+            onPrevious: null,
+            onNext: null,
+            title: '测试剧集',
+            onTogglePlayback: () {},
+            onEpisodes: () async {},
+            onSpeed: () async {},
+            onQuality: () async {},
+            speed: 1.0,
+            qualityLabel: '自动',
+            onFocusSurface: () {},
+            switchingEpisode: switchingEpisode,
+            episodeTransition: episodeTransition,
+          ),
+        ),
+      );
+
+      final indicatorFinder = find.bySemanticsLabel('正在缓冲');
+
+      // 情况 1：关闭切集过渡动画时，即使持续缓冲超过 600ms，也不显示居中红圈
+      await tester.pumpWidget(
+        buildControls(episodeTransition: false, switchingEpisode: false),
+      );
+      player.setBuffering(true);
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(indicatorFinder, findsNothing);
+
+      // 情况 2：开启切集过渡动画，但在切集过程中，不提前显示居中红圈
+      await tester.pumpWidget(
+        buildControls(episodeTransition: true, switchingEpisode: true),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      expect(indicatorFinder, findsNothing);
+
+      // 情况 3：刚切完集后的瞬时缓冲（<500ms 后恢复），不产生一闪而过的红圈
+      await tester.pumpWidget(
+        buildControls(episodeTransition: true, switchingEpisode: false),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(indicatorFinder, findsNothing);
+      player.setBuffering(false);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(indicatorFinder, findsNothing);
+
+      // 情况 4：开启切集过渡动画且播放途中真卡顿超过 500ms，正常显示缓冲指示
+      player.setBuffering(true);
+      await tester.pump(const Duration(milliseconds: 520));
+      expect(indicatorFinder, findsOneWidget);
+    });
+
+    testWidgets('9. PlayerViewportView 切集提示清晰区分上一集、下一集与重加载当前集', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = LocalStore(await SharedPreferences.getInstance());
+      final repo = _ViewportMockRepo();
+      final player = _MockPlaybackPlayer();
+      addTearDown(player.dispose);
+      final danmaku = DanmakuController(repo);
+      addTearDown(danmaku.dispose);
+      final enhancement = VideoEnhancementController(
+        player: player,
+        video: null,
+        preferences: const VideoEnhancementPreferences(),
+        category: '',
+        tags: const [],
+      );
+      addTearDown(enhancement.dispose);
+      final interactions = PlayerInteractions(
+        player: player,
+        available: () => true,
+        baseSpeed: () => 1.0,
+        onVolumeChanged: (_) {},
+        onTogglePlayback: () {},
+        onSeek: (_) async {},
+        onFullscreen: () {},
+        onEpisode: (_) => '',
+      );
+      addTearDown(interactions.dispose);
+      final detail = DramaDetail(
+        const Drama(id: 'hongguo:vp-1', source: 'hongguo', title: '测试短剧'),
+        [
+          Episode({'id': 'ep1'}, 1),
+          Episode({'id': 'ep2'}, 2),
+          Episode({'id': 'ep3'}, 3),
+        ],
+      );
+
+      Widget buildViewport({required int index, required int direction}) =>
+          MaterialApp(
+            home: Scaffold(
+              body: PlayerViewportView(
+                television: false,
+                fullscreen: false,
+                pictureInPictureVisible: false,
+                mobile: true,
+                detail: detail,
+                index: index,
+                plan: null,
+                loading: false,
+                loadingMessage: '',
+                error: null,
+                localFailure: false,
+                saveWarning: null,
+                player: player,
+                playbackRequested: true,
+                videoController: null,
+                danmaku: danmaku,
+                danmakuEnabled: false,
+                aspectRatio: 9 / 16,
+                interactions: interactions,
+                enhancement: enhancement,
+                enhancementForUi: enhancement,
+                speed: 1.0,
+                qualityLabel: '自动',
+                showControlsOnPlaybackReady: false,
+                panelOpen: false,
+                canUsePictureInPicture: false,
+                playerFocus: FocusNode(),
+                videoPaneKey: GlobalKey(),
+                allowOnlineFallback: false,
+                localOnly: false,
+                isMediaIdNull: true,
+                repository: repo,
+                store: store,
+                videoBuilder: (controls) => controls,
+                onTogglePlayback: () {},
+                onSeek: (_) {},
+                onSeekTo: (_) async {},
+                onPlay: (_) async {},
+                onRotate: () {},
+                onBack: () {},
+                onRetry: () async {},
+                onSwitchOnline: () async {},
+                onSaveProgress: () async {},
+                onOpenPanel: (_) async {},
+                onToggleDanmaku: () async {},
+                onRetryDanmaku: () async {},
+                onPushToDevice: () async {},
+                onEnterPictureInPicture: () async {},
+                onTelevisionEpisodes: (_) async {},
+                onTelevisionSettings: (_) async {},
+                transitionDirection: direction,
+                switchingEpisode: true,
+                switchingSlowHint: true,
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(buildViewport(index: 0, direction: -1));
+      await tester.pump();
+      expect(find.text('正在切换上一集（第 1 集）…'), findsOneWidget);
+
+      await tester.pumpWidget(buildViewport(index: 2, direction: 1));
+      await tester.pump();
+      expect(find.text('正在切换下一集（第 3 集）…'), findsOneWidget);
+
+      await tester.pumpWidget(buildViewport(index: 1, direction: 0));
+      await tester.pump();
+      expect(find.text('正在重新加载第 2 集…'), findsOneWidget);
+    });
+
+    test('10. PlayerInteractions 滑动切集提示不被 cancel(clearHint: false) 擦除', () {
+      final player = _MockPlaybackPlayer();
+      addTearDown(player.dispose);
+      final interactions = PlayerInteractions(
+        player: player,
+        available: () => true,
+        baseSpeed: () => 1.0,
+        onVolumeChanged: (_) {},
+        onTogglePlayback: () {},
+        onSeek: (_) async {},
+        onFullscreen: () {},
+        onEpisode: (dir) => dir < 0 ? '上一集 · 第 1 集' : '下一集 · 第 3 集',
+      );
+      addTearDown(interactions.dispose);
+
+      interactions.hint('上一集 · 第 1 集');
+      interactions.cancel(clearHint: false);
+      expect(interactions.feedback, '上一集 · 第 1 集');
+
+      interactions.cancel();
+      expect(interactions.feedback, isEmpty);
+    });
   });
+}
+
+class _ViewportMockRepo extends AppRepository {
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MockPlayerStream implements PlayerStream {
+  final _positionController = StreamController<Duration>.broadcast();
+  final _durationController = StreamController<Duration>.broadcast();
+  final _bufferController = StreamController<Duration>.broadcast();
+  final _playingController = StreamController<bool>.broadcast();
+  final _bufferingController = StreamController<bool>.broadcast();
+  final _volumeController = StreamController<double>.broadcast();
+
+  @override
+  Stream<Duration> get position => _positionController.stream;
+
+  @override
+  Stream<Duration> get duration => _durationController.stream;
+
+  @override
+  Stream<Duration> get buffer => _bufferController.stream;
+
+  @override
+  Stream<bool> get playing => _playingController.stream;
+
+  @override
+  Stream<bool> get buffering => _bufferingController.stream;
+
+  @override
+  Stream<double> get volume => _volumeController.stream;
+
+  void dispose() {
+    _positionController.close();
+    _durationController.close();
+    _bufferController.close();
+    _playingController.close();
+    _bufferingController.close();
+    _volumeController.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MockPlaybackPlayer implements Player {
+  final _stream = _MockPlayerStream();
+  PlayerState _state = const PlayerState(
+    playing: true,
+    position: Duration(seconds: 10),
+    duration: Duration(minutes: 3),
+    buffer: Duration(minutes: 1),
+    buffering: false,
+  );
+
+  @override
+  PlayerStream get stream => _stream;
+
+  @override
+  PlayerState get state => _state;
+
+  @override
+  PlatformPlayer? get platform => null;
+
+  void setBuffering(bool value) {
+    _state = PlayerState(
+      playing: _state.playing,
+      position: _state.position,
+      duration: _state.duration,
+      buffer: _state.buffer,
+      buffering: value,
+    );
+    _stream._bufferingController.add(value);
+  }
+
+  @override
+  Future<void> dispose() async {
+    _stream.dispose();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

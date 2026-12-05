@@ -350,8 +350,10 @@ class PlayerScreenState extends State<PlayerScreen>
         final next = _index + direction;
         if (next < 0) return '已经是第一集';
         if (next >= _detail.episodes.length) return '已经是最后一集';
-        unawaited(_play(next));
-        return '第 ${_detail.episodes[next].number} 集';
+        unawaited(_play(next, preserveHint: true));
+        return direction < 0
+            ? '上一集 · 第 ${_detail.episodes[next].number} 集'
+            : '下一集 · 第 ${_detail.episodes[next].number} 集';
       },
     );
     _playerFocus.addListener(() {
@@ -1775,7 +1777,7 @@ class PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _transitionSnapshot = image;
         _transitionSnapshotVisible = true;
-        _transitionDirection = nextIndex >= _index ? 1 : -1;
+        _transitionDirection = nextIndex.compareTo(_index);
       });
       previous?.dispose();
     } catch (_) {}
@@ -1927,6 +1929,7 @@ class PlayerScreenState extends State<PlayerScreen>
     bool playWhenReady = true,
     PlaybackPlan? handoffPlan,
     bool? showControlsOnReady,
+    bool preserveHint = false,
   }) async {
     await _playbackLease?.ready;
     if (_closed ||
@@ -1941,7 +1944,7 @@ class PlayerScreenState extends State<PlayerScreen>
       await Future<void>.delayed(_recovery.retryDelay);
       if (_closed || previousGeneration != _generation) return;
     }
-    _interactions.cancel();
+    _interactions.cancel(clearHint: !preserveHint);
     _saveWarningTimer?.cancel();
     _saveWarning = null;
     _saveWarningDismissed = false;
@@ -2010,11 +2013,15 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!isEpisodeSwitch) {
       _dismissTransitionSnapshot(immediate: true);
     }
+    final switchDirection = index.compareTo(_index);
     setState(() {
       _index = index;
       _loading = !isEpisodeSwitch && !isSeamlessAdvance && warmed == null;
       _switchingEpisode = isEpisodeSwitch;
       _switchingSlowHint = false;
+      if (isEpisodeSwitch) {
+        _transitionDirection = switchDirection;
+      }
       _error = null;
       _localFailure = false;
       _loadingMessage = switch (recoveryAction) {
@@ -3437,6 +3444,7 @@ class PlayerScreenState extends State<PlayerScreen>
       transitionSnapshot: _transitionSnapshot,
       transitionSnapshotVisible: _transitionSnapshotVisible,
       transitionDirection: _transitionDirection,
+      switchingEpisode: _switchingEpisode,
       switchingSlowHint: _switchingSlowHint,
       allowOnlineFallback: widget.allowOnlineFallback,
       localOnly: widget.localOnly,
