@@ -3,15 +3,25 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
+import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/sync/cloud_sync_merger.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
+import 'package:THLRedLook/core/sync/webdav_client.dart';
+import 'package:THLRedLook/core/sync/webdav_payload_codec.dart';
+import 'package:THLRedLook/core/sync/webdav_sync_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/settings/webdav_sync_page.dart';
 
 class _TwoSourceRepo extends AppRepository {
   String _active = 'hongguo';
@@ -390,4 +400,370 @@ void runICloudRegressionTests({String? fixtureJson}) {
       expect(writes.length, writeCountAfterPull);
     },
   );
+
+  group('WebDAV 全平台同步、端到端加密与双云冲突防循环回归', () {
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      SyncCoordinator.instance.clearConflict();
+    });
+
+    test('WebDavPayloadCodec AES-256-GCM 加解密与错密校验', () async {
+      const drama = Drama(
+        id: 'hongguo:enc-1',
+        source: 'hongguo',
+        title: '加密同步测试剧',
+      );
+      final encoded = await WebDavPayloadCodec.encodePayload(
+        history: [
+          WatchEntry(
+            drama: drama,
+            episode: 5,
+            position: 42,
+            duration: 120,
+            updatedAt: DateTime.utc(2026, 6, 1, 10, 0),
+          ),
+        ],
+        favorites: {drama.id: drama},
+        followStates: {drama.id: FollowState.initial(drama, null)},
+        deletedFollows: const {'hongguo:del-f': 1700000000000},
+        deletedHistory: const {'hongguo:del-h': 1700000001000},
+        source: 'hongguo',
+        danmaku: false,
+        settingsUpdatedAtMs: 1700000002000,
+        passphrase: 'strong-sync-password',
+      );
+
+      final outer = jsonDecode(encoded) as Map<String, dynamic>;
+      expect(outer['encrypted'], isTrue);
+      expect(outer['cipher'], 'aes-256-gcm');
+      expect(encoded.contains('加密同步测试剧'), isFalse);
+
+      await expectLater(
+        WebDavPayloadCodec.decodePayload(encoded),
+        throwsA(
+          isA<WebDavSyncFailure>().having(
+            (e) => e.code,
+            'code',
+            'ENCRYPTION_PASSWORD_REQUIRED',
+          ),
+        ),
+      );
+
+      await expectLater(
+        WebDavPayloadCodec.decodePayload(encoded, passphrase: 'wrong-pass'),
+        throwsA(
+          isA<WebDavSyncFailure>().having(
+            (e) => e.code,
+            'code',
+            'ENCRYPTION_WRONG_PASSWORD',
+          ),
+        ),
+      );
+
+      final decoded = await WebDavPayloadCodec.decodePayload(
+        encoded,
+        passphrase: 'strong-sync-password',
+      );
+      expect(decoded.wasEncrypted, isTrue);
+      expect(decoded.state.history.single.drama.title, '加密同步测试剧');
+      expect(decoded.state.history.single.episode, 5);
+      expect(decoded.state.dramas.single.id, drama.id);
+      expect(decoded.state.danmaku, isFalse);
+      expect(decoded.state.deletedFollows['hongguo:del-f'], 1700000000000);
+    });
+
+    test('WebDavSyncService 自定义文件名首次创建、幂等防回写及 412 并发重拉合并', () async {
+      final remoteFiles = <String, String>{};
+      final remoteEtags = <String, String>{};
+      final createdDirs = <String>{};
+      var putCount = 0;
+      var etagSeq = 1;
+      var simulateConflict412Once = false;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'PROPFIND') {
+          if (createdDirs.contains(path) || path == '/dav/') {
+            return http.Response('', 207);
+          }
+          return http.Response('', 404);
+        }
+        if (request.method == 'MKCOL') {
+          createdDirs.add(path);
+          return http.Response('', 201);
+        }
+        if (request.method == 'GET') {
+          final body = remoteFiles[path];
+          if (body == null) return http.Response('Not Found', 404);
+          return http.Response(
+            body,
+            200,
+            headers: {
+              'etag': remoteEtags[path] ?? 'etag-0',
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        }
+        if (request.method == 'PUT') {
+          if (simulateConflict412Once) {
+            simulateConflict412Once = false;
+            const otherDrama = Drama(
+              id: 'hongguo:peer-1',
+              source: 'hongguo',
+              title: '另一设备并发新剧',
+            );
+            remoteFiles[path] = await WebDavPayloadCodec.encodePayload(
+              history: [
+                WatchEntry(
+                  drama: otherDrama,
+                  episode: 2,
+                  position: 10,
+                  duration: 60,
+                  updatedAt: DateTime.utc(2026, 7, 1, 12, 0),
+                ),
+              ],
+              favorites: {otherDrama.id: otherDrama},
+              followStates: {otherDrama.id: FollowState.initial(otherDrama, null)},
+              deletedFollows: const {},
+              deletedHistory: const {},
+              source: 'hongguo',
+              danmaku: true,
+              settingsUpdatedAtMs: 1000,
+            );
+            remoteEtags[path] = 'etag-concurrent';
+            return http.Response('Precondition Failed', 412);
+          }
+          final ifMatch = request.headers['if-match'];
+          if (ifMatch != null &&
+              remoteEtags[path] != null &&
+              ifMatch != remoteEtags[path]) {
+            return http.Response('Precondition Failed', 412);
+          }
+          putCount++;
+          remoteFiles[path] = request.body;
+          final nextEtag = 'etag-${etagSeq++}';
+          remoteEtags[path] = nextEtag;
+          return http.Response('', 201, headers: {'etag': nextEtag});
+        }
+        return http.Response('Method Not Allowed', 405);
+      });
+
+      final webdav = WebDavSyncService(client: WebDavClient(client: mockHttp));
+      addTearDown(webdav.dispose);
+
+      await webdav.saveConfig(
+        store.preferences,
+        serverUrl: 'https://dav.example.com/dav',
+        username: 'user1',
+        password: 'app-password',
+        remoteFolder: '/THLRedGuo/Family',
+        fileName: 'ipad_profile',
+        encryptionEnabled: false,
+        encryptionPassword: '',
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: const Drama(
+            id: 'hongguo:local-w1',
+            source: 'hongguo',
+            title: '本机剧一',
+          ),
+          episode: 3,
+          position: 15,
+          duration: 100,
+          updatedAt: DateTime.utc(2026, 7, 1, 10, 0),
+        ),
+      );
+      await webdav.setSyncEnabled(true, store);
+
+      const expectedFilePath = '/dav/THLRedGuo/Family/ipad_profile.json';
+      expect(remoteFiles.containsKey(expectedFilePath), isTrue);
+      expect(putCount, 1);
+
+      // 无变更再次同步时不应该发出冗余 PUT
+      await webdav.syncWithCloud(store);
+      expect(putCount, 1);
+
+      // 模拟写入时遭遇 412 并发冲突：自动重拉合并另一设备数据后再回写
+      await store.saveWatch(
+        WatchEntry(
+          drama: const Drama(
+            id: 'hongguo:local-w2',
+            source: 'hongguo',
+            title: '本机剧二',
+          ),
+          episode: 1,
+          position: 5,
+          duration: 80,
+          updatedAt: DateTime.utc(2026, 7, 1, 11, 0),
+        ),
+      );
+      simulateConflict412Once = true;
+      await webdav.syncWithCloud(store);
+
+      expect(
+        store.history.map((e) => e.drama.id),
+        containsAll(['hongguo:local-w1', 'hongguo:local-w2', 'hongguo:peer-1']),
+      );
+      expect(putCount, 2);
+    });
+
+    test('双云冲突检测：本地与 WebDAV 设置冲突保留本地并触发冲突提醒，往返震荡自动熔断', () async {
+      final jsService = JsSourceService(_TwoSourceRepo());
+      addTearDown(jsService.dispose);
+      await jsService.reload();
+
+      final remotePayload = await WebDavPayloadCodec.encodePayload(
+        history: const [],
+        favorites: const {},
+        followStates: const {},
+        deletedFollows: const {},
+        deletedHistory: const {},
+        source: 'hongguo',
+        danmaku: true,
+        settingsUpdatedAtMs: DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 2))
+            .millisecondsSinceEpoch,
+      );
+      final remoteFiles = <String, String>{
+        '/dav/THLRedGuo/sync_v1.json': remotePayload,
+      };
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'PROPFIND') return http.Response('', 207);
+        if (request.method == 'GET') {
+          final body = remoteFiles[path];
+          return body == null
+              ? http.Response('', 404)
+              : http.Response(body, 200, headers: {'etag': 'etag-1'});
+        }
+        if (request.method == 'PUT') {
+          remoteFiles[path] = request.body;
+          return http.Response('', 200, headers: {'etag': 'etag-2'});
+        }
+        return http.Response('', 405);
+      });
+
+      final webdav = WebDavSyncService(client: WebDavClient(client: mockHttp));
+      addTearDown(webdav.dispose);
+      await webdav.saveConfig(
+        store.preferences,
+        serverUrl: 'https://dav.example.com/dav',
+        username: 'user1',
+        password: 'pwd',
+        remoteFolder: '/THLRedGuo',
+        fileName: 'sync_v1.json',
+        encryptionEnabled: false,
+        encryptionPassword: '',
+      );
+      await store.preferences.setBool(WebDavSyncService.prefSyncEnabled, true);
+
+      // 本地主动切换为 ext_source（待同步脏标记），而 WebDAV 云端时间更新但仍是 hongguo
+      await store.setCatalogSource('ext_source', allSources: false);
+      expect(store.hasPendingSourceSync, isTrue);
+
+      await webdav.syncWithCloud(store);
+      expect(store.source, 'ext_source');
+      expect(SyncCoordinator.instance.activeConflict, isNotNull);
+      expect(SyncCoordinator.instance.activeConflict!.code, 'SETTINGS_CONFLICT');
+      expect(SyncCoordinator.instance.isCrossSyncPaused, isTrue);
+
+      SyncCoordinator.instance.clearConflict();
+      expect(SyncCoordinator.instance.activeConflict, isNull);
+      expect(SyncCoordinator.instance.isCrossSyncPaused, isFalse);
+
+      // 模拟短时间内 iCloud 与 WebDAV 往返切换不同状态摘要，触发防循环熔断
+      SyncCoordinator.instance.notifyChannelAppliedChange(
+        origin: SyncChannelKind.icloud,
+        digest: 'digest-a',
+        conflictDetails: const [],
+      );
+      SyncCoordinator.instance.notifyChannelAppliedChange(
+        origin: SyncChannelKind.webdav,
+        digest: 'digest-b',
+        conflictDetails: const [],
+      );
+      SyncCoordinator.instance.notifyChannelAppliedChange(
+        origin: SyncChannelKind.icloud,
+        digest: 'digest-a',
+        conflictDetails: const [],
+      );
+      expect(SyncCoordinator.instance.activeConflict?.code, 'PING_PONG_LOOP');
+      expect(SyncCoordinator.instance.isCrossSyncPaused, isTrue);
+    });
+
+    testWidgets('WebDavSyncPage 配置输入、测试连接及冲突提醒卡片渲染与清理', (tester) async {
+      debugDefaultTargetPlatformOverride = null;
+      final mockHttp = MockClient((request) async {
+        if (request.method == 'PROPFIND') return http.Response('', 207);
+        if (request.method == 'MKCOL') return http.Response('', 201);
+        return http.Response('', 404);
+      });
+      final webdav = WebDavSyncService(client: WebDavClient(client: mockHttp));
+      addTearDown(webdav.dispose);
+
+      SyncCoordinator.instance.reportConflict(
+        SyncConflictNotice(
+          code: 'PING_PONG_LOOP',
+          title: '检测到双端来回同步冲突',
+          message: '测试冲突提示文案',
+          detectedAt: DateTime(2026, 7, 1),
+          details: const ['数据源冲突：hongguo vs ext_source'],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WebDavSyncPage(store: store, service: webdav),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('webdav-conflict-card')), findsOneWidget);
+      expect(find.text('检测到双端来回同步冲突'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('webdav-server-field')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('webdav-server-field')),
+        'https://dav.jianguoyun.com/dav/',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('webdav-user-field')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('webdav-user-field')),
+        'test@example.com',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('webdav-password-field')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('webdav-password-field')),
+        'secret-token',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('webdav-filename-field')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('webdav-filename-field')),
+        'custom_sync.json',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('webdav-test-btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('webdav-test-btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('连接成功，目录读写校验正常'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView), const Offset(0, 800));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('webdav-conflict-dismiss-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('webdav-conflict-card')), findsNothing);
+    });
+  });
 }

@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/sync/cloud_sync_merger.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
+import 'package:THLRedLook/core/sync/webdav_sync_service.dart';
 import 'package:THLRedLook/pages/settings/icloud_sync_page.dart';
 import 'package:THLRedLook/pages/settings/resource_settings_page.dart';
+import 'package:THLRedLook/pages/settings/webdav_sync_page.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/settings/settings_backup_helper.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
@@ -117,50 +120,81 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
           ),
           const SizedBox(height: 16),
 
-          if (ICloudSyncService.instance.isSupported) ...[
-            Text(
-              '云端同步',
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: AppColors.hongguoRed,
-              ),
+          Text(
+            '云端同步',
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: AppColors.hongguoRed,
             ),
-            const SizedBox(height: 8),
-            Card(
-              elevation: 0,
-              color: isDark ? AppColors.darkCard : AppColors.greyLight,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: SettingsTile(
-                  key: const ValueKey('backup-icloud-sync-entry'),
-                  leading: const Icon(
-                    Icons.cloud_sync_rounded,
-                    color: AppColors.hongguoRed,
-                  ),
-                  title: const Text('iCloud 云端多端同步'),
-                  subtitle: Text(
-                    ICloudSyncService.instance
-                            .isSyncEnabled(widget.store.preferences)
-                        ? '已开启 · 自动在 iOS、macOS 与 Apple TV 间同步'
-                        : '已停用 · 轻触进入设置开启云端同步',
-                  ),
-                  onTap: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ICloudSyncPage(store: widget.store),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            elevation: 0,
+            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                children: [
+                  if (ICloudSyncService.instance.isSupported) ...[
+                    SettingsTile(
+                      key: const ValueKey('backup-icloud-sync-entry'),
+                      leading: const Icon(
+                        Icons.cloud_sync_rounded,
+                        color: AppColors.hongguoRed,
                       ),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
+                      title: const Text('iCloud 云端多端同步'),
+                      subtitle: Text(
+                        ICloudSyncService.instance
+                                .isSyncEnabled(widget.store.preferences)
+                            ? '已开启 · 自动在 iOS、macOS 与 Apple TV 间同步'
+                            : '已停用 · 轻触进入设置开启云端同步',
+                      ),
+                      onTap: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                ICloudSyncPage(store: widget.store),
+                          ),
+                        );
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                    const Divider(height: 1, indent: 56),
+                  ],
+                  SettingsTile(
+                    key: const ValueKey('backup-webdav-sync-entry'),
+                    leading: const Icon(
+                      Icons.dns_rounded,
+                      color: AppColors.hongguoRed,
+                    ),
+                    title: const Text('WebDAV 云端多端同步'),
+                    subtitle: Text(
+                      SyncCoordinator.instance.activeConflict != null
+                          ? '检测到双端同步冲突，轻触查看并处理'
+                          : (WebDavSyncService.instance
+                                    .isSyncEnabled(widget.store.preferences)
+                                ? '已开启 · 支持 Android / Windows / Apple 全平台互通'
+                                : '已停用 · 轻触配置个人 WebDAV 网盘同步'),
+                    ),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => WebDavSyncPage(store: widget.store),
+                        ),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-          ],
+          ),
+          const SizedBox(height: 16),
 
           Text(
             '备份操作',

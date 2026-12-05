@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/sync/cloud_sync_merger.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
+import 'package:THLRedLook/pages/settings/webdav_sync_page.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 
 class ICloudSyncPage extends StatefulWidget {
@@ -15,17 +17,20 @@ class ICloudSyncPage extends StatefulWidget {
 
 class _ICloudSyncPageState extends State<ICloudSyncPage> {
   final _service = ICloudSyncService.instance;
+  final _coordinator = SyncCoordinator.instance;
 
   @override
   void initState() {
     super.initState();
     _service.addListener(_onServiceChanged);
+    _coordinator.addListener(_onServiceChanged);
     unawaited(_service.refreshCapabilities());
   }
 
   @override
   void dispose() {
     _service.removeListener(_onServiceChanged);
+    _coordinator.removeListener(_onServiceChanged);
     super.dispose();
   }
 
@@ -96,6 +101,58 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
             ),
           ),
           const SizedBox(height: 16),
+
+          if (_coordinator.activeConflict != null) ...[
+            Card(
+              elevation: 0,
+              color: AppColors.hongguoRedWithAlpha(isDark ? 0.2 : 0.1),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColors.hongguoRed, width: 1),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _coordinator.activeConflict!.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.hongguoRed,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _coordinator.activeConflict!.message,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  WebDavSyncPage(store: widget.store),
+                            ),
+                          ),
+                          child: const Text('前往 WebDAV 处理'),
+                        ),
+                        TextButton(
+                          onPressed: () => _coordinator.clearConflict(),
+                          child: const Text('忽略并恢复联动'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // 2. 开关卡片
           Card(

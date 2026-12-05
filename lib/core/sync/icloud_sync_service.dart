@@ -5,11 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:THLRedLook/core/sync/cloud_sync_merger.dart';
 import 'package:THLRedLook/core/sync/icloud_payload_codec.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
-import 'package:THLRedLook/core/player/playback_preferences.dart';
 
 /// 跨苹果生态 (iOS / macOS / tvOS) 原生 iCloud 键值同步服务
 class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
@@ -64,6 +64,10 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
     _initialized = true;
     _store = store;
     WidgetsBinding.instance.addObserver(this);
+    SyncCoordinator.instance.registerTrigger(
+      SyncChannelKind.icloud,
+      () => scheduleUpload(store, fromPeerChannel: true),
+    );
 
     final timestamp = store.preferences.getInt(prefLastSyncDate);
     if (timestamp != null && timestamp > 0) {
@@ -277,121 +281,58 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
 
       // 4. 双向合并逻辑
       if (!current()) return;
+      final beforeLocalDigest = CloudSyncMerger.canonicalDigest(
+        history: store.history.take(maxHistoryCount).toList(),
+        favorites: {for (final d in store.favorites) d.id: d},
+        followStates: {
+          for (final d in store.favorites)
+            if (store.following(d.id) != null) d.id: store.following(d.id)!,
+        },
+        deletedFollows: store.deletedFollows,
+        deletedHistory: store.deletedHistory,
+        source: store.source,
+        danmaku: store.playbackPreferences.danmaku,
+      );
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      const ttlMs = 30 * 24 * 3600 * 1000;
-      final cutoffMs = nowMs - ttlMs;
-
-      // 4.1 合并删除墓碑 (Tombstones)
-      final Map<String, int> mergedDeletedFollows = {};
-      void addFollowTombstone(String id, int ts) {
-        if (ts > cutoffMs) {
-          final old = mergedDeletedFollows[id];
-          if (old == null || ts > old) mergedDeletedFollows[id] = ts;
-        }
-      }
-
-      store.deletedFollows.forEach(addFollowTombstone);
-      remoteDeletedFollows.forEach(addFollowTombstone);
-
-      final Map<String, int> mergedDeletedHistory = {};
-      void addHistoryTombstone(String id, int ts) {
-        if (ts > cutoffMs) {
-          final old = mergedDeletedHistory[id];
-          if (old == null || ts > old) mergedDeletedHistory[id] = ts;
-        }
-      }
-
-      store.deletedHistory.forEach(addHistoryTombstone);
-      remoteDeletedHistory.forEach(addHistoryTombstone);
-
-      // 4.2 合并观看记录：同一剧集保留 updatedAt 较新者，并过滤删除墓碑
-      final Map<String, WatchEntry> mergedHistory = {};
-      for (final local in store.history) {
-        final delTs = mergedDeletedHistory[local.drama.id];
-        if (delTs != null) {
-          if (local.updatedAt.millisecondsSinceEpoch <= delTs) {
-            continue;
-          } else {
-            mergedDeletedHistory.remove(local.drama.id);
-          }
-        }
-        mergedHistory[local.drama.id] = local;
-      }
-      for (final remote in remoteHistory) {
-        final id = remote.drama.id;
-        final delTs = mergedDeletedHistory[id];
-        if (delTs != null) {
-          if (remote.updatedAt.millisecondsSinceEpoch <= delTs) {
-            continue;
-          } else {
-            mergedDeletedHistory.remove(id);
-          }
-        }
-        final local = mergedHistory[id];
-        if (local == null || remote.updatedAt.isAfter(local.updatedAt)) {
-          mergedHistory[id] = remote;
-        }
-      }
-      final sortedHistory = mergedHistory.values.toList()
-        ..sort((a, b) {
-          final order = b.updatedAt.compareTo(a.updatedAt);
-          return order != 0 ? order : a.drama.id.compareTo(b.drama.id);
-        });
-
-      // 4.3 合并追剧列表：过滤已删除剧集
-      final Map<String, Drama> mergedFavorites = {};
-      for (final local in store.favorites) {
-        if (mergedDeletedFollows.containsKey(local.id)) {
-          continue;
-        }
-        mergedFavorites[local.id] = local;
-      }
-      for (final remote in remoteDramas) {
-        if (mergedDeletedFollows.containsKey(remote.id)) {
-          continue;
-        }
-        mergedFavorites[remote.id] = remote;
-      }
-
-      final Map<String, FollowState> mergedStates = {};
-      for (final id in mergedFavorites.keys) {
-        final localState = store.following(id);
-        final remoteState = remoteFollows[id];
-        if (localState != null && remoteState != null) {
-          // 以较高级别的状态为准
-          mergedStates[id] = localState.status.index >= remoteState.status.index
-              ? localState
-              : remoteState;
-        } else {
-          mergedStates[id] =
-              localState ??
-              remoteState ??
-              FollowState.initial(mergedFavorites[id]!, store.localWatched(id));
-        }
-      }
-
-      // 4.4 合并设置项（本地未同步变更优先，否则采用较新时间戳）
-      final String? sourceToApply =
-          !store.hasPendingSourceSync &&
-              remoteSource != null &&
-              remoteSource.isNotEmpty &&
-              remoteSettingsUpdatedAtMs > store.sourceUpdatedAtMs &&
-              remoteSource != store.source
-          ? remoteSource
-          : null;
-
-      PlaybackPreferences? updatedPlayback;
-      if (!store.hasPendingPlaybackSync &&
-          remoteDanmaku != null &&
-          remoteDanmaku != store.playbackPreferences.danmaku &&
-          remoteSettingsUpdatedAtMs > store.playbackUpdatedAtMs) {
-        updatedPlayback = store.playbackPreferences.copyWith(
+      final mergeResult = CloudSyncMerger.merge(
+        localHistory: store.history,
+        localFavorites: store.favorites,
+        localFollowing: store.following,
+        localWatched: store.localWatched,
+        localDeletedFollows: store.deletedFollows,
+        localDeletedHistory: store.deletedHistory,
+        localSource: store.source,
+        localPlayback: store.playbackPreferences,
+        hasPendingSourceSync: store.hasPendingSourceSync,
+        sourceUpdatedAtMs: store.sourceUpdatedAtMs,
+        hasPendingPlaybackSync: store.hasPendingPlaybackSync,
+        playbackUpdatedAtMs: store.playbackUpdatedAtMs,
+        allowsSource: store.allowsSource,
+        remote: CloudSyncRemoteState(
+          history: remoteHistory,
+          follows: remoteFollows,
+          dramas: remoteDramas,
+          deletedFollows: remoteDeletedFollows,
+          deletedHistory: remoteDeletedHistory,
+          source: remoteSource,
           danmaku: remoteDanmaku,
-        );
-      }
+          settingsUpdatedAtMs: remoteSettingsUpdatedAtMs,
+          extraSettings: remoteSettings,
+          historySkipped: historySkipped,
+          dramasSkipped: dramasSkipped,
+        ),
+        nowMs: nowMs,
+      );
+      final sortedHistory = mergeResult.history;
+      final mergedFavorites = mergeResult.favorites;
+      final mergedStates = mergeResult.followStates;
+      final mergedDeletedFollows = mergeResult.deletedFollows;
+      final mergedDeletedHistory = mergeResult.deletedHistory;
+      final sourceToApply = mergeResult.sourceToApply;
+      final updatedPlayback = mergeResult.playbackToApply;
 
       // 5. 应用合并结果到本地 LocalStore
-      await store.applySyncedICloudData(
+      await store.applySyncedCloudData(
         history: sortedHistory,
         favorites: mergedFavorites,
         followStates: mergedStates,
@@ -400,9 +341,9 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         source: sourceToApply,
         playback: updatedPlayback,
         sourceUpdatedAtMs:
-            sourceToApply != null ? remoteSettingsUpdatedAtMs : null,
+            sourceToApply != null ? mergeResult.sourceUpdatedAtMs : null,
         playbackUpdatedAtMs:
-            updatedPlayback != null ? remoteSettingsUpdatedAtMs : null,
+            updatedPlayback != null ? mergeResult.playbackUpdatedAtMs : null,
       );
       if (!current()) return;
 
@@ -527,6 +468,27 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
         syncedPlaybackAtMs: syncedPlaybackAtMs,
       );
 
+      final afterLocalDigest = CloudSyncMerger.canonicalDigest(
+        history: store.history.take(maxHistoryCount).toList(),
+        favorites: {for (final d in store.favorites) d.id: d},
+        followStates: {
+          for (final d in store.favorites)
+            if (store.following(d.id) != null) d.id: store.following(d.id)!,
+        },
+        deletedFollows: store.deletedFollows,
+        deletedHistory: store.deletedHistory,
+        source: store.source,
+        danmaku: store.playbackPreferences.danmaku,
+      );
+      if (afterLocalDigest != beforeLocalDigest ||
+          mergeResult.conflictDetails.isNotEmpty) {
+        SyncCoordinator.instance.notifyChannelAppliedChange(
+          origin: SyncChannelKind.icloud,
+          digest: afterLocalDigest,
+          conflictDetails: mergeResult.conflictDetails,
+        );
+      }
+
       _lastSyncDate = DateTime.now();
       await store.preferences.setInt(
         prefLastSyncDate,
@@ -557,8 +519,9 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 本地数据变动时防抖上传
-  void scheduleUpload(LocalStore store) {
+  void scheduleUpload(LocalStore store, {bool fromPeerChannel = false}) {
     if (!isSupported || !isSyncEnabled(store.preferences)) return;
+    if (fromPeerChannel && SyncCoordinator.instance.isCrossSyncPaused) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(seconds: 2), () {
       syncWithCloud(store);
@@ -571,6 +534,7 @@ class ICloudSyncService extends ChangeNotifier with WidgetsBindingObserver {
     _debounceTimer?.cancel();
     _channel.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
+    SyncCoordinator.instance.unregisterTrigger(SyncChannelKind.icloud);
     _store = null;
     super.dispose();
   }

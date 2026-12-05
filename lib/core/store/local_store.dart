@@ -18,6 +18,7 @@ import 'package:THLRedLook/models/lan/lan_sync_models.dart';
 import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
+import 'package:THLRedLook/core/sync/webdav_sync_service.dart';
 
 part 'local_store_sync.dart';
 
@@ -131,6 +132,7 @@ class LocalStore extends ChangeNotifier {
         ScreenWakeController.instance.sync(true);
       }
       ICloudSyncService.instance.initialize(this);
+      WebDavSyncService.instance.initialize(this);
     } catch (_) {
       _block('本地用户配置损坏，已锁定访问。原始记录已保留，请重新读取或从备份恢复。');
     }
@@ -891,6 +893,7 @@ class LocalStore extends ChangeNotifier {
         _lanRevision++;
         if (syncUrgent) _lanUrgentRevision++;
         ICloudSyncService.instance.scheduleUpload(this);
+        WebDavSyncService.instance.scheduleUpload(this);
       }
     } on SnapshotRecoveryRequired catch (error) {
       _block(error.toString());
@@ -1869,6 +1872,28 @@ class LocalStore extends ChangeNotifier {
   }
 
   Future<void> applySyncedICloudData({
+    required List<WatchEntry> history,
+    required Map<String, Drama> favorites,
+    required Map<String, FollowState> followStates,
+    Map<String, int>? deletedFollows,
+    Map<String, int>? deletedHistory,
+    String? source,
+    PlaybackPreferences? playback,
+    int? sourceUpdatedAtMs,
+    int? playbackUpdatedAtMs,
+  }) => applySyncedCloudData(
+    history: history,
+    favorites: favorites,
+    followStates: followStates,
+    deletedFollows: deletedFollows,
+    deletedHistory: deletedHistory,
+    source: source,
+    playback: playback,
+    sourceUpdatedAtMs: sourceUpdatedAtMs,
+    playbackUpdatedAtMs: playbackUpdatedAtMs,
+  );
+
+  Future<void> applySyncedCloudData({
     required List<WatchEntry> history,
     required Map<String, Drama> favorites,
     required Map<String, FollowState> followStates,

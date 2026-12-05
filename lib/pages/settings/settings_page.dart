@@ -5,7 +5,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/sync/cloud_sync_merger.dart';
 import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
+import 'package:THLRedLook/core/sync/webdav_sync_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/privacy/privacy_settings_page.dart';
 import 'package:THLRedLook/pages/settings/backup_settings_page.dart';
@@ -18,6 +20,7 @@ import 'package:THLRedLook/pages/settings/resource_settings_page.dart';
 import 'package:THLRedLook/pages/settings/source_diagnostics_page.dart';
 import 'package:THLRedLook/pages/settings/storage_page.dart';
 import 'package:THLRedLook/pages/settings/theme_settings_page.dart';
+import 'package:THLRedLook/pages/settings/webdav_sync_page.dart';
 import 'package:THLRedLook/pages/sources/sources_page.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
@@ -348,6 +351,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         if (mounted) setState(() {});
                       },
                     ),
+                  SettingsTile(
+                    key: const ValueKey('settings-webdav-sync-entry'),
+                    leading: const Icon(Icons.dns_rounded),
+                    title: const Text('WebDAV 云端同步'),
+                    subtitle: Text(
+                      SyncCoordinator.instance.activeConflict != null
+                          ? '存在同步冲突提醒，请点此查看解决'
+                          : (WebDavSyncService.instance.isSyncEnabled(
+                                  widget.store.preferences,
+                                )
+                                ? '已开启 · 全平台加密云同步'
+                                : '已停用 · 支持 Android / Windows / Apple 跨端同步'),
+                    ),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => WebDavSyncPage(store: widget.store),
+                        ),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
                   SettingsTile(
                     key: const ValueKey('settings-backup-entry'),
                     leading: const Icon(Icons.backup_outlined),
