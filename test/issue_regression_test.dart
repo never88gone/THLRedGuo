@@ -1,15 +1,25 @@
 // 回归验证：issue #4（TV返回键双触发）/ #5（切分类重建封面）/ #6（画中画状态栏遮挡）
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:THLRedLook/core/account/hongguo_account_service.dart';
+import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/engine/dart_core_engine.dart';
+import 'package:THLRedLook/core/feed/video_feed_controller.dart';
+import 'package:THLRedLook/core/js/js_source_models.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/store/saved_library.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/series/hongguo_series_entry.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/models/feed/feed_models.dart';
+import 'package:THLRedLook/pages/account/account_page.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
@@ -520,4 +530,297 @@ void main() {
       expect(afterS2, isNull);
     });
   });
+
+  group('issue — 切换数据源后推荐流与我的页面数据隔离同步', () {
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    tearDown(() {
+      JsSourceService.current = null;
+    });
+
+    test('VideoFeedController 切换数据源后清理红果队列并拉取当前源推荐内容', () async {
+      final repo = _FeedSourceRepo();
+      _TestJsService(repo);
+      final store = LocalStore(await SharedPreferences.getInstance());
+      await store.setSource('hongguo');
+
+      final controller = VideoFeedController(repo, store);
+      addTearDown(controller.dispose);
+
+      controller.setActive(true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(controller.sourceId, 'hongguo');
+      expect(controller.items.map((e) => e.drama.source), ['hongguo']);
+      expect(repo.requestedSources, ['hongguo']);
+
+      await store.setSource('alpha_js');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(controller.sourceId, 'alpha_js');
+      expect(controller.sourceName, 'Alpha数据源');
+      expect(controller.allowed, isTrue);
+      expect(repo.requestedSources, ['hongguo', 'alpha_js']);
+      expect(controller.items.map((e) => e.drama.id), ['alpha_js:alpha-1']);
+      expect(controller.items.every((e) => e.drama.source == 'alpha_js'), isTrue);
+    });
+
+    test('DartCoreEngine 为未定义 spider.feed 的非红果数据源自动回退首个分类生成推荐流', () async {
+      final engine = DartCoreEngine.instance;
+      addTearDown(() async {
+        await engine.dispatch({
+          'action': 'jsSource.remove',
+          'source': 'alpha_js',
+        });
+      });
+      final loadRes = await engine.dispatch({
+        'action': 'jsSource.load',
+        'fileName': 'alpha_js.js',
+        'script': '''
+var spider = {
+  meta: {
+    id: 'alpha_js',
+    name: 'Alpha数据源',
+    version: '1.0.0',
+    features: ['search', 'categories']
+  },
+  home: function() {
+    return {
+      class: [{ type_id: 'hot', type_name: '热播' }]
+    };
+  },
+  category: function(tid, page) {
+    return {
+      page: page,
+      pagecount: 2,
+      list: [
+        { vod_id: 'a-101', vod_name: 'Alpha热播第一部', vod_pic: '' },
+        { vod_id: 'a-102', vod_name: 'Alpha热播第二部', vod_pic: '' }
+      ]
+    };
+  }
+};
+''',
+      });
+      expect(loadRes['ok'], isTrue, reason: '${loadRes['error']}');
+
+      final switchRes = await engine.dispatch({
+        'action': 'jsSource.setActive',
+        'source': 'alpha_js',
+      });
+      expect(switchRes['ok'], isTrue);
+
+      final feedRes = await engine.dispatch({
+        'action': 'feed',
+        'page': 1,
+      });
+      expect(feedRes['ok'], isTrue, reason: '${feedRes['error']}');
+      final data = feedRes['data'] as Map<String, dynamic>;
+      final items = (data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.length, 2);
+      final firstDrama = Drama.fromJson(
+        Map<String, dynamic>.from(items.first['drama'] as Map),
+      );
+      expect(firstDrama.source, 'alpha_js');
+      expect(firstDrama.title, 'Alpha热播第一部');
+    });
+
+    testWidgets('AccountScreen 红果登录态下切至非红果源隐藏红果云端并展示本机对应源记录', (
+      tester,
+    ) async {
+      final session = HongguoAccountSession();
+      await session.bindProfile('switch-source-account-test');
+      await session.accept(
+        HongguoAccountCookies([
+          {
+            'name': 'sessionid',
+            'value': 'mock-sid',
+            'domain': 'hongguoduanju.com',
+          },
+        ]),
+        const {'id': '889900', 'nickname': '红果测试号'},
+        expectedRevision: session.revision,
+      );
+
+      final repo = _FeedSourceRepo();
+      _TestJsService(repo);
+      final store = LocalStore(await SharedPreferences.getInstance());
+      await store.setSource('hongguo');
+
+      const betaLocal = Drama(
+        id: 'beta_js:beta-local-1',
+        source: 'beta_js',
+        title: 'Beta本机测试剧',
+      );
+      const alphaLocal = Drama(
+        id: 'alpha_js:alpha-local-1',
+        source: 'alpha_js',
+        title: 'Alpha本机测试剧',
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: betaLocal,
+          episode: 1,
+          position: 12,
+          duration: 100,
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: alphaLocal,
+          episode: 2,
+          position: 34,
+          duration: 100,
+          updatedAt: DateTime(2026, 1, 2),
+        ),
+      );
+
+      final accountService = _LoggedInHongguoAccountService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AccountScreen(
+              repository: repo,
+              store: store,
+              service: accountService,
+              session: session,
+              localLibraryBuilder: (history) => SavedLibrary(
+                key: ValueKey('my-local-$history-${store.source}'),
+                repository: repo,
+                store: store,
+                history: history,
+                onOpen: (_) {},
+                onContinue: (_, [int? _]) {},
+              ),
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('红果账号已同步'), findsOneWidget);
+      expect(find.text('点赞视频'), findsOneWidget);
+      expect(find.text('红果云端剧目'), findsOneWidget);
+      expect(find.text('Alpha本机测试剧'), findsNothing);
+
+      await store.setSource('alpha_js');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha数据源 · 本机记录'), findsOneWidget);
+      expect(find.text('红果账号已同步'), findsNothing);
+      expect(find.text('点赞视频'), findsNothing);
+      expect(find.text('红果云端剧目'), findsNothing);
+      expect(find.text('Beta本机测试剧'), findsNothing);
+      expect(find.text('Alpha本机测试剧'), findsOneWidget);
+
+      await store.setSource('hongguo');
+      await tester.pumpAndSettle();
+
+      expect(find.text('红果账号已同步'), findsOneWidget);
+      expect(find.text('点赞视频'), findsOneWidget);
+      expect(find.text('红果云端剧目'), findsOneWidget);
+      expect(find.text('Alpha本机测试剧'), findsNothing);
+    });
+  });
+}
+
+class _TestJsService extends JsSourceService {
+  _TestJsService(super.repository);
+
+  @override
+  List<JsSourceMeta> get sources => const [
+        JsSourceMeta(
+          id: 'hongguo',
+          name: '红果短剧',
+          features: ['search', 'categories'],
+        ),
+        JsSourceMeta(
+          id: 'alpha_js',
+          name: 'Alpha数据源',
+          features: ['search', 'categories'],
+        ),
+        JsSourceMeta(
+          id: 'beta_js',
+          name: 'Beta数据源',
+          features: ['search', 'categories'],
+        ),
+      ];
+}
+
+class _FeedSourceRepo extends AppRepository {
+  final requestedSources = <String>[];
+
+  @override
+  Future<FeedPage> videoFeedForSource(
+    String source, {
+    int page = 1,
+    required String session,
+  }) async {
+    requestedSources.add(source);
+    if (source == 'alpha_js') {
+      return const FeedPage(
+        items: [
+          FeedItem(
+            drama: Drama(
+              id: 'alpha_js:alpha-1',
+              source: 'alpha_js',
+              title: 'Alpha推荐第一部',
+            ),
+          ),
+        ],
+        page: 1,
+        hasMore: false,
+      );
+    }
+    return const FeedPage(
+      items: [
+        FeedItem(
+          drama: Drama(
+            id: 'hongguo:hg-1',
+            source: 'hongguo',
+            title: '红果推荐第一部',
+          ),
+        ),
+      ],
+      page: 1,
+      hasMore: false,
+    );
+  }
+
+  @override
+  Future<DramaDetail> detail(Drama drama) async => DramaDetail(drama, const []);
+
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LoggedInHongguoAccountService extends HongguoAccountService {
+  @override
+  Future<void> verify() async {}
+
+  @override
+  Future<List<WatchEntry>> library({required bool history}) async {
+    if (!history) return const [];
+    return [
+      WatchEntry(
+        drama: const Drama(
+          id: 'hongguo:cloud-1',
+          source: 'hongguo',
+          title: '红果云端剧目',
+        ),
+        episode: 3,
+        position: 20,
+        duration: 100,
+        updatedAt: DateTime(2026, 1, 1),
+      ),
+    ];
+  }
 }

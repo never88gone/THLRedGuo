@@ -317,10 +317,14 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                         ),
                                       ),
                                       const SizedBox(width: 12),
-                                      const Expanded(
+                                      Expanded(
                                         child: Text(
-                                          '上滑换剧',
-                                          style: TextStyle(
+                                          feed.sourceName.isNotEmpty
+                                              ? '${feed.sourceName} · 上滑换剧'
+                                              : '上滑换剧',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
                                             color: AppColors.white70,
                                             fontSize: 12,
                                           ),

@@ -80,6 +80,11 @@ abstract class AppRepository {
   Future<void> cancelRecommendations() async {}
   Future<FeedPage> videoFeed({int page = 1, required String session}) async =>
       throw AppFailure('当前数据源暂不支持视频流推荐');
+  Future<FeedPage> videoFeedForSource(
+    String source, {
+    int page = 1,
+    required String session,
+  }) => videoFeed(page: page, session: session);
   Future<Drama?> supplementMetadata(Drama drama) async => null;
   Future<CatalogPage> recommendations(
     String genre, {
@@ -338,15 +343,34 @@ class NativeRepository extends AppRepository {
   @override
   Future<void> cancelRecommendations() => _cancelReads('recommendations-');
 
+  String _defaultFeedSource() {
+    final activeJs = JsSourceService.current?.activeSourceId ?? '';
+    if (activeJs.isNotEmpty && SourceSite.isAvailable(activeJs)) {
+      return activeJs;
+    }
+    return SourceSite.isAvailable('hongguo')
+        ? 'hongguo'
+        : (JsSourceService.current?.sources.firstOrNull?.id ?? 'hongguo');
+  }
+
   @override
-  Future<FeedPage> videoFeed({int page = 1, required String session}) async {
-    _authorize('hongguo');
+  Future<FeedPage> videoFeed({int page = 1, required String session}) =>
+      videoFeedForSource(_defaultFeedSource(), page: page, session: session);
+
+  @override
+  Future<FeedPage> videoFeedForSource(
+    String source, {
+    int page = 1,
+    required String session,
+  }) async {
+    final targetSource = source.isNotEmpty ? source : _defaultFeedSource();
+    _authorize(targetSource);
     return FeedPage.fromJson(
-      await _read('feed', {
+      await _read('feed-$targetSource', {
         'action': 'feed',
-        'source': 'hongguo',
+        'source': targetSource,
         'page': page,
-        'feedSession': '$_readOwner:$session',
+        'feedSession': '$_readOwner:$targetSource:$session',
       }),
     );
   }
@@ -360,10 +384,7 @@ class NativeRepository extends AppRepository {
   }) async {
     final activeSource = (source != null && source.isNotEmpty)
         ? source
-        : (SourceSite.isAvailable('hongguo')
-              ? 'hongguo'
-              : (JsSourceService.current?.sources.firstOrNull?.id ??
-                    'hongguo'));
+        : _defaultFeedSource();
     _authorize(activeSource);
     final key = '$activeSource:$genre';
     final previous = more && !force ? _recommendationPages[key] : null;

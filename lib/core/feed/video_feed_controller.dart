@@ -7,7 +7,10 @@ import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/feed/feed_models.dart';
 
 class VideoFeedController extends ChangeNotifier {
-  VideoFeedController(this.repository, this.store);
+  VideoFeedController(this.repository, this.store) {
+    _source = _resolveSource();
+    store.addListener(_onStoreChanged);
+  }
   final AppRepository repository;
   final LocalStore store;
   final playback = PlaybackLeaseQueue();
@@ -29,11 +32,50 @@ class VideoFeedController extends ChangeNotifier {
   bool _disposed = false;
   bool _preparing = false;
   String _session = '';
+  String _source = '';
   final _details = <String, DramaDetail>{};
   Timer? _selectionTimer;
 
-  bool get allowed => !store.locked && store.allowsSource('hongguo');
+  String _resolveSource() {
+    final current = store.source;
+    if (current.isNotEmpty) return current;
+    return store.allowsSource('hongguo') ? 'hongguo' : '';
+  }
+
+  String get sourceId => _source;
+  String get sourceName => _source.isEmpty ? '' : SourceSite.byId(_source).name;
+  bool get allowed =>
+      !store.locked && _source.isNotEmpty && store.allowsSource(_source);
   FeedItem? get current => index < items.length ? items[index] : null;
+
+  void _onStoreChanged() {
+    if (_disposed) return;
+    final next = _resolveSource();
+    if (next == _source) return;
+    _source = next;
+    _generation++;
+    _selection++;
+    _selectionTimer?.cancel();
+    items = [];
+    detail = null;
+    index = 0;
+    _page = 0;
+    _details.clear();
+    _session = '';
+    loading = false;
+    loadingMore = false;
+    loadingDetail = false;
+    hasMore = true;
+    error = null;
+    moreError = null;
+    detailError = null;
+    restartRequired = false;
+    if (active && allowed) {
+      unawaited(refresh());
+    } else {
+      notifyListeners();
+    }
+  }
 
   void setActive(bool value) {
     if (_disposed || active == value) return;
@@ -74,12 +116,21 @@ class VideoFeedController extends ChangeNotifier {
     error = moreError = detailError = null;
     restartRequired = false;
     notifyListeners();
+    final targetSource = _source;
     try {
-      final result = await repository.videoFeed(page: 1, session: _session);
+      final result = await repository.videoFeedForSource(
+        targetSource,
+        page: 1,
+        session: _session,
+      );
       if (_disposed || generation != _generation || !allowed) return;
-      final filtered = _filterSeen(result.items, retainId: retainId);
+      final filtered = _filterSeen(
+        result.items,
+        sourceId: targetSource,
+        retainId: retainId,
+      );
       items = (filtered.isEmpty && !result.hasMore)
-          ? _unique(result.items)
+          ? _unique(result.items, sourceId: targetSource)
           : filtered;
       _page = result.page;
       hasMore = result.hasMore;
@@ -97,12 +148,16 @@ class VideoFeedController extends ChangeNotifier {
     }
   }
 
-  List<FeedItem> _filterSeen(Iterable<FeedItem> values, {String? retainId}) {
+  List<FeedItem> _filterSeen(
+    Iterable<FeedItem> values, {
+    required String sourceId,
+    String? retainId,
+  }) {
     final list = <FeedItem>[];
     final seen = <String>{};
     for (final value in values) {
       final id = value.drama.id;
-      if (value.drama.source == 'hongguo' &&
+      if (value.drama.source == sourceId &&
           id.isNotEmpty &&
           !seen.contains(id) &&
           (!store.isFeedSeen(id) || id == retainId)) {
@@ -113,9 +168,12 @@ class VideoFeedController extends ChangeNotifier {
     return list;
   }
 
-  List<FeedItem> _unique(Iterable<FeedItem> values) => <String, FeedItem>{
+  List<FeedItem> _unique(
+    Iterable<FeedItem> values, {
+    required String sourceId,
+  }) => <String, FeedItem>{
     for (final value in values)
-      if (value.drama.source == 'hongguo' && value.drama.id.isNotEmpty)
+      if (value.drama.source == sourceId && value.drama.id.isNotEmpty)
         value.drama.id: value,
   }.values.toList();
 
@@ -130,10 +188,12 @@ class VideoFeedController extends ChangeNotifier {
       return;
     }
     final generation = _generation;
+    final targetSource = _source;
     loadingMore = true;
     notifyListeners();
     try {
-      final result = await repository.videoFeed(
+      final result = await repository.videoFeedForSource(
+        targetSource,
         page: _page + 1,
         session: _session,
       );
@@ -141,6 +201,7 @@ class VideoFeedController extends ChangeNotifier {
       final existingIds = items.map((e) => e.drama.id).toSet();
       final fresh = _filterSeen(
         result.items,
+        sourceId: targetSource,
         retainId: retainId,
       ).where((e) => !existingIds.contains(e.drama.id)).toList();
       items = [...items, ...fresh];
@@ -214,21 +275,31 @@ class VideoFeedController extends ChangeNotifier {
       return;
     }
     final generation = _generation;
+    final targetSource = _source;
     loadingMore = true;
     notifyListeners();
     try {
       final offset = store.stepFeedOffset();
       final newSession = '${DateTime.now().microsecondsSinceEpoch}_$offset';
-      final result = await repository.videoFeed(page: 1, session: newSession);
+      final result = await repository.videoFeedForSource(
+        targetSource,
+        page: 1,
+        session: newSession,
+      );
       if (_disposed || generation != _generation || !allowed) return;
       final existingIds = items.map((e) => e.drama.id).toSet();
       var fresh = _filterSeen(
         result.items,
+        sourceId: targetSource,
         retainId: retainId,
       ).where((e) => !existingIds.contains(e.drama.id)).toList();
       if (fresh.isEmpty && result.items.isNotEmpty) {
         fresh = result.items
-            .where((e) => !existingIds.contains(e.drama.id))
+            .where(
+              (e) =>
+                  e.drama.source == targetSource &&
+                  !existingIds.contains(e.drama.id),
+            )
             .map((e) => FeedItem(drama: e.drama))
             .toList();
       }
@@ -346,6 +417,7 @@ class VideoFeedController extends ChangeNotifier {
     _generation++;
     _selection++;
     _selectionTimer?.cancel();
+    store.removeListener(_onStoreChanged);
     super.dispose();
   }
 }

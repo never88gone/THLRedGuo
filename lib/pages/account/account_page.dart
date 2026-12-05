@@ -141,7 +141,8 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _load(bool tab, {bool refresh = false}) async {
-    if (!account.loggedIn ||
+    if (!_isHongguoSource ||
+        !account.loggedIn ||
         loading.contains(tab) ||
         !refresh && lists.containsKey(tab)) {
       return;
@@ -246,10 +247,54 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
+  bool get _isHongguoSource {
+    final current = widget.store.source;
+    return current.isEmpty || current == 'hongguo';
+  }
+
   Widget _buildHeader(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+
+    if (!_isHongguoSource) {
+      final sourceName = SourceSite.byId(widget.store.source).name;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        child: Row(
+          children: [
+            Text(
+              '我的',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.white08
+                      : scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  '$sourceName · 本机记录',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     if (account.loggedIn) {
       final avatar =
@@ -500,7 +545,8 @@ class _AccountScreenState extends State<AccountScreen> {
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final isLogged = account.loggedIn;
+    final isHongguo = _isHongguoSource;
+    final isLogged = isHongguo && account.loggedIn;
     if (!isLogged && _accountTab >= 2) {
       _accountTab = 0;
     }
@@ -524,11 +570,11 @@ class _AccountScreenState extends State<AccountScreen> {
                 final wide = constraints.maxWidth >= 600;
                 final Widget content;
                 if (_accountTab == 0) {
-                  content = account.loggedIn
+                  content = isLogged
                       ? _cloudLibrary(false)
                       : widget.localLibraryBuilder(false);
                 } else if (_accountTab == 1) {
-                  content = account.loggedIn
+                  content = isLogged
                       ? _cloudLibrary(true)
                       : widget.localLibraryBuilder(true);
                 } else if (_accountTab == 2) {

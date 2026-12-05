@@ -1481,7 +1481,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     onOpenSettings: () => _changeTab(5),
                                     localLibraryBuilder: (history) =>
                                         SavedLibrary(
-                                          key: ValueKey('my-local-$history'),
+                                          key: ValueKey(
+                                            'my-local-$history-${widget.store.source}',
+                                          ),
                                           repository: widget.repository,
                                           store: widget.store,
                                           history: history,

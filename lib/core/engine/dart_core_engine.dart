@@ -887,17 +887,31 @@ class DartCoreEngine {
   }
 
   Future<Map<String, dynamic>> _getVideoFeed(Map<String, dynamic> input) async {
-    final runtime = await _getSpiderRuntime('hongguo', scope: 'feed');
+    final requestedSource = (input['source'] as String? ?? '').trim();
+    final source = requestedSource.isNotEmpty
+        ? requestedSource
+        : (_activeSourceId.isNotEmpty ? _activeSourceId : 'hongguo');
+    final page = (input['page'] as num?)?.toInt() ?? 1;
+    final feedSession = input['feedSession'] as String? ?? '';
+    final runtime = await _getSpiderRuntime(source, scope: 'feed');
     if (runtime == null) throw StateError('推荐数据源不可用');
-    final result = await runtime.feed(
-      (input['page'] as num?)?.toInt() ?? 1,
-      input['feedSession'] as String? ?? '',
-    );
+    CatPawCategoryResult result;
+    if (source == 'hongguo') {
+      result = await runtime.feed(page, feedSession);
+    } else {
+      try {
+        result = await runtime.feed(page, feedSession);
+      } catch (_) {
+        final categories = await _getCategoriesForSourceAsync(source);
+        final tid = categories.firstOrNull?['id']?.toString() ?? '';
+        result = await runtime.category(tid, page);
+      }
+    }
     return {
       'items': [
         for (final row in result.list)
           {
-            'drama': _mapVodToDrama('hongguo', row, ''),
+            'drama': _mapVodToDrama(source, row, ''),
             'episode': (row['vod_start_episode'] as num?)?.toInt() ?? 1,
             'position': (row['vod_start_position'] as num?)?.toDouble() ?? 0,
           },

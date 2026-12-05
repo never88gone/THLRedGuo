@@ -79,17 +79,18 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
       hint: '请输入隐私密码进行切换',
     );
     if (!verified || !mounted) return;
-    if (widget.store.isPrivateSource(meta.id)) {
-      widget.store.markPrivateSourceUnlocked(meta.id);
-    }
-    if (widget.store.allowsSource(meta.id)) {
-      try {
-        await widget.store.setSource(meta.id);
-      } catch (_) {}
-    }
     final success = await _service.switchSource(meta.id);
     if (!mounted) return;
     if (success) {
+      if (widget.store.isPrivateSource(meta.id)) {
+        widget.store.markPrivateSourceUnlocked(meta.id);
+      }
+      if (widget.store.allowsSource(meta.id)) {
+        try {
+          await widget.store.setSource(meta.id);
+        } catch (_) {}
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
