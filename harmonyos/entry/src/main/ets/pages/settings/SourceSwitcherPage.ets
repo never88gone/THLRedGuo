@@ -2,6 +2,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
+import { LocalStore } from '../../core/store/LocalStore';
 
 interface SourceItem {
   id: string;
@@ -30,6 +31,7 @@ struct SourceSwitcherPage {
 
   private selectSource(id: string): void {
     this.selectedId = id;
+    LocalStore.getInstance().setActiveSource(id);
     promptAction.showToast({ message: '当前数据源：官方免费短剧 (hongguo.js)' });
   }
 
@@ -136,6 +138,7 @@ struct SourceSwitcherPage {
         }
         .padding({ left: 16, right: 16, top: 4, bottom: 40 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

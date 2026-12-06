@@ -1,5 +1,7 @@
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
+import window from '@ohos.window';
+import common from '@ohos.app.ability.common';
 import hilog from '@ohos.hilog';
 import { AppColors } from '../../common/AppColors';
 import { DramaDetail, DramaItem, SeasonInfo } from '../../models/Drama';
@@ -42,7 +44,7 @@ struct PlayerPage {
   @State availableQualities: number[] = [1080, 720, 480];
   @State videoRatio: number = 9 / 16;
   @State showControls: boolean = true;
-  @State isFullscreen: boolean = false;
+  @State @Watch('onFullscreenChange') isFullscreen: boolean = false;
   @State isAudioOnly: boolean = false;
   @State danmakuEnabled: boolean = true;
   @State fillStyle: PlayerFillStyleType = 'black';
@@ -72,10 +74,14 @@ struct PlayerPage {
   private surfaceId: string = '';
   private controlsTimer: number = -1;
   private warningTimer: number = -1;
+  private lastSavedEpisode: number = -1;
   private lastSavedSecond: number = -1;
+  private lastSavedAtMs: number = 0;
   private backgroundAudioPref: boolean = true;
   private isDisappeared: boolean = false;
   private retriedEpisodes: Set<number> = new Set();
+  private fullscreenGen: number = 0;
+  private appliedSystemFullScreen: boolean | null = null;
   private prefsListener = (prefs: PlaybackPreferences) => {
     this.fillStyle = prefs.fillStyle;
     this.danmakuEnabled = prefs.danmaku;
@@ -120,10 +126,8 @@ struct PlayerPage {
           this.ensureDanmakuWindow(state.currentPosition, state.duration);
         }
 
-        const curSec = Math.floor(state.currentPosition / 1000);
-        if (this.dramaId && state.duration > 0 && curSec > 0 && curSec % 5 === 0 && curSec !== this.lastSavedSecond) {
-          this.lastSavedSecond = curSec;
-          this.persistProgress(state.currentPosition, state.duration);
+        if (this.dramaId && state.duration > 0) {
+          this.saveWatchProgress(state.currentPosition, state.duration, false);
         }
       });
 
@@ -144,10 +148,51 @@ struct PlayerPage {
         this.loadDetailAndSeasons();
         this.checkFavorite();
       }
+      if (this.isFullscreen) {
+        this.applySystemBars(true, true);
+      }
       this.resetControlsTimer();
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'aboutToAppear error: %{public}s', JSON.stringify(e));
     }
+  }
+
+  onFullscreenChange(): void {
+    this.applySystemBars(this.isFullscreen, false);
+  }
+
+  private applySystemBars(fullscreen: boolean, force: boolean = false): void {
+    if (!force && this.appliedSystemFullScreen === fullscreen) {
+      return;
+    }
+    const gen = ++this.fullscreenGen;
+    this.appliedSystemFullScreen = fullscreen;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      window.getLastWindow(ctx).then((win: window.Window) => {
+        if (gen !== this.fullscreenGen) return;
+        win.setWindowSystemBarEnable(fullscreen ? [] : ['status', 'navigation']).catch(() => {});
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  private saveWatchProgress(posMs: number, durMs: number, force: boolean): void {
+    if (!this.dramaId || durMs <= 0) return;
+    const secInt = Math.floor(Math.max(0, posMs) / 1000);
+    const now = Date.now();
+    if (!force) {
+      if (secInt <= 0) return;
+      if (this.lastSavedEpisode === this.currentEpisodeIndex && this.lastSavedSecond === secInt) {
+        return;
+      }
+      if (this.lastSavedEpisode === this.currentEpisodeIndex && now - this.lastSavedAtMs < 5000) {
+        return;
+      }
+    }
+    this.lastSavedEpisode = this.currentEpisodeIndex;
+    this.lastSavedSecond = secInt;
+    this.lastSavedAtMs = now;
+    this.persistProgress(posMs, durMs);
   }
 
   private loadOfflineEpisodes(): void {
@@ -167,14 +212,19 @@ struct PlayerPage {
 
   onForegroundChange(): void {
     if (!this.isAppForeground) {
+      this.saveWatchProgress(this.currentPosition, this.duration, true);
       if (!this.backgroundAudioPref && !this.isAudioOnly) {
         this.playerController.pause();
       }
+    } else if (this.isFullscreen) {
+      this.applySystemBars(true, true);
     }
   }
 
   aboutToDisappear(): void {
     this.isDisappeared = true;
+    this.saveWatchProgress(this.currentPosition, this.duration, true);
+    this.applySystemBars(false, true);
     LocalStore.getInstance().removePreferencesListener(this.prefsListener);
     if (this.controlsTimer !== -1) {
       clearTimeout(this.controlsTimer);
@@ -413,6 +463,7 @@ struct PlayerPage {
   }
 
   playPreviousEpisode(): void {
+    this.saveWatchProgress(this.currentPosition, this.duration, true);
     if (this.isOfflineMode) {
       const idx = this.offlineTasks.findIndex((t: DownloadTask) => t.episodeIndex === this.currentEpisodeIndex);
       if (idx > 0) {
@@ -432,6 +483,7 @@ struct PlayerPage {
   }
 
   playNextEpisode(): void {
+    this.saveWatchProgress(this.currentPosition, this.duration, true);
     if (this.isOfflineMode) {
       const idx = this.offlineTasks.findIndex((t: DownloadTask) => t.episodeIndex === this.currentEpisodeIndex);
       if (idx >= 0 && idx + 1 < this.offlineTasks.length) {
@@ -464,6 +516,7 @@ struct PlayerPage {
 
   togglePlayPause(): void {
     if (this.isPlaying) {
+      this.saveWatchProgress(this.currentPosition, this.duration, true);
       this.playerController.pause();
     } else {
       this.playerController.play();

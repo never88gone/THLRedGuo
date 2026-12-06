@@ -6,6 +6,7 @@ import { LocalStore } from '../store/LocalStore';
 import { StorageHelper } from '../storage/StorageHelper';
 import { CoreEngine } from '../engine/CoreEngine';
 import { CencDecryptor } from '../player/CencDecryptor';
+import { HlsDownloadController, looksLikeHlsUrl, downloadHlsToFile } from './HlsDownloader';
 
 const TAG = 'DownloadManager';
 const DOMAIN = 0x0000;
@@ -17,6 +18,7 @@ export class DownloadManager {
   private tasks: Map<string, DownloadTask> = new Map();
   private listeners: Set<DownloadListener> = new Set();
   private activeRequests: Map<string, http.HttpRequest> = new Map();
+  private activeHlsControllers: Map<string, HlsDownloadController> = new Map();
   private rawUrlMap: Map<string, string> = new Map();
   private initialized: boolean = false;
 
@@ -157,10 +159,9 @@ export class DownloadManager {
 
       const downloadsDir = StorageHelper.getDownloadsDir(ctx);
       const safeDrama = task.dramaId.replace(/[^a-zA-Z0-9_]/g, '_');
-      const targetPath = `${downloadsDir}/${safeDrama}_ep${task.episodeIndex}.mp4`;
+      const safeBaseName = `${safeDrama}_ep${task.episodeIndex}`;
+      const targetPath = `${downloadsDir}/${safeBaseName}.mp4`;
 
-      const req = http.createHttp();
-      this.activeRequests.set(taskId, req);
       const reqHeaders: Record<string, string> = {};
       reqHeaders['User-Agent'] = 'com.phoenix.read/71332';
       if (playResult.headers) {
@@ -169,6 +170,14 @@ export class DownloadManager {
           reqHeaders[keys[i]] = playResult.headers[keys[i]];
         }
       }
+
+      if (looksLikeHlsUrl(playResult.url, playResult.mimeType || '')) {
+        await this.executeHlsDownload(taskId, task, playResult.url, reqHeaders, downloadsDir, safeBaseName, '');
+        return;
+      }
+
+      const req = http.createHttp();
+      this.activeRequests.set(taskId, req);
 
       task.speed = '下载中...';
       task.progress = 8;
@@ -196,6 +205,22 @@ export class DownloadManager {
       }
 
       let arrayBuf = resp.result as ArrayBuffer;
+      const respHeaderObj = (resp.header || {}) as Record<string, Object>;
+      let contentType = '';
+      const rhKeys = Object.keys(respHeaderObj);
+      for (let i = 0; i < rhKeys.length; i++) {
+        if (rhKeys[i].toLowerCase() === 'content-type') {
+          contentType = String(respHeaderObj[rhKeys[i]] || '').toLowerCase();
+          break;
+        }
+      }
+      if (contentType.indexOf('mpegurl') >= 0 || this.looksLikeM3u8Buffer(arrayBuf)) {
+        const text = this.decodeAsciiBuffer(arrayBuf);
+        if (text.trimStart().startsWith('#EXTM3U')) {
+          await this.executeHlsDownload(taskId, task, playResult.url, reqHeaders, downloadsDir, safeBaseName, text);
+          return;
+        }
+      }
       const totalLen = arrayBuf.byteLength;
       const elapsedSec = Math.max(0.2, (Date.now() - startTime) / 1000);
       const speedKbps = Math.round((totalLen / 1024) / elapsedSec);
@@ -224,12 +249,79 @@ export class DownloadManager {
       this.notifyAndPersist();
     } catch (e) {
       this.activeRequests.delete(taskId);
+      this.activeHlsControllers.delete(taskId);
       if (task.status === DownloadStatus.DOWNLOADING) {
         task.status = DownloadStatus.FAILED;
         task.speed = '下载失败';
         task.errorMessage = e instanceof Error ? e.message : '网络异常';
         this.notifyAndPersist();
       }
+    }
+  }
+
+  private looksLikeM3u8Buffer(buf: ArrayBuffer): boolean {
+    if (buf.byteLength < 7 || buf.byteLength > 2 * 1024 * 1024) return false;
+    const head = new Uint8Array(buf, 0, Math.min(64, buf.byteLength));
+    let s = '';
+    for (let i = 0; i < head.length; i++) {
+      s += String.fromCharCode(head[i]);
+    }
+    return s.trimStart().startsWith('#EXTM3U');
+  }
+
+  private decodeAsciiBuffer(buf: ArrayBuffer): string {
+    const bytes = new Uint8Array(buf);
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) {
+      s += String.fromCharCode(bytes[i]);
+    }
+    return s;
+  }
+
+  private async executeHlsDownload(
+    taskId: string,
+    task: DownloadTask,
+    playlistUrl: string,
+    headers: Record<string, string>,
+    downloadsDir: string,
+    safeBaseName: string,
+    initialPlaylistText: string
+  ): Promise<void> {
+    const controller = new HlsDownloadController();
+    this.activeHlsControllers.set(taskId, controller);
+    task.speed = '解析 HLS 清单...';
+    task.progress = 5;
+    this.notify();
+
+    try {
+      const result = await downloadHlsToFile(
+        playlistUrl,
+        headers,
+        downloadsDir,
+        safeBaseName,
+        controller,
+        (pct: number, received: number, estimatedTotal: number, speedText: string) => {
+          if (task.status !== DownloadStatus.DOWNLOADING) return;
+          task.progress = pct;
+          task.receivedBytes = received;
+          task.totalBytes = estimatedTotal;
+          task.speed = speedText;
+          this.notify();
+        },
+        initialPlaylistText
+      );
+      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING) return;
+      task.localFilePath = result.filePath;
+      task.totalBytes = result.totalBytes;
+      task.receivedBytes = result.totalBytes;
+      task.progress = 100;
+      task.status = DownloadStatus.COMPLETED;
+      task.speed = `${(result.totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+      task.errorMessage = undefined;
+      hilog.info(DOMAIN, TAG, 'HLS download completed: %{public}s (%{public}d bytes)', result.filePath, result.totalBytes);
+      this.notifyAndPersist();
+    } finally {
+      this.activeHlsControllers.delete(taskId);
     }
   }
 
@@ -242,6 +334,11 @@ export class DownloadManager {
       if (active) {
         try { active.destroy(); } catch (_) {}
         this.activeRequests.delete(taskId);
+      }
+      const hls = this.activeHlsControllers.get(taskId);
+      if (hls) {
+        hls.cancel();
+        this.activeHlsControllers.delete(taskId);
       }
       this.notifyAndPersist();
     }
@@ -265,6 +362,11 @@ export class DownloadManager {
     if (active) {
       try { active.destroy(); } catch (_) {}
       this.activeRequests.delete(taskId);
+    }
+    const hls = this.activeHlsControllers.get(taskId);
+    if (hls) {
+      hls.cancel();
+      this.activeHlsControllers.delete(taskId);
     }
     if (task && task.localFilePath) {
       try {

@@ -15,8 +15,20 @@ struct ReleaseNotesPage {
   private readonly releaseHistory: VersionItem[] = [
     {
       version: 'v1.0.0',
-      date: '2026-12-02',
+      date: '2026-12-05',
       badge: '当前最新',
+      highlights: [
+        '同步 JS 运行时二进制 fetch（blob/base64）、cryptoHost.decryptAesCbc 硬件解密、封面钩子与 LRU 磁盘缓存服务',
+        '离线下载新增 HLS（.m3u8）主/子清单解析、并发分片拉取、AES-128-CBC 端侧解密与本地无损合并播放支持',
+        '离线缓存页面新增单集与整剧批量视频导出，支持系统“文件”选择器指定保存位置及应用共享目录导出',
+        '优化离线与在线播放全屏沉浸系统栏防抖动与播放进度定时/切集/退出强制持久化，支持续播精准定位',
+        'CENC 解密迁移至 taskpool 工作线程，消除大体积 1080P 视频解密对主线程的阻塞'
+      ]
+    },
+    {
+      version: 'v1.0.0',
+      date: '2026-12-02',
+      badge: '功能同步',
       highlights: [
         '全面对齐最新纯 JSON 官方数据源规范（hongguo.js v1.1.0-dev.23），修复接口分类与全部榜单解析',
         '同步播放器视口填充样式（纯黑 / 主题色 / 短剧海报氛围）、后台听剧模式、实时弹幕与评论表情解析',
