@@ -6,7 +6,7 @@ abstract final class AppColors {
   // ==========================================
   // 1. 品牌核心色彩 (Brand Accent)
   // ==========================================
-  /// 品牌主色（ROG 纯正赤红）
+  /// 品牌主色（纯正赤红）
   static const Color hongguoRed = Color(0xFFF50F23);
   /// 品牌高亮/悬停浅红
   static const Color hongguoRedLight = Color(0xFFFF3647);

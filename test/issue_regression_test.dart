@@ -523,7 +523,7 @@ void main() {
     });
   });
 
-  group('theme — ROG 纯正黑曜石赤红与月耀白银主题配色校验', () {
+  group('theme — 黑曜石赤红与月耀白银主题配色校验', () {
     test('深浅模式表面基底采用中性灰阶且主色保持纯正赤红无紫偏', () {
       expect(AppColors.darkBackground, const Color(0xFF0B0B0D));
       expect(AppColors.darkCard, const Color(0xFF1B1B1F));
