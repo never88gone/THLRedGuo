@@ -37,24 +37,24 @@ public enum TVAppearanceMode: String, CaseIterable, Codable, Identifiable {
     public var title: String {
         switch self {
         case .system: return "跟随系统"
-        case .dark: return "ROG 深色（黑曜石红）"
-        case .light: return "ROG 浅色（月耀云银）"
+        case .dark: return "深色模式（黑曜石红）"
+        case .light: return "浅色模式（月耀云银）"
         }
     }
 
     public var shortTitle: String {
         switch self {
         case .system: return "跟随系统"
-        case .dark: return "ROG 深色"
-        case .light: return "ROG 浅色"
+        case .dark: return "深色模式"
+        case .light: return "浅色模式"
         }
     }
 
     public var descriptionText: String {
         switch self {
         case .system: return "自动适配 Apple TV 系统外观设置。"
-        case .dark: return "ROG 经典中性黑曜石深色基底搭配赤红焦点。"
-        case .light: return "ROG 月耀云银浅灰基底搭配纯白卡片与绯红高亮。"
+        case .dark: return "经典中性黑曜石深色基底搭配赤红焦点，适合暗光沉浸观影。"
+        case .light: return "月耀云银浅灰基底搭配纯白卡片与绯红高亮，通透明亮清晰。"
         }
     }
 

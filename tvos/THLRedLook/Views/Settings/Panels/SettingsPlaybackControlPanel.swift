@@ -40,7 +40,7 @@ public struct SettingsPlaybackControlPanel: View {
             Text("外观与视频控制")
                 .font(.system(size: 38, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
-            Text("切换 ROG 深浅外观色调，并配置电视大屏端默认播放速率与遥控触控偏好。")
+            Text("切换深浅外观色调，并配置电视大屏端默认播放速率与遥控触控偏好。")
                 .font(.system(size: 20))
                 .foregroundColor(TVColors.textSecondary)
         }

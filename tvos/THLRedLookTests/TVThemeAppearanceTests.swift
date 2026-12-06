@@ -39,10 +39,13 @@ final class TVThemeAppearanceTests: XCTestCase {
             XCTAssertFalse(mode.title.isEmpty)
             XCTAssertFalse(mode.shortTitle.isEmpty)
             XCTAssertFalse(mode.descriptionText.isEmpty)
+            XCTAssertFalse(mode.title.localizedCaseInsensitiveContains("ROG"))
+            XCTAssertFalse(mode.shortTitle.localizedCaseInsensitiveContains("ROG"))
+            XCTAssertFalse(mode.descriptionText.localizedCaseInsensitiveContains("ROG"))
         }
     }
 
-    func testROGObsidianDarkPaletteHexValues() {
+    func testObsidianDarkPaletteHexValues() {
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.background, style: .dark), 0x0B0B0D)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceDark, style: .dark), 0x131316)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceCard, style: .dark), 0x1B1B1F)
@@ -52,7 +55,7 @@ final class TVThemeAppearanceTests: XCTestCase {
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.borderMedium, style: .dark), 0x2E2E34)
     }
 
-    func testROGMoonlightLightPaletteHexValues() {
+    func testMoonlightLightPaletteHexValues() {
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.background, style: .light), 0xF4F4F5)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceDark, style: .light), 0xFFFFFF)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceCard, style: .light), 0xFFFFFF)

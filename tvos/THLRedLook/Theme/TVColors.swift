@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 统一全局色彩系统 (ROG 黑曜石红深色 / ROG 月耀云银浅色双主题)
+// MARK: - 统一全局色彩系统 (黑曜石红深色 / 月耀云银浅色双主题)
 public enum TVColors {
     // MARK: - 动态色板构建辅助
     private static func uiColor(hex: UInt32, alpha: CGFloat = 1.0) -> UIColor {
@@ -56,7 +56,7 @@ public enum TVColors {
     public static let uiBlack = UIColor.black
     public static let uiClear = UIColor.clear
 
-    // MARK: - ROG 核心品牌与高亮强调色
+    // MARK: - 核心品牌与高亮强调色
     public static let primary = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23)
     public static let accent = primary
     public static let primaryHover = dynamic(lightHex: 0xF50F23, darkHex: 0xFF3647)
@@ -92,7 +92,7 @@ public enum TVColors {
     public static let buttonFocusedGradEnd = dynamic(lightHex: 0xD4D4DB, darkHex: 0x222227)
     public static let drawerBackground = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316, lightAlpha: 0.96, darkAlpha: 0.96)
 
-    // 重点操作按钮渐变 (ROG 赤红金属光泽)
+    // 重点操作按钮渐变 (赤红金属光泽)
     public static let prominentGradStart = dynamic(lightHex: 0xF50F23, darkHex: 0xF50F23)
     public static let prominentGradEnd = dynamic(lightHex: 0xC9081A, darkHex: 0xC9081A)
     public static var prominentGradient: LinearGradient {
@@ -161,7 +161,7 @@ public enum TVColors {
     public static let releaseTimelineLine = borderMedium
     public static let releaseBulletPoint = textPrimary
 
-    // MARK: - 设置与侧边栏专用业务色 (纯净 ROG 中性表面)
+    // MARK: - 设置与侧边栏专用业务色 (纯净中性表面)
     public static let categorySelectedBg = dynamic(lightHex: 0xEAEAEF, darkHex: 0x222227)
     public static let settingsSidebarBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316)
     public static let storageFocusedBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
@@ -206,7 +206,7 @@ public enum TVColors {
 
     // MARK: - 封面海报缺省 6 套艺术渐变 (按 id 散列选取)
     public static let coverGradients: [[Color]] = [
-        [Color(red: 0.54, green: 0.07, blue: 0.13), Color(red: 0.09, green: 0.09, blue: 0.11)], // ROG 绯红暗夜
+        [Color(red: 0.54, green: 0.07, blue: 0.13), Color(red: 0.09, green: 0.09, blue: 0.11)], // 绯红暗夜
         [Color(red: 0.11, green: 0.23, blue: 0.44), Color(red: 0.06, green: 0.08, blue: 0.11)], // 极光深蓝
         [Color(red: 0.26, green: 0.17, blue: 0.48), Color(red: 0.07, green: 0.07, blue: 0.10)], // 霓虹紫魅
         [Color(red: 0.56, green: 0.36, blue: 0.08), Color(red: 0.09, green: 0.08, blue: 0.07)], // 耀金流光

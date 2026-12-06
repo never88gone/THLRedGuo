@@ -56,7 +56,7 @@ public struct DramaDetailView: View {
 
     private var detailBody: some View {
         ZStack {
-            // 背景沉浸式氛围底色（跟随 ROG 深浅双色板）
+            // 背景沉浸式氛围底色（跟随深浅双色板）
             GeometryReader { geo in
                 ZStack {
                     TVColors.background
