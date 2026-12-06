@@ -424,6 +424,7 @@ final class RemoteNavigationTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["library.error"].exists)
         press(.right)
         wait("account list content focused") { self.app.buttons["library.emptyAction"].hasFocus || self.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.card.")).allElementsBoundByIndex.contains { $0.hasFocus } }
+        press(.up, focus: "library.refresh")
         press(.up, focus: "hongguo-account-menu")
         press(.select)
         XCTAssertTrue(app.buttons["退出登录"].waitForExistence(timeout: 5))

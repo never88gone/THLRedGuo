@@ -9,6 +9,8 @@ public struct TVButton: View {
     public var accessibilityID: String? = nil
     public var onUpCommand: (() -> Void)? = nil
     public var onDownCommand: (() -> Void)? = nil
+    public var onLeftCommand: (() -> Void)? = nil
+    public var onRightCommand: (() -> Void)? = nil
     public let action: () -> Void
 
     @FocusState private var internalIsFocused: Bool
@@ -23,6 +25,8 @@ public struct TVButton: View {
         accessibilityID: String? = nil,
         onUpCommand: (() -> Void)? = nil,
         onDownCommand: (() -> Void)? = nil,
+        onLeftCommand: (() -> Void)? = nil,
+        onRightCommand: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -32,6 +36,8 @@ public struct TVButton: View {
         self.accessibilityID = accessibilityID
         self.onUpCommand = onUpCommand
         self.onDownCommand = onDownCommand
+        self.onLeftCommand = onLeftCommand
+        self.onRightCommand = onRightCommand
         self.action = action
     }
 
@@ -58,10 +64,17 @@ public struct TVButton: View {
         .focusEffectDisabled()
         .accessibilityIdentifier(accessibilityID ?? title)
         .onMoveCommand { direction in
-            if direction == .up {
+            switch direction {
+            case .up:
                 onUpCommand?()
-            } else if direction == .down {
+            case .down:
                 onDownCommand?()
+            case .left:
+                onLeftCommand?()
+            case .right:
+                onRightCommand?()
+            @unknown default:
+                break
             }
         }
     }

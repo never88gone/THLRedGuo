@@ -11,6 +11,7 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var accountLists: [LibraryTab: [WatchEntry]] = [:]
     @Published private(set) var accountErrors: [LibraryTab: String] = [:]
     @Published private(set) var loadingTabs: Set<LibraryTab> = []
+    @Published private(set) var loadingMoreTabs: Set<LibraryTab> = []
     @Published private(set) var officialLikes: [HongguoLikedVideo] = []
     @Published private(set) var officialAnchors: [Anchor] = []
     @Published private(set) var officialReservedComing: [HongguoSubscribeItem] = []
@@ -42,7 +43,7 @@ public final class LibraryViewModel: ObservableObject {
     func syncAccountOwner() {
         let revision = ownerRevision()
         guard revision != accountRevision else { return }
-        accountRevision = revision; accountLists = [:]; accountErrors = [:]; loadingTabs = []
+        accountRevision = revision; accountLists = [:]; accountErrors = [:]; loadingTabs = []; loadingMoreTabs = []
         officialLikes = []; officialAnchors = []; officialReservedComing = []; officialReservedOnline = []
         moreTabs = []; loadedTabs = []; failedRefresh = []; offsets = [:]; douyinOffset = 0; emptyPages = [:]
         reserveOffsets = [:]; reserveMore = []; reserveLoaded = []; reserveFailed = []; reserveEmptyPages = [:]; reserveErrors = [:]
@@ -74,8 +75,16 @@ public final class LibraryViewModel: ObservableObject {
         let revision = accountRevision!
         guard officialAccount, !loadingTabs.contains(tab),
               shouldRefresh || (more ? moreTabs.contains(tab) : !loadedTabs.contains(tab)) else { return }
-        loadingTabs.insert(tab); accountErrors[tab] = nil
-        defer { if accountRevision == revision { loadingTabs.remove(tab) } }
+        let isPagination = !effectiveRefresh && more
+        loadingTabs.insert(tab)
+        if isPagination { loadingMoreTabs.insert(tab) } else { loadingMoreTabs.remove(tab) }
+        accountErrors[tab] = nil
+        defer {
+            if accountRevision == revision {
+                loadingTabs.remove(tab)
+                loadingMoreTabs.remove(tab)
+            }
+        }
         let offset = effectiveRefresh ? 0 : offsets[tab] ?? 0
         let douyin = effectiveRefresh ? 0 : douyinOffset
         do {
@@ -116,10 +125,17 @@ public final class LibraryViewModel: ObservableObject {
         let revision = accountRevision!
         guard officialAccount, !loadingTabs.contains(.reservations),
               shouldRefresh || (more ? reserveMore.contains(online) : !reserveLoaded.contains(online)) else { return }
+        let isPagination = !effectiveRefresh && more
         loadingTabs.insert(.reservations)
+        if isPagination { loadingMoreTabs.insert(.reservations) } else { loadingMoreTabs.remove(.reservations) }
         reserveErrors[online] = nil
         if selectedReserveOnline == online { accountErrors[.reservations] = nil }
-        defer { if accountRevision == revision { loadingTabs.remove(.reservations) } }
+        defer {
+            if accountRevision == revision {
+                loadingTabs.remove(.reservations)
+                loadingMoreTabs.remove(.reservations)
+            }
+        }
         let offset = effectiveRefresh ? 0 : (reserveOffsets[online] ?? 0)
         do {
             let page = try await reserveRequest(offset, online)
@@ -177,6 +193,10 @@ public final class LibraryViewModel: ObservableObject {
             else { indices[key(row)] = result.count; result.append(row) }
         }
         return result
+    }
+
+    func isRefreshing(_ tab: LibraryTab) -> Bool {
+        loadingTabs.contains(tab) && !loadingMoreTabs.contains(tab)
     }
 
     func loadMoreIfNeeded(_ tab: LibraryTab, index: Int, count: Int) async {
