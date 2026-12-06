@@ -8,6 +8,8 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/series/hongguo_series_entry.dart';
+import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
@@ -518,6 +520,27 @@ void main() {
         }
       }
       expect(afterS2, isNull);
+    });
+  });
+
+  group('theme — ROG 纯正黑曜石赤红与月耀白银主题配色校验', () {
+    test('深浅模式表面基底采用中性灰阶且主色保持纯正赤红无紫偏', () {
+      expect(AppColors.darkBackground, const Color(0xFF0B0B0D));
+      expect(AppColors.darkCard, const Color(0xFF1B1B1F));
+      expect(AppColors.lightBackground, const Color(0xFFF4F4F5));
+      expect(AppColors.lightCard, const Color(0xFFFFFFFF));
+      expect(AppColors.hongguoRed, const Color(0xFFF50F23));
+      expect(AppColors.hongguoRedDark, const Color(0xFFE30B1E));
+
+      expect(AppTheme.dark.scaffoldBackgroundColor, AppColors.darkBackground);
+      expect(AppTheme.dark.colorScheme.primary, AppColors.hongguoRed);
+      expect(AppTheme.dark.colorScheme.surface, AppColors.darkSurface);
+      expect(AppTheme.dark.colorScheme.surfaceContainer, AppColors.darkCard);
+
+      expect(AppTheme.light.scaffoldBackgroundColor, AppColors.lightBackground);
+      expect(AppTheme.light.colorScheme.primary, AppColors.hongguoRedDark);
+      expect(AppTheme.light.colorScheme.surface, AppColors.lightSurface);
+      expect(AppTheme.light.colorScheme.outline, AppColors.lightBorder);
     });
   });
 }
