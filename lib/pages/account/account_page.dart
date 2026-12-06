@@ -754,11 +754,7 @@ class _AccountScreenState extends State<AccountScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _mutatingReserve = true);
     try {
-      if (!online) {
-        await service.setDramaSubscribed(row.drama, false);
-      } else {
-        await service.deleteSubscribedDramas([row.id], isOnline: true);
-      }
+      await service.deleteSubscribedDramas([row.id], isOnline: online);
       if (widget.service == null) {
         HongguoAccountSocial.shared.markUnsubscribedIds([row.id]);
       }

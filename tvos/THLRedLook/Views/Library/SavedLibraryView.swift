@@ -13,6 +13,7 @@ public struct SavedLibraryView: View {
     @State private var showingLogin = false
     @State private var showingAccountMenu = false
     @State private var openedDebugLogin = false
+    @State private var actionErrorMessage: String?
     @State private var focusSequence = 0
 
     @FocusState private var focusedTarget: LibraryFocusTarget?
@@ -262,7 +263,13 @@ public struct SavedLibraryView: View {
                                             if viewModel.officialAccount && viewModel.selectedTab == .reservations,
                                                let subItem = viewModel.reservedList.first(where: { $0.key == row.id }) {
                                                 Button(role: .destructive) {
-                                                    Task { try? await viewModel.removeReservation(subItem) }
+                                                    Task {
+                                                        do {
+                                                            try await viewModel.removeReservation(subItem)
+                                                        } catch {
+                                                            actionErrorMessage = "取消预约失败：\(error.localizedDescription)"
+                                                        }
+                                                    }
                                                 } label: {
                                                     Label(subItem.isOnline ? "移除预约记录" : "取消预约", systemImage: "bell.slash")
                                                 }
@@ -332,6 +339,14 @@ public struct SavedLibraryView: View {
             .confirmationDialog("清空当前站源的观看历史？", isPresented: $showingClearHistory, titleVisibility: .visible) {
                 Button("清空历史", role: .destructive) { viewModel.clearHistory(); focusedTarget = .mainTab(.history) }
                 Button("取消", role: .cancel) { focusedTarget = .clearHistory }
+            }
+            .alert("操作失败", isPresented: Binding(
+                get: { actionErrorMessage != nil },
+                set: { if !$0 { actionErrorMessage = nil } }
+            )) {
+                Button("知道了", role: .cancel) { actionErrorMessage = nil }
+            } message: {
+                Text(actionErrorMessage ?? "")
             }
             .task(id: HongguoAccountVault.shared.snapshot.revision) {
                 viewModel.syncAccountOwner()

@@ -680,7 +680,19 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     customWireBody='{"item_id":'+id+',"item_type":'+itemType+',"op_type":'+opType+',"item_id_str":"'+id+'","shark_param":{"enter_from":"detail","previous_page":"detail","page_list":"ShortSeriesDetailActivity"}}';
   }
   if(action==="subscribeDelete") {
-    const rawIds=Array.isArray(payload.itemIds)?payload.itemIds:String(payload.ids||payload.id||"").split(",");
+    let rawIds;
+    if(Array.isArray(payload.itemIds)) {
+      rawIds=payload.itemIds;
+    } else if(typeof payload.itemIds==="string"&&payload.itemIds.trim().startsWith("[")) {
+      try {
+        const parsed=JSON.parse(payload.itemIds);
+        rawIds=Array.isArray(parsed)?parsed:[];
+      } catch(_) {
+        rawIds=[];
+      }
+    } else {
+      rawIds=String(payload.itemIds||payload.ids||payload.id||"").split(",");
+    }
     const ids=rawIds.map(v=>String(v||"").trim()).filter(Boolean).map(identity);
     if(!ids.length||ids.length>50)throw new Error("预约删除编号无效");
     const isOnline=payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1";
@@ -694,7 +706,7 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     dev={...he,iid:String(bound.iid),device_id:String(bound.device_id),cdid:bound.cdid};
   } else dev=await Ot();
   const wireBody=customWireBody!==null?customWireBody:(body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body));
-  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
+  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail","subscribeAction","subscribeDelete"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
   return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
@@ -2762,11 +2774,24 @@ spider.accountParse = function (action, text) {
     };
   }
   if (action === 'subscribeAction' || action === 'subscribeDelete') {
-    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    const rawCode = response && response.code;
+    const codeNum = rawCode === undefined || rawCode === null || String(rawCode).trim() === '' ? NaN : Number(rawCode);
+    if (!Number.isFinite(codeNum)) throw new Error('ACCOUNT_INVALID_RESPONSE');
+    if (Math.trunc(codeNum) !== 0) throw new Error('ACCOUNT_BUSINESS_' + Math.trunc(codeNum));
+    if (action === 'subscribeDelete' && data && data.StatusCode !== undefined && data.StatusCode !== null) {
+      const statusCode = Number(data.StatusCode);
+      if (Number.isFinite(statusCode) && Math.trunc(statusCode) !== 0) {
+        throw new Error('ACCOUNT_BUSINESS_' + Math.trunc(statusCode));
+      }
+    }
+    const delFailList = action === 'subscribeDelete' && data && Array.isArray(data.del_fail_list)
+      ? data.del_fail_list.map(v => String(v || '').trim()).filter(Boolean)
+      : [];
     return {
       valid: true,
       isOnline: Boolean(data && data.is_online),
-      needPopup: Boolean(data && data.need_popup)
+      needPopup: Boolean(data && data.need_popup),
+      ...(action === 'subscribeDelete' ? { delFailList } : {})
     };
   }
   if (response.message === 'error' && data && data.verify_center_secondary_decision_conf) throw new Error('ACCOUNT_SECONDARY_VERIFICATION_REQUIRED');

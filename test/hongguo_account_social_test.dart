@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:THLRedLook/core/account/hongguo_account_library.dart';
 import 'package:THLRedLook/core/account/hongguo_account_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/account/hongguo_account_social.dart';
+import 'package:THLRedLook/core/account/hongguo_collection_models.dart';
 import 'package:THLRedLook/core/account/hongguo_social_models.dart';
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/account/account_page.dart';
 
 class _Service extends HongguoAccountService {
   _Service(HongguoAccountSession session) : super(session: session);
@@ -14,6 +21,7 @@ class _Service extends HongguoAccountService {
   Drama? lastSocialDrama;
   Drama? lastSubscribedDrama;
   bool? lastSubscribeFlag;
+  final List<(List<String>, bool)> deleteCalls = [];
   Completer<HongguoSocialSnapshot>? gate;
   HongguoSocialSnapshot value = const HongguoSocialSnapshot([
     HongguoEpisodeLike('7345678901234567998', 1, false, 10),
@@ -31,6 +39,41 @@ class _Service extends HongguoAccountService {
   Future<void> setDramaSubscribed(Drama drama, bool subscribe) async {
     lastSubscribedDrama = drama;
     lastSubscribeFlag = subscribe;
+  }
+
+  @override
+  Future<void> deleteSubscribedDramas(
+    List<String> itemIds, {
+    bool isOnline = false,
+    int tabType = 13,
+  }) async {
+    deleteCalls.add((itemIds, isOnline));
+  }
+
+  @override
+  Future<HongguoCollectionPage<HongguoSubscribeItem>> subscribedDramas({
+    int offset = 0,
+    bool isOnline = false,
+    int tabType = 13,
+    String sessionId = '',
+  }) async {
+    if (isOnline) {
+      return const HongguoCollectionPage([], hasMore: false);
+    }
+    return const HongguoCollectionPage([
+      HongguoSubscribeItem(
+        id: '7712340773387111448',
+        title: '待上线取消预约剧',
+        cover: '',
+        description: '',
+        episodes: 0,
+        isOnline: false,
+        releaseStatus: 'upcoming',
+        onlineDate: '2026-12-10',
+        contentType: 1007,
+        itemType: 14,
+      ),
+    ], hasMore: false);
   }
   @override
   Future<HongguoSocialSnapshot> setLiked(
@@ -167,4 +210,57 @@ void main() {
     await session.logout();
     expect(controller.isSubscribed(upcoming), isFalse);
   });
+  testWidgets('个人中心我的预约取消待上线剧集走 subscribeDelete 而非 uncover_subscribe', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    final session = HongguoAccountSession();
+    await session.bindProfile('account-reserve-delete');
+    await login(session, '123');
+    final service = _Service(session);
+    final store = LocalStore(await SharedPreferences.getInstance());
+    final library = HongguoAccountLibrary(service: service);
+    addTearDown(library.dispose);
+
+    await tester.binding.setSurfaceSize(const Size(1100, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AccountScreen(
+            repository: _TestRepo(),
+            store: store,
+            service: service,
+            session: session,
+            library: library,
+            onOpen: (_) {},
+            localLibraryBuilder: (_) => const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的预约'));
+    await tester.pumpAndSettle();
+    expect(find.text('待上线取消预约剧'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('remove-reserve-pre:7712340773387111448')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消预约').last);
+    await tester.pumpAndSettle();
+
+    expect(service.deleteCalls, hasLength(1));
+    expect(service.deleteCalls.single.$1, ['7712340773387111448']);
+    expect(service.deleteCalls.single.$2, isFalse);
+    expect(service.lastSubscribedDrama, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _TestRepo extends AppRepository {
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

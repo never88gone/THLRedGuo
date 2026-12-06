@@ -36,6 +36,7 @@ public final class LibraryViewModel: ObservableObject {
     var followingRequest: (Int, Int) async throws -> HongguoCollectionPage<Anchor> = { try await HongguoAccountModel.shared.followingCreators(offset: $0, douyinOffset: $1) }
     var likesRequest: (Int) async throws -> HongguoCollectionPage<HongguoLikedVideo> = { try await HongguoAccountModel.shared.likedVideos(offset: $0) }
     var reserveRequest: (Int, Bool) async throws -> HongguoCollectionPage<HongguoSubscribeItem> = { try await HongguoAccountModel.shared.subscribedDramas(offset: $0, isOnline: $1) }
+    var removeReserveRequest: ([String], Bool) async throws -> Void = { try await HongguoAccountModel.shared.deleteSubscribedDramas($0, isOnline: $1) }
     var profileRequest: (String) async throws -> Anchor = { try await HongguoAccountModel.shared.creatorProfile($0) }
 
     func syncAccountOwner() {
@@ -310,11 +311,10 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     func removeReservation(_ item: HongguoSubscribeItem) async throws {
+        try await removeReserveRequest([item.itemId], item.isOnline)
         if item.isOnline {
-            try await HongguoAccountModel.shared.deleteSubscribedDramas([item.itemId], isOnline: true)
             officialReservedOnline.removeAll { $0.key == item.key }
         } else {
-            try await HongguoAccountModel.shared.setDramaSubscribed(item.drama, subscribed: false)
             officialReservedComing.removeAll { $0.key == item.key }
         }
         await loadAccount(.reservations, refresh: true)
