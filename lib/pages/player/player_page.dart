@@ -25,7 +25,6 @@ import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
 import 'package:THLRedLook/views/download/download_picker.dart';
-import 'package:THLRedLook/pages/downloads/downloads_page.dart';
 import 'package:THLRedLook/pages/anchor/anchor_detail_page.dart';
 import 'package:THLRedLook/core/account/hongguo_account_social.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
@@ -2702,27 +2701,11 @@ class PlayerScreenState extends State<PlayerScreen>
       quality: selection.quality,
     );
     if (!mounted || _closed) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(added == 0 ? '所选集数已在下载列表中' : '已加入 $added 集，已有任务自动跳过'),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(
-          label: '查看',
-          onPressed: () {
-            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => DownloadsScreen(
-                  repository: widget.repository,
-                  store: widget.store,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+    showDownloadEnqueuedSnackBar(
+      context,
+      added: added,
+      repository: widget.repository,
+      store: widget.store,
     );
   }
 

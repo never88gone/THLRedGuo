@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/download/download_preferences.dart';
+import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/downloads/downloads_page.dart';
 import 'package:THLRedLook/views/browser/episode_browser.dart';
 
 class DownloadSelection {
@@ -269,4 +272,38 @@ class _DownloadPickerState extends State<DownloadPicker> {
       body: content,
     );
   }
+}
+
+void showDownloadEnqueuedSnackBar(
+  BuildContext context, {
+  required int added,
+  required AppRepository repository,
+  required LocalStore store,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigator = Navigator.maybeOf(context);
+  if (messenger == null) return;
+  messenger.clearSnackBars();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(added == 0 ? '所选集数已在下载列表中' : '已加入 $added 集，已有任务自动跳过'),
+      duration: const Duration(seconds: 3),
+      behavior: SnackBarBehavior.floating,
+      persist: false,
+      action: navigator == null
+          ? null
+          : SnackBarAction(
+              label: '查看',
+              onPressed: () {
+                messenger.clearSnackBars();
+                navigator.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        DownloadsScreen(repository: repository, store: store),
+                  ),
+                );
+              },
+            ),
+    ),
+  );
 }

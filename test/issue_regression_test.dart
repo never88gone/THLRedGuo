@@ -17,6 +17,7 @@ import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
 import 'package:THLRedLook/pages/player/player_pip_coordinator.dart';
+import 'package:THLRedLook/views/download/download_picker.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
 
@@ -623,6 +624,43 @@ void main() {
       expect(before, 0);
       expect(MpvLifecycleGuard.disposePlayer(null), completes);
       expect(MpvLifecycleGuard.disposeAll(), completes);
+    });
+
+    testWidgets('下载提示框带 查看 操作按钮时仍能在 3 秒后自动关闭不滞留', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalStore(prefs);
+      addTearDown(store.dispose);
+      final repo = _Repo();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showDownloadEnqueuedSnackBar(
+                  context,
+                  added: 3,
+                  repository: repo,
+                  store: store,
+                ),
+                child: const Text('触发下载提示'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('触发下载提示'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('已加入 3 集，已有任务自动跳过'), findsOneWidget);
+      expect(find.text('查看'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      expect(find.text('已加入 3 集，已有任务自动跳过'), findsNothing);
     });
   });
 }
