@@ -20,6 +20,7 @@ import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
@@ -178,6 +179,7 @@ class PlayerScreenState extends State<PlayerScreen>
   bool get _pictureInPictureVisible => _pipCoordinator.isVisible;
   bool get _canUsePictureInPicture => !_television && _pipCoordinator.canUse;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+  Timer? _autoPipTimer;
   String _loadingMessage = '正在准备播放';
   String? _error;
   String? _saveWarning;
@@ -300,7 +302,7 @@ class PlayerScreenState extends State<PlayerScreen>
         widget.playerFactory?.call() ??
         ((Platform.isAndroid || Platform.isIOS)
             ? LunaExoPlayer()
-            : Player(
+            : MpvLifecycleGuard.createPlayer(
                 configuration: PlayerConfiguration(
                   bufferSize: 32 * 1024 * 1024,
                   logLevel: Platform.isWindows
@@ -822,7 +824,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!visible &&
         (_lifecycleState == AppLifecycleState.paused ||
             _lifecycleState == AppLifecycleState.hidden)) {
-      if ((bgAudio || _listeningMode) && _playIntent && !_closed) {
+      if ((_listeningMode || (bgAudio && !autoPip)) && _playIntent && !_closed) {
         unawaited(
           BackgroundAudioService.instance.start(
             title: _detail.drama.title,
@@ -1487,7 +1489,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   void _scheduleSystemUi() {
-    if (widget.feed) return;
+    if (widget.feed || AppDevice.isMacOSHostedDevice) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _closed || (!_mobile && !_television)) return;
       final fullscreen = _showFullscreen;
@@ -1524,6 +1526,40 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
+    if (Platform.isIOS) {
+      if (state == AppLifecycleState.resumed) {
+        _autoPipTimer?.cancel();
+        _autoPipTimer = null;
+      } else if (state == AppLifecycleState.inactive) {
+        _autoPipTimer?.cancel();
+        if (!_closed &&
+            !_listeningMode &&
+            !_pictureInPictureVisible &&
+            _pipCoordinator.shouldAutoEnter) {
+          _autoPipTimer = Timer(const Duration(milliseconds: 120), () {
+            _autoPipTimer = null;
+            if (!mounted ||
+                _closed ||
+                _listeningMode ||
+                _pictureInPictureVisible ||
+                _lifecycleState == AppLifecycleState.resumed ||
+                !_pipCoordinator.shouldAutoEnter) {
+              return;
+            }
+            unawaited(_pipCoordinator.enterPictureInPicture(autoTrigger: true));
+          });
+        }
+      } else if (state == AppLifecycleState.hidden) {
+        _autoPipTimer?.cancel();
+        _autoPipTimer = null;
+        if (!_closed &&
+            !_listeningMode &&
+            !_pictureInPictureVisible &&
+            _pipCoordinator.shouldAutoEnter) {
+          unawaited(_pipCoordinator.enterPictureInPicture(autoTrigger: true));
+        }
+      }
+    }
     _applyLifecycleVisibility();
   }
 
@@ -3012,6 +3048,7 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     _switchingHintTimer?.cancel();
     _snapshotFadeTimer?.cancel();
+    _autoPipTimer?.cancel();
     _transitionSnapshot?.dispose();
     _transitionSnapshot = null;
     _interactions.dispose();
@@ -3032,7 +3069,7 @@ class PlayerScreenState extends State<PlayerScreen>
       if (_player is! LunaExoPlayer) {
         await _player.pause().catchError((Object _) {});
       }
-      await _player.dispose();
+      await MpvLifecycleGuard.disposePlayer(_player);
       if (!retainStream) await _encryptedPlayback.close();
     });
     unawaited(

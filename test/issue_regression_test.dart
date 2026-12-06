@@ -1,11 +1,14 @@
 // 回归验证：issue #4（TV返回键双触发）/ #5（切分类重建封面）/ #6（画中画状态栏遮挡）
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/player/encrypted_playback.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/series/hongguo_series_entry.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
@@ -13,6 +16,7 @@ import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
+import 'package:THLRedLook/pages/player/player_pip_coordinator.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
 
@@ -541,6 +545,84 @@ void main() {
       expect(AppTheme.light.colorScheme.primary, AppColors.hongguoRedDark);
       expect(AppTheme.light.colorScheme.surface, AppColors.lightSurface);
       expect(AppTheme.light.colorScheme.outline, AppColors.lightBorder);
+    });
+  });
+
+  group('TestFlight 闪退与反馈回归校验', () {
+    test('PlaybackPreferences 默认关闭后台收听，避免屏蔽自动画中画并降低后台功耗', () {
+      const defaults = PlaybackPreferences();
+      expect(defaults.backgroundAudio, isFalse);
+      expect(defaults.pictureInPicture, isTrue);
+
+      final parsed = PlaybackPreferences.fromJson(const <String, dynamic>{});
+      expect(parsed.backgroundAudio, isFalse);
+      expect(parsed.pictureInPicture, isTrue);
+    });
+
+    test('iOS 播放页满足播放状态时应允许自动触发画中画 (shouldAutoEnter=true)', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final prefs = await SharedPreferences.getInstance();
+        final store = LocalStore(prefs);
+        addTearDown(store.dispose);
+        const drama = Drama(
+          id: 'pip_auto_1',
+          source: 'hongguo',
+          title: '画中画测试',
+          cover: '',
+          category: '都市',
+          description: '',
+          episodes: 1,
+        );
+        final detail = DramaDetail(
+          drama,
+          [
+            Episode(const {'title': '第 1 集'}, 1),
+          ],
+        );
+        final coordinator = PlayerPipCoordinator(
+          getContext: () => throw UnimplementedError(),
+          isMounted: () => true,
+          isClosed: () => false,
+          getDetail: () => detail,
+          getCurrentIndex: () => 0,
+          setCurrentIndex: (_) {},
+          getPlan: () => null,
+          getPlayer: () => throw UnimplementedError(),
+          getRequestedQuality: () => 1080,
+          getSpeed: () => 1.0,
+          getAspectRatio: () => 9 / 16,
+          getVideoPaneKey: () => GlobalKey(),
+          isFeed: false,
+          isLocalOnly: false,
+          getPlayIntent: () => true,
+          getIsLoading: () => false,
+          getError: () => null,
+          getOpenedIndex: () => 0,
+          getLifecycleState: () => AppLifecycleState.inactive,
+          getStore: () => store,
+          getEncryptedPlayback: () => EncryptedPlayback(),
+          onStatusChanged: () {},
+          onEpisodeAdvanced: (_) {},
+          onPlay: (_, {double position = 0}) async {},
+          onSeekTo: (_) async {},
+          onDismissOverlays: () {},
+          onNotice: (_) {},
+          onApplyLifecycleVisibility: ({bool pauseWhenHidden = true}) {},
+        )..supported = true;
+
+        expect(coordinator.shouldAutoEnter, isTrue);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    test('MpvLifecycleGuard 能正确追踪并注销未初始化句柄的 Player 集合', () {
+      final before = MpvLifecycleGuard.trackedCount;
+      expect(before, 0);
+      expect(MpvLifecycleGuard.disposePlayer(null), completes);
+      expect(MpvLifecycleGuard.disposeAll(), completes);
     });
   });
 }

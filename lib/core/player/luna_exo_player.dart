@@ -12,6 +12,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/core/player/playback_diagnostics.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
 
@@ -249,7 +250,7 @@ class LunaExoPlayer implements Player {
       await Future<void>.delayed(const Duration(milliseconds: 60));
     }
     try {
-      await native.dispose();
+      await MpvLifecycleGuard.disposePlayer(native);
     } catch (_) {}
   }
 
@@ -377,7 +378,7 @@ class LunaExoPlayer implements Player {
     final generation = expectedGen;
     final volume = state.volume;
     final rate = state.rate;
-    final native = Player(
+    final native = MpvLifecycleGuard.createPlayer(
       configuration: const PlayerConfiguration(
         bufferSize: 32 * 1024 * 1024,
         logLevel: MPVLogLevel.error,

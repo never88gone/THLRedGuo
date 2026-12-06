@@ -96,7 +96,8 @@ class PlayerPipCoordinator {
       active ||
       (defaultTargetPlatform == TargetPlatform.android && requested);
   bool get shouldAutoEnter =>
-      defaultTargetPlatform == TargetPlatform.android &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS) &&
       !isFeed &&
       !isClosed() &&
       canUse &&
@@ -247,13 +248,24 @@ class PlayerPipCoordinator {
     }
   }
 
-  Future<void> enterPictureInPicture() async {
+  Future<void> enterPictureInPicture({bool autoTrigger = false}) async {
     if (isClosed()) return;
-    if (!canUse) return onNotice('画中画未开启或当前设备暂不支持');
-    if (getIsLoading()) return onNotice('正在加载视频，请稍候开启画中画');
-    if (getError() != null) return onNotice('视频播放出错，无法开启画中画');
+    if (!canUse) {
+      if (!autoTrigger) onNotice('画中画未开启或当前设备暂不支持');
+      return;
+    }
+    if (getIsLoading()) {
+      if (!autoTrigger) onNotice('正在加载视频，请稍候开启画中画');
+      return;
+    }
+    if (getError() != null) {
+      if (!autoTrigger) onNotice('视频播放出错，无法开启画中画');
+      return;
+    }
     if (requested) {
-      if (defaultTargetPlatform != TargetPlatform.android) onNotice('正在启动画中画，请稍候...');
+      if (!autoTrigger && defaultTargetPlatform != TargetPlatform.android) {
+        onNotice('正在启动画中画，请稍候...');
+      }
       return;
     }
     onDismissOverlays();
@@ -270,17 +282,28 @@ class PlayerPipCoordinator {
       return;
     }
 
-    final wasPlaying = getPlayer().state.playing;
-    if (Platform.isIOS && wasPlaying) await getPlayer().pause();
-    final (width, height) = aspectDimensions();
-    if (defaultTargetPlatform != TargetPlatform.android) onNotice('正在启动画中画...');
-    setStatus(requested: true);
-    await WidgetsBinding.instance.endOfFrame;
-    if (!isMounted() || isClosed()) return;
-
     final plan = getPlan();
     final player = getPlayer();
     final mediaUrl = plan?.url.isNotEmpty == true ? plan!.url : (player is LunaExoPlayer ? player.mediaUri : '');
+    if (autoTrigger &&
+        Platform.isIOS &&
+        ((plan != null && plan.decryptionKey.isNotEmpty && !plan.local) ||
+            mediaUrl.isEmpty)) {
+      return;
+    }
+
+    final wasPlaying = player.state.playing;
+    if (Platform.isIOS && wasPlaying) await player.pause();
+    final (width, height) = aspectDimensions();
+    if (!autoTrigger && defaultTargetPlatform != TargetPlatform.android) {
+      onNotice('正在启动画中画...');
+    }
+    setStatus(requested: true);
+    if (!autoTrigger) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!isMounted() || isClosed()) return;
+    }
+
     String targetUrl = mediaUrl;
     Map<String, String> targetHeaders = plan?.headers ?? const <String, String>{};
 
@@ -306,7 +329,7 @@ class PlayerPipCoordinator {
     _exitTimer = Timer(const Duration(seconds: 8), () {
       if (!isClosed() && requested && !active) {
         setStatus(requested: false);
-        onNotice('无法进入画中画，请检查系统设置');
+        if (!autoTrigger) onNotice('无法进入画中画，请检查系统设置');
         _resumeIfWasPlaying(wasPlaying);
       }
     });
@@ -338,18 +361,18 @@ class PlayerPipCoordinator {
       setStatus(supported: isSupp, active: isAct, requested: isReq && !isAct);
       if (!isSupp) {
         _exitTimer?.cancel();
-        onNotice('当前系统或设备不支持画中画');
+        if (!autoTrigger) onNotice('当前系统或设备不支持画中画');
         _resumeIfWasPlaying(wasPlaying);
       } else if (!isAct && !isReq) {
         _exitTimer?.cancel();
-        onNotice(PlayerPipBoundsCalculator.localizeError(error));
+        if (!autoTrigger) onNotice(PlayerPipBoundsCalculator.localizeError(error));
         _resumeIfWasPlaying(wasPlaying);
       }
     } catch (e) {
       _exitTimer?.cancel();
       setStatus(requested: false);
       DiaryService.warn('PiP', '启动画中画异常', e);
-      onNotice('启动画中画异常: $e');
+      if (!autoTrigger) onNotice('启动画中画异常: $e');
       _resumeIfWasPlaying(wasPlaying);
     }
   }

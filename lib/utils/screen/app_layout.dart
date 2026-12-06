@@ -47,13 +47,16 @@ class AppDevice {
   const AppDevice({
     this.television = false,
     this.isPad = false,
+    this.isMacOSHosted = false,
     this.version = appVersion,
   });
   final bool television;
   final bool isPad;
+  final bool isMacOSHosted;
   final String version;
   static const channel = MethodChannel('duanju/device');
   static bool isPadDevice = false;
+  static bool isMacOSHostedDevice = false;
   static bool isTelevisionDevice = false;
 
   static Future<AppDevice> detect({
@@ -62,6 +65,7 @@ class AppDevice {
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
       isPadDevice = false;
+      isMacOSHostedDevice = false;
       isTelevisionDevice = false;
       return const AppDevice();
     }
@@ -71,6 +75,7 @@ class AppDevice {
           .timeout(const Duration(seconds: 2));
       final television = data?['television'] == true;
       final rawIsPad = data?['isPad'];
+      final isMacOSHosted = data?['isMacOSHosted'] == true;
       var isPad = rawIsPad is bool ? rawIsPad : false;
       if (!isPad && defaultTargetPlatform == TargetPlatform.iOS) {
         final view = PlatformDispatcher.instance.views.firstOrNull;
@@ -83,11 +88,13 @@ class AppDevice {
         }
       }
       isPadDevice = isPad;
+      isMacOSHostedDevice = isMacOSHosted;
       isTelevisionDevice = television;
       final version = data?['version'];
       return AppDevice(
         television: television,
         isPad: isPad,
+        isMacOSHosted: isMacOSHosted,
         version: version is String && version.isNotEmpty
             ? version
             : fallback.version,

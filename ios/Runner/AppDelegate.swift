@@ -38,6 +38,7 @@ import UniformTypeIdentifiers
   private let icloudBookmarkDefaultsKey = "thl_icloud_drive_bookmark_v1"
   private let icloudFolderNameDefaultsKey = "thl_icloud_drive_folder_name_v1"
   private var pipSessionId: UInt64 = 0
+  private var pipBackgroundTask: UIBackgroundTaskIdentifier = .invalid
 
   deinit {
     if let observer = icloudObserver {
@@ -50,6 +51,7 @@ import UniformTypeIdentifiers
 
   func handleSceneTeardown() {
     THLAppLifecycleGuard.markEngineStopping()
+    THLMpvLifecycleGuard.shutdownAllHandles()
     if Thread.isMainThread {
       cleanUpPip()
       airPlayCastBridge.stop()
@@ -91,10 +93,7 @@ import UniformTypeIdentifiers
     _ application: UIApplication,
     supportedInterfaceOrientationsFor window: UIWindow?
   ) -> UIInterfaceOrientationMask {
-    if UIDevice.current.userInterfaceIdiom == .pad {
-      return .all
-    }
-    return .allButUpsideDown
+    return .all
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -202,6 +201,7 @@ import UniformTypeIdentifiers
           result([
             "television": false,
             "isPad": UIDevice.current.userInterfaceIdiom == .pad,
+            "isMacOSHosted": ProcessInfo.processInfo.isiOSAppOnMac,
             "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
           ])
           return
@@ -277,6 +277,20 @@ import UniformTypeIdentifiers
           self.pipController?.stopPictureInPicture()
           self.cleanUpPip()
           result(["stopped": true, "position": positionMs])
+          return
+        }
+        if call.method == "registerMpvHandle" {
+          let args = call.arguments as? [String: Any]
+          let handle = (args?["handle"] as? NSNumber)?.int64Value ?? 0
+          THLMpvLifecycleGuard.registerHandle(handle)
+          result(handle > 0)
+          return
+        }
+        if call.method == "unregisterMpvHandle" {
+          let args = call.arguments as? [String: Any]
+          let handle = (args?["handle"] as? NSNumber)?.int64Value ?? 0
+          THLMpvLifecycleGuard.unregisterHandle(handle)
+          result(true)
           return
         }
         guard call.method == "systemProxy" else {
@@ -664,6 +678,21 @@ import UniformTypeIdentifiers
     self.pipContainerView = nil
     self.pipController?.delegate = nil
     self.pipController = nil
+    self.endPipBackgroundTask()
+  }
+
+  private func beginPipBackgroundTask() {
+    guard pipBackgroundTask == .invalid else { return }
+    pipBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "THLAutoPipStart") { [weak self] in
+      self?.endPipBackgroundTask()
+    }
+  }
+
+  private func endPipBackgroundTask() {
+    let taskId = pipBackgroundTask
+    guard taskId != .invalid else { return }
+    pipBackgroundTask = .invalid
+    UIApplication.shared.endBackgroundTask(taskId)
   }
 
   private func observePipItemEnd(_ item: AVPlayerItem) {
@@ -741,6 +770,7 @@ import UniformTypeIdentifiers
     logPip("startPip: url=\(url.absoluteString), pos=\(positionMs), speed=\(speed), sourceRect=\(String(describing: sourceRect))")
     ensureAudioSessionConfigured()
     self.cleanUpPip()
+    self.beginPipBackgroundTask()
     let sessionId = self.pipSessionId
 
     var assetOptions: [String: Any] = [:]
@@ -930,6 +960,7 @@ import UniformTypeIdentifiers
     self.pipReadyForDisplayObservation?.invalidate()
     self.pipReadyForDisplayObservation = nil
     self.pipContainerView?.isHidden = true
+    self.endPipBackgroundTask()
     deviceChannel?.invokeMethod("pictureInPictureChanged", arguments: ["active": true])
   }
 

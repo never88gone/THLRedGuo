@@ -45,7 +45,11 @@ class AppOrientationController {
         DeviceOrientation.portraitDown,
       ];
     }
-    return DeviceOrientation.values;
+    return const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ];
   }
 
   Future<void> setTelevision(bool television) {
@@ -120,6 +124,9 @@ class AppOrientationController {
         }
       }
       if (_disposed || television != _television) return;
+      if (AppDevice.isMacOSHostedDevice) {
+        return;
+      }
       if (AppDevice.isPadDevice) {
         if (force || !listEquals(DeviceOrientation.values, _appliedOrientations)) {
           await SystemChrome.setPreferredOrientations(DeviceOrientation.values);

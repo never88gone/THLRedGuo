@@ -35,7 +35,7 @@ class PlaybackPreferences {
     this.decoderMode = PlaybackDecoderMode.hardware,
     this.volume = 100.0,
     this.fillStyle = PlayerFillStyle.black,
-    this.backgroundAudio = true,
+    this.backgroundAudio = false,
     this.episodeTransition = true,
     this.quietEpisodeAdvance = true,
   });
@@ -125,7 +125,7 @@ class PlaybackPreferences {
       (e) => e.name == fillStyleStr,
       orElse: () => PlayerFillStyle.black,
     );
-    final backgroundAudio = value['backgroundAudio'] as bool? ?? true;
+    final backgroundAudio = value['backgroundAudio'] as bool? ?? false;
     final episodeTransition = value['episodeTransition'] as bool? ?? true;
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
