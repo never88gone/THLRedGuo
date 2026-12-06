@@ -297,16 +297,16 @@ public struct MainTabView: View {
                                 )
                             }
                         }
-                        .padding(.top, selectedTab == .feed ? 0 : 58)
+                        .padding(.top, selectedTab == .feed ? 0 : 54)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(TVTheme.backgroundGradient.ignoresSafeArea())
-                    .overlay(alignment: .topTrailing) {
+                    .overlay(alignment: .topLeading) {
                         if columnVisibility == .detailOnly {
                             TVCollapsedNavIndicator(tab: selectedTab)
-                                .padding(.top, 16)
-                                .padding(.trailing, 56)
-                                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topTrailing)))
+                                .padding(.top, 14)
+                                .padding(.leading, 48)
+                                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topLeading)))
                                 .animation(.easeInOut(duration: 0.2), value: selectedTab)
                         }
                     }

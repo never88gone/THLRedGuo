@@ -8,24 +8,24 @@ public struct TVCollapsedNavIndicator: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(TVColors.primary.opacity(0.16))
-                    .frame(width: 28, height: 28)
+                    .frame(width: 26, height: 26)
 
                 Image(systemName: tab.icon)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundColor(TVColors.primary)
             }
 
             Text(tab.title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(TVColors.textPrimary)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 14)
-        .padding(.vertical, 6)
+        .padding(.leading, 7)
+        .padding(.trailing, 13)
+        .padding(.vertical, 5)
         .background(
             Capsule(style: .continuous)
                 .fill(TVColors.surfaceCard.opacity(0.92))
