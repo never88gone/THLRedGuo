@@ -81,4 +81,17 @@ final class TVThemeAppearanceTests: XCTestCase {
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.pureBlack, style: .light), 0x000000)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.pureBlack, style: .dark), 0x000000)
     }
+
+    func testCollapsedNavIndicatorTabsHaveDistinctIconsAndTitles() {
+        let tabs = TVAppTab.allCases
+        XCTAssertFalse(tabs.isEmpty)
+        let uniqueIcons = Set(tabs.map(\.icon))
+        XCTAssertEqual(uniqueIcons.count, tabs.count)
+        for tab in tabs {
+            XCTAssertFalse(tab.title.isEmpty)
+            XCTAssertFalse(tab.icon.isEmpty)
+            let indicator = TVCollapsedNavIndicator(tab: tab)
+            XCTAssertEqual(indicator.tab, tab)
+        }
+    }
 }

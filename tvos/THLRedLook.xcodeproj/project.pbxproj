@@ -235,6 +235,7 @@
 		C7207BB4F82B6D96029A476E /* ResourceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC733E6DAB17172DD8080516 /* ResourceSettings.swift */; };
 		C7D94064FF413783462C0FD8 /* StorageInfoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB79F626CB4E0E44975FB470 /* StorageInfoCard.swift */; };
 		C9B4C0391C91E495078C67A6 /* TVSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D68D178EF5E52D383D314E4 /* TVSidebarView.swift */; };
+		NAV000022C00000100000001 /* TVCollapsedNavIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = NAV000012C00000100000001 /* TVCollapsedNavIndicator.swift */; };
 		CAA4FBAAAB50E820851019E9 /* TVVideoFeedPlaybackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F948910FF9C01D9574ED6F2 /* TVVideoFeedPlaybackView.swift */; };
 		CABD071B5C68D672495450B9 /* LocalLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1EEFA726D64CAC46CB01B5 /* LocalLibraryTests.swift */; };
 		CEC5F0A8278F440B07BA50EB /* TVCommentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A6D5C731D4BAD730580511 /* TVCommentService.swift */; };
@@ -368,6 +369,7 @@
 		3CC2A4E4921507F63E6F95E3 /* PlayerControlsVisibilityCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlayerControlsVisibilityCoordinator.swift; sourceTree = "<group>"; };
 		3D5849A40992D9A1FF2EAFC7 /* SeasonItem.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SeasonItem.swift; sourceTree = "<group>"; };
 		3D68D178EF5E52D383D314E4 /* TVSidebarView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVSidebarView.swift; sourceTree = "<group>"; };
+		NAV000012C00000100000001 /* TVCollapsedNavIndicator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVCollapsedNavIndicator.swift; sourceTree = "<group>"; };
 		3E992514D5448A129649008F /* TVCapsuleButtonLabel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVCapsuleButtonLabel.swift; sourceTree = "<group>"; };
 		3F3C88EAF4C1E9805C106602 /* ContactTelegramCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContactTelegramCard.swift; sourceTree = "<group>"; };
 		417182A51BF67E4D38DCAD32 /* TVAccountView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVAccountView.swift; sourceTree = "<group>"; };
@@ -719,6 +721,7 @@
 				A3EAE95DEBA715D92C632879 /* TVLaunchSplashView.swift */,
 				A2CE65E0741B905643283A41 /* TVSidebarTabButton.swift */,
 				3D68D178EF5E52D383D314E4 /* TVSidebarView.swift */,
+				NAV000012C00000100000001 /* TVCollapsedNavIndicator.swift */,
 			);
 			name = Main;
 			path = Main;
@@ -1845,6 +1848,7 @@
 				99EC181B6845904BF1910DF6 /* TVLaunchSplashView.swift in Sources */,
 				9B4F225F6C590CD03C537F0A /* TVSidebarTabButton.swift in Sources */,
 				C9B4C0391C91E495078C67A6 /* TVSidebarView.swift in Sources */,
+				NAV000022C00000100000001 /* TVCollapsedNavIndicator.swift in Sources */,
 				193AA507F208920A16AB7839 /* AVPlayerContainerView.swift in Sources */,
 				2138309BE4EDFE7B3AAC9393 /* AVPlayerView.swift in Sources */,
 				8E30E8A5E54C346593CB2003 /* CommentFocusTarget.swift in Sources */,

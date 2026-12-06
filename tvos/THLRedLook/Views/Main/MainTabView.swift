@@ -231,79 +231,85 @@ public struct MainTabView: View {
                     )
                 } detail: {
                     ZStack {
-                        switch selectedTab {
-                        case .catalog:
-                            CatalogView(
-                                store: store,
-                                forceFocusFirstCard: isCardFocusedDemo,
-                                initialCategory: catalogInitialCategory,
-                                focusCategoryTrigger: catalogCategoryFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                            .padding(.top, 32)
-                            .id("catalog_\(isCardFocusedDemo)_\(catalogInitialCategory ?? "")")
-                        case .feed:
-                            TVVideoFeedView(
-                                viewModel: videoFeedViewModel,
-                                isSidebarVisible: columnVisibility != .detailOnly,
-                                focusTrigger: feedFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                        case .rankings:
-                            RankingsView(
-                                focusCategoryTrigger: rankingsBoardFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                            .padding(.top, 32)
-                        case .search:
-                            SearchRootView(
-                                initialQuery: deepLinkQuery,
-                                targetEpisode: deepLinkEpisode,
-                                focusTrigger: searchFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                            .padding(.top, 32)
-                        case .library:
-                            SavedLibraryView(
-                                focusCategoryTrigger: libraryTabFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                },
-                                onRequestFocusContent: {
-                                    enterContentArea(for: .library)
-                                }
-                            )
-                            .padding(.top, 32)
-                        case .downloads:
-                            DownloadsView(
-                                focusTrigger: downloadsFocusTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                            .padding(.top, 32)
-                        case .settings:
-                            SettingsView(
-                                initialCategory: settingsInitialCategory,
-                                forceFocusActiveSource: isSettingsActiveDemo,
-                                focusSidebarTrigger: settingsSidebarTrigger,
-                                onRequestFocusTopNav: {
-                                    requestFocusSidebar()
-                                }
-                            )
-                            .padding(.top, 32)
+                        Group {
+                            switch selectedTab {
+                            case .catalog:
+                                CatalogView(
+                                    store: store,
+                                    forceFocusFirstCard: isCardFocusedDemo,
+                                    initialCategory: catalogInitialCategory,
+                                    focusCategoryTrigger: catalogCategoryFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                                .id("catalog_\(isCardFocusedDemo)_\(catalogInitialCategory ?? "")")
+                            case .feed:
+                                TVVideoFeedView(
+                                    viewModel: videoFeedViewModel,
+                                    isSidebarVisible: columnVisibility != .detailOnly,
+                                    focusTrigger: feedFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                            case .rankings:
+                                RankingsView(
+                                    focusCategoryTrigger: rankingsBoardFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                            case .search:
+                                SearchRootView(
+                                    initialQuery: deepLinkQuery,
+                                    targetEpisode: deepLinkEpisode,
+                                    focusTrigger: searchFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                            case .library:
+                                SavedLibraryView(
+                                    focusCategoryTrigger: libraryTabFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    },
+                                    onRequestFocusContent: {
+                                        enterContentArea(for: .library)
+                                    }
+                                )
+                            case .downloads:
+                                DownloadsView(
+                                    focusTrigger: downloadsFocusTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                            case .settings:
+                                SettingsView(
+                                    initialCategory: settingsInitialCategory,
+                                    forceFocusActiveSource: isSettingsActiveDemo,
+                                    focusSidebarTrigger: settingsSidebarTrigger,
+                                    onRequestFocusTopNav: {
+                                        requestFocusSidebar()
+                                    }
+                                )
+                            }
                         }
+                        .padding(.top, selectedTab == .feed ? 0 : 58)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(TVTheme.backgroundGradient.ignoresSafeArea())
+                    .overlay(alignment: .topTrailing) {
+                        if columnVisibility == .detailOnly {
+                            TVCollapsedNavIndicator(tab: selectedTab)
+                                .padding(.top, 16)
+                                .padding(.trailing, 56)
+                                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topTrailing)))
+                                .animation(.easeInOut(duration: 0.2), value: selectedTab)
+                        }
+                    }
                 }
                 .onExitCommand {
                     requestFocusSidebar()
