@@ -51,7 +51,7 @@ public enum TVColors {
     public static let purple = Color(red: 156.0 / 255.0, green: 39.0 / 255.0, blue: 176.0 / 255.0)
     public static let pink = Color(red: 233.0 / 255.0, green: 30.0 / 255.0, blue: 99.0 / 255.0)
     public static let gray = Color(red: 158.0 / 255.0, green: 158.0 / 255.0, blue: 158.0 / 255.0)
-    public static let secondary = dynamic(lightHex: 0x52525B, darkHex: 0xA1A1AA)
+    public static let secondary = dynamic(lightHex: 0x474A54, darkHex: 0xA1A1AA)
     public static let uiWhite = UIColor.white
     public static let uiBlack = UIColor.black
     public static let uiClear = UIColor.clear
@@ -66,11 +66,11 @@ public enum TVColors {
     public static let playIconRed = dynamic(lightHex: 0xE30B1E, darkHex: 0xFF3647)
     public static let historyAccentRed = dynamic(lightHex: 0xB80616, darkHex: 0xA30715)
 
-    // MARK: - 全局背景与明暗渐变 (Dark: 黑曜石 / Light: 月耀云银)
-    public static let background = dynamic(lightHex: 0xF4F4F5, darkHex: 0x0B0B0D)
-    public static let bgGradTopLeading = dynamic(lightHex: 0xF4F4F5, darkHex: 0x0B0B0D)
-    public static let bgGradCenter = dynamic(lightHex: 0xEFEFF2, darkHex: 0x0E0E12)
-    public static let bgGradBottomTrailing = dynamic(lightHex: 0xEAEAEF, darkHex: 0x111115)
+    // MARK: - 全局背景与明暗渐变 (Dark: 黑曜石 / Light: 云银灰阶)
+    public static let background = dynamic(lightHex: 0xDDE0E6, darkHex: 0x0B0B0D)
+    public static let bgGradTopLeading = dynamic(lightHex: 0xE2E5EB, darkHex: 0x0B0B0D)
+    public static let bgGradCenter = dynamic(lightHex: 0xDCDFE6, darkHex: 0x0E0E12)
+    public static let bgGradBottomTrailing = dynamic(lightHex: 0xD2D6DF, darkHex: 0x111115)
 
     public static var backgroundGradient: LinearGradient {
         LinearGradient(
@@ -83,13 +83,13 @@ public enum TVColors {
     // MARK: - 表面卡片与明暗层级 (Surfaces & Cards)
     public static let surfaceDark = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316)
     public static let surfaceCard = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
-    public static let surfaceFocused = dynamic(lightHex: 0xEAEAEF, darkHex: 0x222227)
-    public static let surfaceLight = dynamic(lightHex: 0xE0E0E6, darkHex: 0x2B2B31)
-    public static let subtleSurface = dynamic(lightHex: 0x121215, darkHex: 0xFFFFFF, lightAlpha: 0.04, darkAlpha: 0.04)
-    public static let subtleSurfaceHigh = dynamic(lightHex: 0xEAEAEF, darkHex: 0x222227)
-    public static let buttonNeutral = dynamic(lightHex: 0xEAEAEF, darkHex: 0x1B1B1F)
-    public static let buttonFocusedGradStart = dynamic(lightHex: 0xE0E0E6, darkHex: 0x2B2B31)
-    public static let buttonFocusedGradEnd = dynamic(lightHex: 0xD4D4DB, darkHex: 0x222227)
+    public static let surfaceFocused = dynamic(lightHex: 0xE6E9F0, darkHex: 0x222227)
+    public static let surfaceLight = dynamic(lightHex: 0xD5D9E2, darkHex: 0x2B2B31)
+    public static let subtleSurface = dynamic(lightHex: 0x121215, darkHex: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.04)
+    public static let subtleSurfaceHigh = dynamic(lightHex: 0xE4E7ED, darkHex: 0x222227)
+    public static let buttonNeutral = dynamic(lightHex: 0xE8EBF0, darkHex: 0x1B1B1F)
+    public static let buttonFocusedGradStart = dynamic(lightHex: 0xDCE0E8, darkHex: 0x2B2B31)
+    public static let buttonFocusedGradEnd = dynamic(lightHex: 0xCFD4DE, darkHex: 0x222227)
     public static let drawerBackground = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316, lightAlpha: 0.96, darkAlpha: 0.96)
 
     // 重点操作按钮渐变 (赤红金属光泽)
@@ -137,22 +137,23 @@ public enum TVColors {
 
     // MARK: - 焦点边框与阴影 (Focus & Shadows)
     public static let focusedBorderColor = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23)
-    public static let focusedShadowColor = dynamic(lightHex: 0x121215, darkHex: 0xF50F23, lightAlpha: 0.18, darkAlpha: 0.42)
-    public static let focusedShadowStrong = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.30, darkAlpha: 0.58)
-    public static let cardShadow = dynamic(lightHex: 0x121215, darkHex: 0x000000, lightAlpha: 0.08, darkAlpha: 0.45)
-    public static let borderSubtle = dynamic(lightHex: 0xE4E4EA, darkHex: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.08)
-    public static let borderMedium = dynamic(lightHex: 0xD4D4DB, darkHex: 0x2E2E34)
-    public static let borderSelected = dynamic(lightHex: 0xD4D4DB, darkHex: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.25)
+    public static let focusedShadowColor = dynamic(lightHex: 0x0F172A, darkHex: 0xF50F23, lightAlpha: 0.22, darkAlpha: 0.42)
+    public static let focusedShadowStrong = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.34, darkAlpha: 0.58)
+    public static let cardShadow = dynamic(lightHex: 0x0F172A, darkHex: 0x000000, lightAlpha: 0.14, darkAlpha: 0.45)
+    public static let drawerShadow = dynamic(lightHex: 0x0F172A, darkHex: 0x000000, lightAlpha: 0.24, darkAlpha: 0.85)
+    public static let borderSubtle = dynamic(lightHex: 0xCED2DC, darkHex: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.08)
+    public static let borderMedium = dynamic(lightHex: 0xB4BAC6, darkHex: 0x2E2E34)
+    public static let borderSelected = dynamic(lightHex: 0x9BA3B4, darkHex: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.25)
 
     // MARK: - 文本排版与辅助指示色
     public static let textPrimary = dynamic(lightHex: 0x121215, darkHex: 0xF5F5F7)
-    public static let textSecondary = dynamic(lightHex: 0x52525B, darkHex: 0xA1A1AA)
-    public static let textMuted = dynamic(lightHex: 0x8B8B96, darkHex: 0x6B6B73)
+    public static let textSecondary = dynamic(lightHex: 0x474A54, darkHex: 0xA1A1AA)
+    public static let textMuted = dynamic(lightHex: 0x6E7380, darkHex: 0x6B6B73)
     public static let vipAccent = dynamic(lightHex: 0xD99B00, darkHex: 0xFFC028)
     public static let vipTextFocused = Color(red: 0.45, green: 0.28, blue: 0.0)
     public static let successGreen = dynamic(lightHex: 0x16A34A, darkHex: 0x00C853)
-    public static let tagBackground = dynamic(lightHex: 0xEAEAEF, darkHex: 0x000000, lightAlpha: 1.0, darkAlpha: 0.4)
-    public static let focusedTagBackground = dynamic(lightHex: 0xE0E0E6, darkHex: 0x000000, lightAlpha: 1.0, darkAlpha: 0.18)
+    public static let tagBackground = dynamic(lightHex: 0xD5D9E2, darkHex: 0x000000, lightAlpha: 1.0, darkAlpha: 0.4)
+    public static let focusedTagBackground = dynamic(lightHex: 0xC8CDD8, darkHex: 0x000000, lightAlpha: 1.0, darkAlpha: 0.18)
 
     // MARK: - 更新内容与版本面板指示色
     public static let releaseLatestBadge = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23)
@@ -162,7 +163,7 @@ public enum TVColors {
     public static let releaseBulletPoint = textPrimary
 
     // MARK: - 设置与侧边栏专用业务色 (纯净中性表面)
-    public static let categorySelectedBg = dynamic(lightHex: 0xEAEAEF, darkHex: 0x222227)
+    public static let categorySelectedBg = dynamic(lightHex: 0xE5E8EF, darkHex: 0x222227)
     public static let settingsSidebarBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316)
     public static let storageFocusedBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
     public static let storageDefaultBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
@@ -171,7 +172,7 @@ public enum TVColors {
     public static let contactCardFocusedBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
     public static let contactCardDefaultBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
     public static let aboutGradStart = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
-    public static let aboutGradEnd = dynamic(lightHex: 0xEAEAEF, darkHex: 0x1B1B1F)
+    public static let aboutGradEnd = dynamic(lightHex: 0xE5E8EF, darkHex: 0x1B1B1F)
     public static let aboutCardFocused = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
     public static let aboutCardDefault = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
     public static let helpFocusedBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
@@ -179,14 +180,14 @@ public enum TVColors {
     public static let sourcePanelItemBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
     public static let sourceCardFocused = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
     public static let sourceCardActive = dynamic(lightHex: 0xFFFFFF, darkHex: 0x222227)
-    public static let sourceCardSelected = dynamic(lightHex: 0xEAEAEF, darkHex: 0x222227)
+    public static let sourceCardSelected = dynamic(lightHex: 0xE5E8EF, darkHex: 0x222227)
     public static let sourceCardDefault = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
     public static let sourceCardInactive = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
-    public static let sourceCardIconBg = dynamic(lightHex: 0xEAEAEF, darkHex: 0x2B2B31)
+    public static let sourceCardIconBg = dynamic(lightHex: 0xE4E7ED, darkHex: 0x2B2B31)
     public static let sourceDeleteBg = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.10, darkAlpha: 0.12)
     public static let sourceDeleteBorder = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.35, darkAlpha: 0.35)
     public static let sourceDeleteFocusedBg = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.92, darkAlpha: 0.88)
-    public static let darkPlaceholderBg = dynamic(lightHex: 0xEAEAEF, darkHex: 0x1B1B1F)
+    public static let darkPlaceholderBg = dynamic(lightHex: 0xD5D9E2, darkHex: 0x1B1B1F)
     public static let textPrimaryLight = Color(red: 18.0 / 255.0, green: 18.0 / 255.0, blue: 21.0 / 255.0)
     public static let splitViewSidebarBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x131316)
 
@@ -197,7 +198,7 @@ public enum TVColors {
     public static let diagnosticSuccessText = dynamic(lightHex: 0x16A34A, darkHex: 0x4ADE80)
 
     // MARK: - 剧集详情与播放页微渐变底色
-    public static let detailTopGradient = dynamic(lightHex: 0xEAEAEF, darkHex: 0x1B1B1F)
+    public static let detailTopGradient = dynamic(lightHex: 0xD5D9E2, darkHex: 0x1B1B1F)
     public static let detailCardBg = dynamic(lightHex: 0xFFFFFF, darkHex: 0x1B1B1F)
     public static let playerTopGradient = Color(red: 13.0 / 255.0, green: 18.0 / 255.0, blue: 28.0 / 255.0)
     public static let playerOverlayBg = Color(red: 11.0 / 255.0, green: 11.0 / 255.0, blue: 13.0 / 255.0)

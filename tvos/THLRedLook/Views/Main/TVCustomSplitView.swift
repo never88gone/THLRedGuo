@@ -40,9 +40,9 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
                         .cornerRadius(26)
                         .overlay(
                             RoundedRectangle(cornerRadius: 26)
-                                .stroke(TVColors.white.opacity(0.14), lineWidth: 1.2)
+                                .stroke(TVColors.borderMedium, lineWidth: 1.2)
                         )
-                        .shadow(color: TVColors.black.opacity(0.85), radius: 36, x: 12, y: 0)
+                        .shadow(color: TVColors.drawerShadow, radius: 36, x: 12, y: 0)
                         .padding(.leading, 32)
                         .padding(.vertical, 32)
                         .transition(.move(edge: .leading).combined(with: .opacity))

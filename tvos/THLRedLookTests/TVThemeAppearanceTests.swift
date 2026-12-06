@@ -56,18 +56,19 @@ final class TVThemeAppearanceTests: XCTestCase {
     }
 
     func testMoonlightLightPaletteHexValues() {
-        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.background, style: .light), 0xF4F4F5)
+        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.background, style: .light), 0xDDE0E6)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceDark, style: .light), 0xFFFFFF)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.surfaceCard, style: .light), 0xFFFFFF)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.primary, style: .light), 0xE30B1E)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.textPrimary, style: .light), 0x121215)
-        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.textSecondary, style: .light), 0x52525B)
-        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.borderMedium, style: .light), 0xD4D4DB)
+        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.textSecondary, style: .light), 0x474A54)
+        XCTAssertEqual(TVColors.resolvedHex(for: TVColors.borderMedium, style: .light), 0xB4BAC6)
     }
 
     func testForegroundAndBackgroundContrastDifferAcrossStyles() {
         let lightText = TVColors.resolvedHex(for: TVColors.textPrimary, style: .light)
         let lightBg = TVColors.resolvedHex(for: TVColors.background, style: .light)
+        let lightCard = TVColors.resolvedHex(for: TVColors.surfaceCard, style: .light)
         let darkText = TVColors.resolvedHex(for: TVColors.textPrimary, style: .dark)
         let darkBg = TVColors.resolvedHex(for: TVColors.background, style: .dark)
 
@@ -75,6 +76,8 @@ final class TVThemeAppearanceTests: XCTestCase {
         XCTAssertNotEqual(darkText, darkBg)
         XCTAssertNotEqual(lightBg, darkBg)
         XCTAssertNotEqual(lightText, darkText)
+        XCTAssertGreaterThan(lightCard, lightBg)
+        XCTAssertGreaterThan(lightCard - lightBg, 0x101010)
 
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.pureWhite, style: .light), 0xFFFFFF)
         XCTAssertEqual(TVColors.resolvedHex(for: TVColors.pureWhite, style: .dark), 0xFFFFFF)
