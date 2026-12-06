@@ -9,6 +9,7 @@ public struct FilterSortSheet: View {
             Text("排序与筛选")
                 .font(.title2)
                 .bold()
+                .foregroundColor(TVColors.textPrimary)
 
             VStack(alignment: .leading, spacing: 14) {
                 Text("排序方式")
@@ -59,7 +60,7 @@ public struct FilterSortSheet: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TVColors.black.opacity(0.85))
+        .background(TVColors.background.opacity(0.95).ignoresSafeArea())
         .onExitCommand {
             isPresented = false
         }

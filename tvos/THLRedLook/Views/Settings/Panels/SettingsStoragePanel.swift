@@ -19,10 +19,10 @@ public struct SettingsStoragePanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("缓存与存储管理")
                     .font(.system(size: 38, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                 Text("查看当前设备缓存占用、剩余磁盘空间及沙盒存储目录路径。")
                     .font(.system(size: 20))
-                    .foregroundColor(TVColors.white.opacity(0.6))
+                    .foregroundColor(TVColors.textSecondary)
             }
 
             if isLoading {
@@ -51,7 +51,7 @@ public struct SettingsStoragePanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("缓存与空间维护")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(TVColors.white.opacity(0.95))
+                    .foregroundColor(TVColors.textPrimary)
 
                 HStack(spacing: 24) {
                     TVButton(title: "清理播放切片缓存", icon: "trash.fill", isProminent: false) {

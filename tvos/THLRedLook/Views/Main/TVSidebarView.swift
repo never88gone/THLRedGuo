@@ -38,13 +38,13 @@ public struct TVSidebarView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 11))
                     .overlay(
                         RoundedRectangle(cornerRadius: 11)
-                            .stroke(TVColors.white.opacity(0.18), lineWidth: 1.2)
+                            .stroke(TVColors.borderMedium, lineWidth: 1.2)
                     )
                     .shadow(color: TVTheme.primary.opacity(0.4), radius: 8, x: 0, y: 3)
 
                 Text("糖葫芦Haw")
                     .font(.system(size: 24, weight: .black, design: .rounded))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                     .tracking(0.5)
             }
             .padding(.horizontal, 16)
@@ -82,10 +82,10 @@ public struct TVSidebarView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("糖葫芦Haw v\(appVersion)")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundColor(TVColors.white.opacity(0.45))
+                    .foregroundColor(TVColors.textSecondary)
                 Text("Apple TV • 原生播放")
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(TVColors.white.opacity(0.3))
+                    .foregroundColor(TVColors.textMuted)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 28)

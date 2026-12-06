@@ -46,18 +46,18 @@ public struct JSSourcePluginCard: View {
                             .frame(width: 52, height: 52)
                         Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 26))
-                            .foregroundColor(isActive ? TVTheme.primary : TVColors.white.opacity(0.45))
+                            .foregroundColor(isActive ? TVTheme.primary : TVColors.textMuted)
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 12) {
                             Text(name)
                                 .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(TVColors.white)
+                                .foregroundColor(TVColors.textPrimary)
                             if isActive {
                                 Text("当前活跃源")
                                     .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(TVColors.white)
+                                    .foregroundColor(TVColors.pureWhite)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 3)
                                     .background(TVTheme.primary)
@@ -66,23 +66,23 @@ public struct JSSourcePluginCard: View {
                             if isBuiltIn {
                                 Text("官方内置")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(TVColors.white.opacity(0.7))
+                                    .foregroundColor(TVColors.textSecondary)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
-                                    .background(TVColors.white.opacity(0.12))
+                                    .background(TVColors.subtleSurfaceHigh)
                                     .clipShape(Capsule())
                             }
                         }
                         Text("v\(version) · 作者: \(author) · 脚本: \(id).js")
                             .font(.system(size: 14))
-                            .foregroundColor(TVColors.white.opacity(0.6))
+                            .foregroundColor(TVColors.textSecondary)
                     }
 
                     Spacer()
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(isCardFocused ? TVTheme.primary : TVColors.white.opacity(0.3))
+                        .foregroundColor(isCardFocused ? TVTheme.primary : TVColors.textMuted)
                 }
                 .padding(20)
                 .background(
@@ -97,8 +97,8 @@ public struct JSSourcePluginCard: View {
                     RoundedRectangle(cornerRadius: 18)
                         .stroke(
                             isCardFocused
-                                ? TVColors.white
-                                : (isActive ? TVTheme.primary.opacity(0.55) : TVColors.white.opacity(0.06)),
+                                ? TVTheme.focusedBorderColor
+                                : (isActive ? TVTheme.primary.opacity(0.55) : TVColors.borderSubtle),
                             lineWidth: isCardFocused ? 3.0 : (isActive ? 1.5 : 1.0)
                         )
                 )
@@ -139,10 +139,10 @@ public struct JSSourcePluginCard: View {
                     VStack(spacing: 4) {
                         Image(systemName: "trash")
                             .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(isTrashFocused ? TVColors.white : TVColors.red.opacity(0.85))
+                            .foregroundColor(isTrashFocused ? TVColors.pureWhite : TVColors.red.opacity(0.85))
                         Text("删除")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(isTrashFocused ? TVColors.white : TVColors.red.opacity(0.75))
+                            .foregroundColor(isTrashFocused ? TVColors.pureWhite : TVColors.red.opacity(0.75))
                     }
                     .frame(width: 80, height: 86)
                     .background(
@@ -151,7 +151,7 @@ public struct JSSourcePluginCard: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 18)
-                            .stroke(isTrashFocused ? TVColors.white : TVColors.sourceDeleteBorder, lineWidth: isTrashFocused ? 3 : 1)
+                            .stroke(isTrashFocused ? TVColors.pureWhite : TVColors.sourceDeleteBorder, lineWidth: isTrashFocused ? 3 : 1)
                     )
                     .tvFocusBorder(isFocused: isTrashFocused, cornerRadius: 18)
                 }

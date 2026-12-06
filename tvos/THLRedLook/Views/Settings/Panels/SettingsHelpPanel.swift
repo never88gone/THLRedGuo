@@ -9,10 +9,10 @@ public struct SettingsHelpPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("帮助说明")
                     .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                 Text("了解 Apple TV 遥控器核心手势操作与系统特色功能使用技巧。")
                     .font(.subheadline)
-                    .foregroundColor(TVColors.white.opacity(0.65))
+                    .foregroundColor(TVColors.textSecondary)
             }
 
             // 1. 遥控器与手势操作指引

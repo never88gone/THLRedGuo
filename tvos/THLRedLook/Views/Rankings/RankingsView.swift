@@ -60,7 +60,7 @@ public struct RankingsView: View {
                                 .foregroundColor(TVTheme.primary.opacity(0.8))
                             Text(viewModel.errorMessage ?? "当前榜单暂无可展示剧集")
                                 .font(.system(size: 24, weight: .medium))
-                                .foregroundColor(TVColors.white.opacity(0.6))
+                                .foregroundColor(TVColors.textSecondary)
                             TVButton(
                                 title: "重新加载榜单",
                                 icon: "arrow.clockwise",

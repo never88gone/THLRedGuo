@@ -80,22 +80,22 @@ struct TVCapsuleButtonLabel: View {
 
     private var textColor: Color {
         if isFocused {
-            return isSelected ? TVColors.white : TVColors.black
+            return isSelected ? TVColors.pureWhite : TVColors.textPrimary
         }
         if isSelected {
-            return TVColors.white
+            return TVColors.pureWhite
         }
-        return TVColors.white.opacity(0.85)
+        return TVColors.textSecondary
     }
 
     private var borderStrokeColor: Color {
         if isFocused {
-            return isSelected ? TVColors.white : TVColors.focusedBorderColor
+            return isSelected ? TVColors.pureWhite : TVColors.focusedBorderColor
         }
         if isSelected {
             return TVColors.borderSelected
         }
-        return TVColors.borderSubtle
+        return TVColors.borderMedium
     }
 
     private var borderWidth: CGFloat {
@@ -134,7 +134,7 @@ struct TVCapsuleButtonLabel: View {
             if isSelected {
                 TVColors.capsuleSelectedGradient
             } else {
-                TVColors.textPrimaryLight
+                TVColors.surfaceFocused
             }
         } else {
             if isSelected {

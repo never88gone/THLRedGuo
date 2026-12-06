@@ -18,20 +18,20 @@ public struct StorageInfoCard: View {
             HStack(spacing: 20) {
                 ZStack {
                     Circle()
-                        .fill(isFocused ? TVTheme.primary.opacity(0.3) : TVColors.white.opacity(0.08))
+                        .fill(isFocused ? TVTheme.primary.opacity(0.22) : TVColors.subtleSurfaceHigh)
                         .frame(width: 52, height: 52)
                     Image(systemName: icon)
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(isFocused ? TVColors.white : TVTheme.primary)
+                        .foregroundColor(TVTheme.primary)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(TVColors.white.opacity(0.6))
+                        .foregroundColor(TVColors.textSecondary)
                     Text(value)
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
                         .lineLimit(2)
                 }
                 Spacer()
@@ -45,7 +45,7 @@ public struct StorageInfoCard: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(
-                        isFocused ? TVColors.white : TVColors.white.opacity(0.08),
+                        isFocused ? TVTheme.focusedBorderColor : TVColors.borderSubtle,
                         lineWidth: isFocused ? 3.0 : 1.0
                     )
             )

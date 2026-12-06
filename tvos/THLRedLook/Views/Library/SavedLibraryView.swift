@@ -467,32 +467,32 @@ public struct SavedLibraryView: View {
             if viewModel.officialAccount {
                 avatar
                     .frame(width: 36, height: 36)
-                    .overlay(Circle().stroke(TVColors.white.opacity(0.35), lineWidth: 1.2))
+                    .overlay(Circle().stroke(TVColors.borderMedium, lineWidth: 1.2))
                 Text(account.account?.nickname ?? "红果用户")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.textPrimary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white.opacity(0.8) : TVColors.textMuted)
+                    .foregroundColor(isFocused ? TVColors.pureWhite.opacity(0.85) : TVColors.textMuted)
             } else {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.primary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.primary)
                 Text("登录")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.textPrimary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
             }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 18)
-                .fill(isFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.white.opacity(0.08)))
+                .fill(isFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.surfaceCard))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(isFocused ? TVColors.white : TVColors.white.opacity(0.14), lineWidth: isFocused ? 2.5 : 1.0)
+                .stroke(isFocused ? TVColors.pureWhite : TVColors.borderMedium, lineWidth: isFocused ? 2.5 : 1.0)
         )
         .scaleEffect(isFocused ? 1.05 : 1.0)
         .shadow(

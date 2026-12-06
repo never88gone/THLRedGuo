@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 public enum TVRemoteTapBehavior: String, CaseIterable, Codable, Identifiable {
     case showControls = "showControls"
@@ -22,6 +23,46 @@ public enum TVRemoteTapBehavior: String, CaseIterable, Codable, Identifiable {
             return "轻触遥控器 Select 触控区时直接呼出播放器控制栏与进度条。"
         case .controlProgress:
             return "轻触遥控器 Select 触控区时激活进度预览并支持左右滑动调整进度（按下 Select 仍可呼出完整控制栏）。"
+        }
+    }
+}
+
+public enum TVAppearanceMode: String, CaseIterable, Codable, Identifiable {
+    case system = "system"
+    case dark = "dark"
+    case light = "light"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .dark: return "ROG 深色（黑曜石红）"
+        case .light: return "ROG 浅色（月耀云银）"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .dark: return "ROG 深色"
+        case .light: return "ROG 浅色"
+        }
+    }
+
+    public var descriptionText: String {
+        switch self {
+        case .system: return "自动适配 Apple TV 系统外观设置。"
+        case .dark: return "ROG 经典中性黑曜石深色基底搭配赤红焦点。"
+        case .light: return "ROG 月耀云银浅灰基底搭配纯白卡片与绯红高亮。"
+        }
+    }
+
+    public var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
         }
     }
 }
@@ -67,6 +108,12 @@ public final class LocalStore: ObservableObject {
             }
         }
     }
+    @Published public var appearanceMode: TVAppearanceMode = .system {
+        didSet {
+            guard appearanceMode != oldValue else { return }
+            defaults.set(appearanceMode.rawValue, forKey: appearanceModeKey)
+        }
+    }
     @Published public var unlockedSources: Bool = false
     @Published public var resourceSettings: ResourceSettings = ResourceSettings()
     @Published public var currentSourceId: String = "hongguo"
@@ -83,6 +130,7 @@ public final class LocalStore: ObservableObject {
     private let danmakuStyleKey = "thl_tv_danmaku_style"
     private let defaultPlaybackRateKey = "thl_tv_default_playback_rate"
     private let remoteTouchBehaviorKey = "thl_tv_remote_touch_behavior"
+    private let appearanceModeKey = "thl_tv_appearance_mode"
     private let historyKey = "zgj_tv_history"
     private let followsKey = "zgj_tv_follows"
     private let followedDramasKey = "zgj_tv_followed_dramas"
@@ -164,6 +212,13 @@ public final class LocalStore: ObservableObject {
             remoteTouchBehavior = .showControls
         }
 
+        if let rawAppearance = defaults.string(forKey: appearanceModeKey),
+           let mode = TVAppearanceMode(rawValue: rawAppearance) {
+            appearanceMode = mode
+        } else {
+            appearanceMode = .system
+        }
+
         if let data = defaults.data(forKey: historyKey),
            let list = try? JSONDecoder().decode([WatchEntry].self, from: data) {
             history = list
@@ -200,6 +255,10 @@ public final class LocalStore: ObservableObject {
 
     public func setRemoteTouchBehavior(_ behavior: TVRemoteTapBehavior) {
         remoteTouchBehavior = behavior
+    }
+
+    public func setAppearanceMode(_ mode: TVAppearanceMode) {
+        appearanceMode = mode
     }
 
     public func unlockSources(password: String) -> Bool {

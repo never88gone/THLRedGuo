@@ -25,11 +25,11 @@ struct SourceDiagnosticEntryDetailSheet: View {
                         HStack(spacing: 12) {
                             Text("诊断项详细信息")
                                 .font(.system(size: 38, weight: .bold))
-                                .foregroundColor(TVColors.white)
+                                .foregroundColor(TVColors.textPrimary)
                             if entry.category != .unknown {
                                 Text(entry.category.tag)
                                     .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(TVColors.white)
+                                    .foregroundColor(TVColors.pureWhite)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                                     .background(entry.failed ? TVColors.red.opacity(0.85) : TVColors.blue.opacity(0.8))
@@ -38,7 +38,7 @@ struct SourceDiagnosticEntryDetailSheet: View {
                         }
                         Text("探测阶段: \(entry.stage) · 检测时间: \(formattedDate)")
                             .font(.system(size: 20))
-                            .foregroundColor(TVColors.white.opacity(0.65))
+                            .foregroundColor(TVColors.textSecondary)
                     }
                 }
 
@@ -90,7 +90,7 @@ struct SourceDiagnosticEntryDetailSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("探测参数与链路环境")
                             .font(.system(size: 24, weight: .bold))
-                            .foregroundColor(TVColors.white)
+                            .foregroundColor(TVColors.textPrimary)
 
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
                             infoRow(label: "探测阶段", value: entry.stage)
@@ -106,7 +106,7 @@ struct SourceDiagnosticEntryDetailSheet: View {
                         }
                     }
                     .padding(24)
-                    .background(TVColors.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                    .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
 
                     if !entry.errorDetail.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
@@ -119,16 +119,16 @@ struct SourceDiagnosticEntryDetailSheet: View {
                             }
                             Text(entry.errorDetail)
                                 .font(.system(size: 20, weight: .medium, design: .monospaced))
-                                .foregroundColor(TVColors.white)
+                                .foregroundColor(TVColors.textPrimary)
                                 .padding(18)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(TVColors.red.opacity(0.15))
+                                .background(TVColors.red.opacity(0.12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(TVColors.red.opacity(0.35), lineWidth: 1))
                                 .cornerRadius(12)
                                 .accessibilityIdentifier("sourceDiagnostics.detailError")
                         }
                         .padding(24)
-                        .background(TVColors.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                     }
 
                     if !entry.suggestion.isEmpty {
@@ -142,26 +142,26 @@ struct SourceDiagnosticEntryDetailSheet: View {
                             }
                             Text(entry.suggestion)
                                 .font(.system(size: 22))
-                                .foregroundColor(TVColors.white.opacity(0.95))
+                                .foregroundColor(TVColors.textPrimary)
                                 .padding(18)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(TVTheme.primary.opacity(0.15))
+                                .background(TVTheme.primary.opacity(0.12))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(TVTheme.primary.opacity(0.35), lineWidth: 1))
                                 .cornerRadius(12)
                                 .accessibilityIdentifier("sourceDiagnostics.detailSuggestion")
                         }
                         .padding(24)
-                        .background(TVColors.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                     }
 
                     if !entry.url.isEmpty || !entry.logId.isEmpty || !entry.searchTabsSummary.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack(spacing: 10) {
                                 Image(systemName: "network.badge.shield.half.filled")
-                                    .foregroundColor(.cyan)
+                                    .foregroundColor(TVColors.blue)
                                 Text("网络链路与请求追踪")
                                     .font(.system(size: 24, weight: .bold))
-                                    .foregroundColor(.cyan)
+                                    .foregroundColor(TVColors.blue)
                             }
 
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
@@ -183,57 +183,57 @@ struct SourceDiagnosticEntryDetailSheet: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("脱敏请求 URL:")
                                         .font(.system(size: 16, weight: .medium))
-                                        .foregroundColor(TVColors.white.opacity(0.6))
+                                        .foregroundColor(TVColors.textSecondary)
                                     Text(entry.url)
                                         .font(.system(size: 16, design: .monospaced))
-                                        .foregroundColor(.cyan)
+                                        .foregroundColor(TVColors.blue)
                                         .padding(12)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(TVColors.black.opacity(0.35))
+                                        .background(TVColors.subtleSurfaceHigh)
                                         .cornerRadius(8)
                                 }
                             }
                         }
                         .padding(24)
-                        .background(TVColors.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                     }
 
                     if !entry.responseSnippet.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 10) {
                                 Image(systemName: "curlybraces")
-                                    .foregroundColor(TVColors.yellow)
+                                    .foregroundColor(TVColors.orange)
                                 Text("脱敏响应结构摘要")
                                     .font(.system(size: 24, weight: .bold))
-                                    .foregroundColor(TVColors.yellow)
+                                    .foregroundColor(TVColors.orange)
                             }
                             Text(entry.responseSnippet)
                                 .font(.system(size: 16, design: .monospaced))
-                                .foregroundColor(TVColors.white.opacity(0.9))
+                                .foregroundColor(TVColors.textPrimary)
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(TVColors.black.opacity(0.55))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(TVColors.white.opacity(0.15), lineWidth: 1))
+                                .background(TVColors.subtleSurfaceHigh)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(TVColors.borderMedium, lineWidth: 1))
                                 .cornerRadius(12)
                         }
                         .padding(24)
-                        .background(TVColors.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("原始摘要信息")
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(TVColors.white.opacity(0.8))
+                            .foregroundColor(TVColors.textPrimary)
                         Text(entry.text)
                             .font(.system(size: 18, design: .monospaced))
-                            .foregroundColor(TVColors.white.opacity(0.75))
+                            .foregroundColor(TVColors.textSecondary)
                             .padding(16)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(TVColors.black.opacity(0.4))
+                            .background(TVColors.subtleSurfaceHigh)
                             .cornerRadius(12)
                     }
                     .padding(24)
-                    .background(TVColors.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+                    .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                 }
                 .padding(12)
                 .focusable()
@@ -247,6 +247,7 @@ struct SourceDiagnosticEntryDetailSheet: View {
             .focusSection()
         }
         .padding(48)
+        .background(TVColors.backgroundGradient.ignoresSafeArea())
         .defaultFocus($focusedTarget, "close")
         .onExitCommand { onClose() }
     }
@@ -255,7 +256,7 @@ struct SourceDiagnosticEntryDetailSheet: View {
         VStack(spacing: 6) {
             Text(title)
                 .font(.system(size: 16))
-                .foregroundColor(TVColors.white.opacity(0.6))
+                .foregroundColor(TVColors.textSecondary)
             Text(value)
                 .font(.system(size: 22, weight: .bold))
                 .foregroundColor(color)
@@ -271,11 +272,11 @@ struct SourceDiagnosticEntryDetailSheet: View {
         HStack(alignment: .top, spacing: 12) {
             Text(label + ":")
                 .font(.system(size: 18, weight: .medium))
-                .foregroundColor(TVColors.white.opacity(0.6))
+                .foregroundColor(TVColors.textSecondary)
                 .frame(width: 140, alignment: .leading)
             Text(value)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(TVColors.white)
+                .foregroundColor(TVColors.textPrimary)
             Spacer()
         }
     }

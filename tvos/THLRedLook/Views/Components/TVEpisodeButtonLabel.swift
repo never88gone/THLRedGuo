@@ -58,17 +58,17 @@ struct TVEpisodeButtonLabel: View {
 
     private var textColor: Color {
         if isFocused {
-            return isCurrent ? TVColors.white : TVColors.black
+            return isCurrent ? TVColors.pureWhite : TVColors.textPrimary
         }
         if isCurrent {
             return TVColors.playIconRed
         }
-        return TVColors.white.opacity(0.85)
+        return TVColors.textPrimary
     }
 
     private var vipTextColor: Color {
         if isFocused {
-            return isCurrent ? TVColors.yellow : TVColors.vipTextFocused
+            return isCurrent ? TVColors.yellow : TVColors.vipAccent
         }
         return TVColors.vipAccent
     }
@@ -82,12 +82,12 @@ struct TVEpisodeButtonLabel: View {
 
     private var borderStrokeColor: Color {
         if isFocused {
-            return isCurrent ? TVColors.white : TVColors.focusedBorderColor
+            return isCurrent ? TVColors.pureWhite : TVColors.focusedBorderColor
         }
         if isCurrent {
             return TVColors.red
         }
-        return TVColors.borderSubtle
+        return TVColors.borderMedium
     }
 
     private var borderWidth: CGFloat {
@@ -126,7 +126,7 @@ struct TVEpisodeButtonLabel: View {
             if isCurrent {
                 TVColors.episodeActiveGradient
             } else {
-                TVColors.textPrimaryLight
+                TVColors.surfaceFocused
             }
         } else {
             if isCurrent {

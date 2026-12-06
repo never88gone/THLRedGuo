@@ -18,20 +18,20 @@ public struct SourceCardButton: View {
             HStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(isSelected ? TVTheme.primary.opacity(0.3) : TVColors.white.opacity(0.08))
+                        .fill(isSelected ? TVTheme.primary.opacity(0.22) : TVColors.subtleSurfaceHigh)
                         .frame(width: 48, height: 48)
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
                         .font(.system(size: 24))
-                        .foregroundColor(isSelected ? TVTheme.primary : TVColors.white)
+                        .foregroundColor(isSelected ? TVTheme.primary : TVColors.textPrimary)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(source.name)
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
                     Text(source.description)
                         .font(.caption)
-                        .foregroundColor(TVColors.white.opacity(0.6))
+                        .foregroundColor(TVColors.textSecondary)
                         .lineLimit(1)
                 }
                 Spacer()

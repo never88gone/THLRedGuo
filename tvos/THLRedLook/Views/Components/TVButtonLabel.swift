@@ -13,12 +13,12 @@ struct TVButtonLabel: View {
             if let ic = icon {
                 Image(systemName: ic)
                     .font(.system(size: 26, weight: .bold))
-                    .foregroundColor(effectiveFocused ? TVColors.white : (isProminent ? TVColors.white : TVColors.primary))
+                    .foregroundColor(isProminent ? TVColors.pureWhite : (effectiveFocused ? TVColors.textPrimary : TVColors.primary))
             }
             if !title.isEmpty {
                 Text(title)
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(effectiveFocused ? TVColors.white : TVColors.textPrimary)
+                    .foregroundColor(isProminent ? TVColors.pureWhite : TVColors.textPrimary)
             }
         }
         .padding(.horizontal, title.isEmpty ? 26 : 34)
@@ -35,13 +35,13 @@ struct TVButtonLabel: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16)
                 .stroke(
-                    effectiveFocused ? TVColors.white : (isProminent ? TVColors.clear : TVColors.borderSubtle),
+                    effectiveFocused ? (isProminent ? TVColors.pureWhite : TVColors.focusedBorderColor) : (isProminent ? TVColors.clear : TVColors.borderMedium),
                     lineWidth: effectiveFocused ? 3.0 : 1.0
                 )
         )
         .scaleEffect(effectiveFocused ? 1.08 : 1.0)
         .shadow(
-            color: effectiveFocused ? TVColors.focusedShadowStrong : TVColors.clear,
+            color: effectiveFocused ? (isProminent ? TVColors.focusedShadowStrong : TVColors.focusedShadowColor) : TVColors.clear,
             radius: effectiveFocused ? 18 : 0,
             x: 0,
             y: effectiveFocused ? 4 : 0

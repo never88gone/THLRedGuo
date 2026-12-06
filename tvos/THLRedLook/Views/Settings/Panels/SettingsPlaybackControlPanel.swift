@@ -27,6 +27,7 @@ public struct SettingsPlaybackControlPanel: View {
             if let msg = noticeMessage {
                 noticeView(text: msg)
             }
+            appearanceCardView
             rateCardView
             remoteTouchCardView
             tipsView
@@ -36,27 +37,64 @@ public struct SettingsPlaybackControlPanel: View {
 
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("视频控制")
+            Text("外观与视频控制")
                 .font(.system(size: 38, weight: .bold))
-                .foregroundColor(TVColors.white)
-            Text("配置电视大屏端默认播放速率与起播偏好，设定后进入视频将默认生效。")
+                .foregroundColor(TVColors.textPrimary)
+            Text("切换 ROG 深浅外观色调，并配置电视大屏端默认播放速率与遥控触控偏好。")
                 .font(.system(size: 20))
-                .foregroundColor(TVColors.white.opacity(0.6))
+                .foregroundColor(TVColors.textSecondary)
         }
     }
 
     private func noticeView(text: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundColor(TVColors.green)
+                .foregroundColor(TVColors.successGreen)
             Text(text)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(TVColors.white)
+                .foregroundColor(TVColors.textPrimary)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(TVColors.green.opacity(0.2))
+        .background(TVColors.successGreen.opacity(0.14))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(TVColors.successGreen.opacity(0.35), lineWidth: 1))
         .cornerRadius(12)
+    }
+
+    private var appearanceCardView: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text("外观色调方案")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(TVColors.textPrimary)
+                Spacer()
+                Text("当前设置: \(store.appearanceMode.title)")
+                    .font(.system(size: 16))
+                    .foregroundColor(TVColors.textSecondary)
+            }
+
+            Text(store.appearanceMode.descriptionText)
+                .font(.system(size: 16))
+                .foregroundColor(TVColors.textSecondary)
+
+            HStack(spacing: 16) {
+                ForEach(TVAppearanceMode.allCases) { mode in
+                    let isSelected = store.appearanceMode == mode
+                    TVButton(
+                        title: mode.shortTitle,
+                        icon: isSelected ? "checkmark" : nil,
+                        isProminent: isSelected,
+                        accessibilityID: "settings.playback.appearance.\(mode.rawValue)"
+                    ) {
+                        selectAppearanceMode(mode)
+                    }
+                }
+            }
+        }
+        .padding(24)
+        .background(TVColors.surfaceCard)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
+        .cornerRadius(20)
     }
 
     private var rateCardView: some View {
@@ -66,7 +104,8 @@ public struct SettingsPlaybackControlPanel: View {
             rateButtonsRow
         }
         .padding(24)
-        .background(TVColors.surfaceCard.opacity(0.75))
+        .background(TVColors.surfaceCard)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
         .cornerRadius(20)
     }
 
@@ -74,18 +113,18 @@ public struct SettingsPlaybackControlPanel: View {
         HStack {
             Text("默认视频播放速率")
                 .font(.system(size: 24, weight: .bold))
-                .foregroundColor(TVColors.white)
+                .foregroundColor(TVColors.textPrimary)
             Spacer()
             Text("当前设置: \(formattedRate)")
                 .font(.system(size: 16))
-                .foregroundColor(TVColors.white.opacity(0.7))
+                .foregroundColor(TVColors.textSecondary)
         }
     }
 
     private var rateCardDescription: some View {
         Text("选择进入视频播放后默认使用的起播倍速。设定后无论从剧集详情、推荐流或离线列表起播，均以此速率播放。")
             .font(.system(size: 16))
-            .foregroundColor(TVColors.white.opacity(0.55))
+            .foregroundColor(TVColors.textSecondary)
     }
 
     private var rateButtonsRow: some View {
@@ -123,6 +162,11 @@ public struct SettingsPlaybackControlPanel: View {
         showNotice("轻触 Select 区域已设为「\(behavior.title)」")
     }
 
+    private func selectAppearanceMode(_ mode: TVAppearanceMode) {
+        store.setAppearanceMode(mode)
+        showNotice("外观色调已切换为「\(mode.title)」")
+    }
+
     private func showNotice(_ text: String) {
         withAnimation {
             noticeMessage = text
@@ -139,16 +183,16 @@ public struct SettingsPlaybackControlPanel: View {
             HStack {
                 Text("轻触 Select 区域行为")
                     .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                 Spacer()
                 Text("当前设置: \(store.remoteTouchBehavior.title)")
                     .font(.system(size: 16))
-                    .foregroundColor(TVColors.white.opacity(0.7))
+                    .foregroundColor(TVColors.textSecondary)
             }
 
             Text(store.remoteTouchBehavior.descriptionText)
                 .font(.system(size: 16))
-                .foregroundColor(TVColors.white.opacity(0.55))
+                .foregroundColor(TVColors.textSecondary)
 
             HStack(spacing: 16) {
                 ForEach(TVRemoteTapBehavior.allCases) { behavior in
@@ -165,7 +209,8 @@ public struct SettingsPlaybackControlPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard.opacity(0.75))
+        .background(TVColors.surfaceCard)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
         .cornerRadius(20)
     }
 
@@ -173,14 +218,15 @@ public struct SettingsPlaybackControlPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("使用说明")
                 .font(.system(size: 20, weight: .bold))
-                .foregroundColor(TVColors.white.opacity(0.9))
+                .foregroundColor(TVColors.textPrimary)
             Text("• 全场景生效：无论是从首页分类选剧、搜索结果、排行榜，还是离线下载列表中点击播放，均自动以您设置的默认速率起播。\n• 临时调速：播放中仍可随时按遥控器向下呼出倍速抽屉临时切换速率，不影响全局默认偏好。\n• 轻触控制区：隐藏控制栏时轻触遥控器中心触控区可按此设定呼出控制栏或调整进度；物理按下 Select 键始终呼出完整控制栏。")
                 .font(.system(size: 16))
-                .foregroundColor(TVColors.white.opacity(0.6))
+                .foregroundColor(TVColors.textSecondary)
                 .lineSpacing(6)
         }
         .padding(20)
-        .background(TVColors.white.opacity(0.04))
+        .background(TVColors.subtleSurface)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(TVColors.borderSubtle, lineWidth: 1))
         .cornerRadius(14)
     }
 }

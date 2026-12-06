@@ -278,6 +278,7 @@
 		FED1B9CB3893E2C2566BAE31 /* FilterSortSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A84427736900981C535864AA /* FilterSortSheet.swift */; };
 		PIP000042C00000100000001 /* TVPictureInPictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PIP000032C00000100000001 /* TVPictureInPictureTests.swift */; };
 		REL000102C00000100000001 /* ReleaseNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = REL000092C00000100000001 /* ReleaseNotesTests.swift */; };
+		ROG000022C00000100000001 /* TVThemeAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ROG000012C00000100000001 /* TVThemeAppearanceTests.swift */; };
 		REL000122C00000100000001 /* release.md in Resources */ = {isa = PBXBuildFile; fileRef = REL000112C00000100000001 /* release.md */; };
 		DD9A00022C00000100000002 /* DramaDownloadGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A00012C00000100000001 /* DramaDownloadGroup.swift */; };
 		DD9A00042C00000100000004 /* TVDownloadEpisodeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A00032C00000100000003 /* TVDownloadEpisodeButton.swift */; };
@@ -582,6 +583,7 @@
 		FF437E1A01D7EF476BE2D181 /* ActiveSourceCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActiveSourceCard.swift; sourceTree = "<group>"; };
 		PIP000032C00000100000001 /* TVPictureInPictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPictureInPictureTests.swift; sourceTree = "<group>"; };
 		REL000092C00000100000001 /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
+		ROG000012C00000100000001 /* TVThemeAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVThemeAppearanceTests.swift; sourceTree = "<group>"; };
 		REL000112C00000100000001 /* release.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = release.md; sourceTree = "<group>"; };
 		DD9A00012C00000100000001 /* DramaDownloadGroup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DramaDownloadGroup.swift; sourceTree = "<group>"; };
 		DD9A00032C00000100000003 /* TVDownloadEpisodeButton.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVDownloadEpisodeButton.swift; sourceTree = "<group>"; };
@@ -1137,6 +1139,7 @@
 				C1A3B602F4D3468399B31103 /* AccountPairingTests.swift */,
 				PIP000032C00000100000001 /* TVPictureInPictureTests.swift */,
 				REL000092C00000100000001 /* ReleaseNotesTests.swift */,
+				ROG000012C00000100000001 /* TVThemeAppearanceTests.swift */,
 				83ED37DCE4952B3E82C4DBD3 /* CENCDecoderTests.swift */,
 				9E1EEFA726D64CAC46CB01B5 /* LocalLibraryTests.swift */,
 				ADCC53A4B80992B7FB26447F /* ListLoadingTests.swift */,
@@ -1629,6 +1632,7 @@
 				C1A3B602F4D3468399B31104 /* AccountPairingTests.swift in Sources */,
 				PIP000042C00000100000001 /* TVPictureInPictureTests.swift in Sources */,
 				REL000102C00000100000001 /* ReleaseNotesTests.swift in Sources */,
+				ROG000022C00000100000001 /* TVThemeAppearanceTests.swift in Sources */,
 				3F654B7E4306B53376917E16 /* CENCDecoderTests.swift in Sources */,
 				CABD071B5C68D672495450B9 /* LocalLibraryTests.swift in Sources */,
 				90DA19CCFD6C5C493E36FED0 /* ListLoadingTests.swift in Sources */,

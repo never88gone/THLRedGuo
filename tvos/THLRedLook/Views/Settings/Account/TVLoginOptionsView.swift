@@ -76,22 +76,22 @@ public struct TVLoginOptionsView: View {
                         HStack(spacing: 16) {
                             Image(systemName: "qrcode.viewfinder")
                                 .font(.system(size: 28, weight: .bold))
-                                .foregroundColor(isOfficialFocused ? TVColors.white : (selectedMode == .officialQR ? TVColors.primary : TVColors.white.opacity(0.8)))
+                                .foregroundColor(isOfficialFocused ? TVColors.primary : (selectedMode == .officialQR ? TVColors.primary : TVColors.textSecondary))
                                 .frame(width: 36)
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("红果 App 扫码")
                                     .font(.system(size: 22, weight: isOfficialFocused || selectedMode == .officialQR ? .bold : .semibold))
-                                    .foregroundColor(isOfficialFocused ? TVColors.white : TVColors.textPrimary)
+                                    .foregroundColor(TVColors.textPrimary)
                                 Text("官方推荐 · 手机红果扫一扫")
                                     .font(.system(size: 14, weight: .regular))
-                                    .foregroundColor(isOfficialFocused ? TVColors.white.opacity(0.85) : TVColors.textSecondary)
+                                    .foregroundColor(TVColors.textSecondary)
                             }
                             Spacer()
                             if selectedMode == .officialQR {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 22, weight: .bold))
-                                    .foregroundColor(isOfficialFocused ? TVColors.white : TVColors.primaryHover)
+                                    .foregroundColor(TVColors.primary)
                             }
                         }
                         .padding(.horizontal, 22)
@@ -107,13 +107,13 @@ public struct TVLoginOptionsView: View {
                                                 endPoint: .bottomTrailing
                                             )
                                         )
-                                        : (selectedMode == .officialQR ? AnyShapeStyle(TVColors.white.opacity(0.10)) : AnyShapeStyle(TVColors.white.opacity(0.04)))
+                                        : (selectedMode == .officialQR ? AnyShapeStyle(TVColors.surfaceFocused) : AnyShapeStyle(TVColors.surfaceCard))
                                 )
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 18)
                                 .stroke(
-                                    isOfficialFocused ? TVColors.white : (selectedMode == .officialQR ? TVTheme.primary.opacity(0.6) : TVColors.white.opacity(0.08)),
+                                    isOfficialFocused ? TVColors.focusedBorderColor : (selectedMode == .officialQR ? TVTheme.primary.opacity(0.6) : TVColors.borderSubtle),
                                     lineWidth: isOfficialFocused ? 2.5 : 1.0
                                 )
                         )
@@ -138,22 +138,22 @@ public struct TVLoginOptionsView: View {
                         HStack(spacing: 16) {
                             Image(systemName: "iphone.and.arrow.forward")
                                 .font(.system(size: 28, weight: .bold))
-                                .foregroundColor(isHawFocused ? TVColors.white : (selectedMode == .hawQR ? TVColors.primary : TVColors.white.opacity(0.8)))
+                                .foregroundColor(isHawFocused ? TVColors.primary : (selectedMode == .hawQR ? TVColors.primary : TVColors.textSecondary))
                                 .frame(width: 36)
 
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("手机糖葫芦 Haw 扫码")
                                     .font(.system(size: 22, weight: isHawFocused || selectedMode == .hawQR ? .bold : .semibold))
-                                    .foregroundColor(isHawFocused ? TVColors.white : TVColors.textPrimary)
+                                    .foregroundColor(TVColors.textPrimary)
                                 Text("同一局域网内手机 Haw 快速授权")
                                     .font(.system(size: 14, weight: .regular))
-                                    .foregroundColor(isHawFocused ? TVColors.white.opacity(0.85) : TVColors.textSecondary)
+                                    .foregroundColor(TVColors.textSecondary)
                             }
                             Spacer()
                             if selectedMode == .hawQR {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 22, weight: .bold))
-                                    .foregroundColor(isHawFocused ? TVColors.white : TVColors.primaryHover)
+                                    .foregroundColor(TVColors.primary)
                             }
                         }
                         .padding(.horizontal, 22)
@@ -169,13 +169,13 @@ public struct TVLoginOptionsView: View {
                                                 endPoint: .bottomTrailing
                                             )
                                         )
-                                        : (selectedMode == .hawQR ? AnyShapeStyle(TVColors.white.opacity(0.10)) : AnyShapeStyle(TVColors.white.opacity(0.04)))
+                                        : (selectedMode == .hawQR ? AnyShapeStyle(TVColors.surfaceFocused) : AnyShapeStyle(TVColors.surfaceCard))
                                 )
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 18)
                                 .stroke(
-                                    isHawFocused ? TVColors.white : (selectedMode == .hawQR ? TVTheme.primary.opacity(0.6) : TVColors.white.opacity(0.08)),
+                                    isHawFocused ? TVColors.focusedBorderColor : (selectedMode == .hawQR ? TVTheme.primary.opacity(0.6) : TVColors.borderSubtle),
                                     lineWidth: isHawFocused ? 2.5 : 1.0
                                 )
                         )
@@ -198,7 +198,7 @@ public struct TVLoginOptionsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("操作指引")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(TVColors.white.opacity(0.5))
+                        .foregroundColor(TVColors.textMuted)
 
                     if selectedMode == .officialQR {
                         stepRow(number: "1", title: "打开手机【红果短剧】App")
@@ -212,7 +212,7 @@ public struct TVLoginOptionsView: View {
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(TVColors.white.opacity(0.04))
+                .background(TVColors.subtleSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 Spacer()
@@ -229,7 +229,7 @@ public struct TVLoginOptionsView: View {
                             Text(selectedMode == .officialQR && model.remaining > 0 ? "刷新 (\(model.remaining)s)" : "刷新二维码")
                                 .font(.system(size: 18, weight: .bold))
                         }
-                        .foregroundColor(isRefreshFocused ? TVColors.white : TVColors.textPrimary)
+                        .foregroundColor(TVColors.textPrimary)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 14)
                         .background(
@@ -237,13 +237,13 @@ public struct TVLoginOptionsView: View {
                                 .fill(
                                     isRefreshFocused
                                         ? AnyShapeStyle(LinearGradient(colors: [TVColors.buttonFocusedGradStart, TVColors.buttonFocusedGradEnd], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        : AnyShapeStyle(TVColors.white.opacity(0.08))
+                                        : AnyShapeStyle(TVColors.subtleSurfaceHigh)
                                 )
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 14)
                                 .stroke(
-                                    isRefreshFocused ? TVColors.white : TVColors.white.opacity(0.14),
+                                    isRefreshFocused ? TVColors.focusedBorderColor : TVColors.borderMedium,
                                     lineWidth: isRefreshFocused ? 2.5 : 1.0
                                 )
                         )
@@ -271,7 +271,7 @@ public struct TVLoginOptionsView: View {
                             Text("返回")
                                 .font(.system(size: 18, weight: .bold))
                         }
-                        .foregroundColor(isDismissFocused ? TVColors.white : TVColors.textPrimary)
+                        .foregroundColor(TVColors.textPrimary)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 14)
                         .background(
@@ -279,13 +279,13 @@ public struct TVLoginOptionsView: View {
                                 .fill(
                                     isDismissFocused
                                         ? AnyShapeStyle(LinearGradient(colors: [TVColors.buttonFocusedGradStart, TVColors.buttonFocusedGradEnd], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        : AnyShapeStyle(TVColors.white.opacity(0.08))
+                                        : AnyShapeStyle(TVColors.subtleSurfaceHigh)
                                 )
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 14)
                                 .stroke(
-                                    isDismissFocused ? TVColors.white : TVColors.white.opacity(0.14),
+                                    isDismissFocused ? TVColors.focusedBorderColor : TVColors.borderMedium,
                                     lineWidth: isDismissFocused ? 2.5 : 1.0
                                 )
                         )
@@ -392,7 +392,7 @@ public struct TVLoginOptionsView: View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(TVColors.white.opacity(0.1))
+                    .fill(TVColors.subtleSurfaceHigh)
                     .frame(width: 24, height: 24)
                 Text(number)
                     .font(.system(size: 13, weight: .bold))

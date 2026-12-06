@@ -24,21 +24,21 @@ public struct SettingsNavButton: View {
             HStack(spacing: 14) {
                 // 左侧选中条指示器（获焦时为纯白发光条，选中未获焦时为品牌红指示条，未选中时隐藏）
                 RoundedRectangle(cornerRadius: 2.5)
-                    .fill(isFocused ? TVColors.white : (isSelected ? TVTheme.primary : TVColors.clear))
+                    .fill(isFocused ? TVColors.pureWhite : (isSelected ? TVTheme.primary : TVColors.clear))
                     .frame(width: isFocused ? 5 : 4, height: isFocused ? 28 : 22)
 
                 Image(systemName: category.icon)
                     .font(.system(size: isFocused ? 26 : 24, weight: (isFocused || isSelected) ? .bold : .semibold))
-                    .foregroundColor(isFocused ? TVColors.white : (isSelected ? TVTheme.primary : TVColors.white.opacity(0.55)))
+                    .foregroundColor(isFocused ? TVColors.pureWhite : (isSelected ? TVTheme.primary : TVColors.textSecondary))
                     .frame(width: 32)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(category.title)
                         .font(.system(size: 24, weight: isFocused ? .heavy : (isSelected ? .bold : .medium)))
-                        .foregroundColor(isFocused ? TVColors.white : (isSelected ? TVColors.white : TVColors.white.opacity(0.72)))
+                        .foregroundColor(isFocused ? TVColors.pureWhite : (isSelected ? TVColors.textPrimary : TVColors.textSecondary))
                     Text(category.subtitle)
                         .font(.system(size: 16))
-                        .foregroundColor(isFocused ? TVColors.white.opacity(0.95) : (isSelected ? TVColors.white.opacity(0.75) : TVColors.white.opacity(0.45)))
+                        .foregroundColor(isFocused ? TVColors.pureWhite.opacity(0.92) : (isSelected ? TVColors.textSecondary : TVColors.textMuted))
                 }
 
                 Spacer()
@@ -46,7 +46,7 @@ public struct SettingsNavButton: View {
                 if isFocused {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 16, weight: .black))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.pureWhite)
                 } else if isSelected {
                     Circle()
                         .fill(TVTheme.primary)
@@ -60,15 +60,15 @@ public struct SettingsNavButton: View {
                     .fill(
                         isFocused
                             ? AnyShapeStyle(LinearGradient(colors: [TVTheme.primary, TVTheme.primaryHover], startPoint: .leading, endPoint: .trailing))
-                            : (isSelected ? AnyShapeStyle(TVColors.categorySelectedBg.opacity(0.92)) : AnyShapeStyle(TVColors.white.opacity(0.03)))
+                            : (isSelected ? AnyShapeStyle(TVColors.categorySelectedBg) : AnyShapeStyle(TVColors.subtleSurface))
                     )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(
                         isFocused
-                            ? TVColors.white
-                            : (isSelected ? TVTheme.primary.opacity(0.45) : TVColors.clear),
+                            ? TVColors.pureWhite.opacity(0.85)
+                            : (isSelected ? TVColors.borderMedium : TVColors.clear),
                         lineWidth: isFocused ? 3.0 : (isSelected ? 1.5 : 0)
                     )
             )
