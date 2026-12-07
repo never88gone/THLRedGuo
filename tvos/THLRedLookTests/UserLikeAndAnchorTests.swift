@@ -411,4 +411,37 @@ final class UserLikeAndAnchorTests: XCTestCase {
             .refresh
         )
     }
+
+    func testWatchEntryProgressLabelFormatsWatchTimestamp() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+
+        func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) throws -> Date {
+            let comps = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day, hour: hour, minute: minute)
+            return try XCTUnwrap(comps.date)
+        }
+
+        let now = try makeDate(year: 2026, month: 12, day: 7, hour: 14, minute: 0)
+        let drama = Drama(id: "watch_time_test", title: "测试短剧", episodes: 60)
+
+        let todayEntry = WatchEntry(drama: drama, episode: 12, position: 45, duration: 100, updatedAt: try makeDate(year: 2026, month: 12, day: 7, hour: 9, minute: 5))
+        XCTAssertEqual(todayEntry.progressPercent, 0.45, accuracy: 0.001)
+        XCTAssertEqual(todayEntry.progressLabel(relativeTo: now, calendar: calendar), "第 12 集 · 今天 09:05")
+
+        let yesterdayEntry = WatchEntry(drama: drama, episode: 8, position: 100, duration: 100, updatedAt: try makeDate(year: 2026, month: 12, day: 6, hour: 21, minute: 30))
+        XCTAssertEqual(yesterdayEntry.progressPercent, 1.0, accuracy: 0.001)
+        XCTAssertEqual(yesterdayEntry.progressLabel(relativeTo: now, calendar: calendar), "第 8 集 · 昨天 21:30")
+
+        let sameYearEntry = WatchEntry(drama: drama, episode: 3, position: 20, duration: 100, updatedAt: try makeDate(year: 2026, month: 11, day: 18, hour: 18, minute: 8))
+        XCTAssertEqual(sameYearEntry.progressLabel(relativeTo: now, calendar: calendar), "第 3 集 · 11-18 18:08")
+
+        let prevYearEntry = WatchEntry(drama: drama, episode: 1, position: 15, duration: 100, updatedAt: try makeDate(year: 2025, month: 12, day: 31, hour: 23, minute: 59))
+        XCTAssertEqual(prevYearEntry.progressLabel(relativeTo: now, calendar: calendar), "第 1 集 · 25-12-31 23:59")
+
+        let noEpisodeEntry = WatchEntry(drama: drama, episode: 0, position: 15, duration: 100, updatedAt: try makeDate(year: 2026, month: 12, day: 7, hour: 13, minute: 15))
+        XCTAssertEqual(noEpisodeEntry.progressLabel(relativeTo: now, calendar: calendar), "今天 13:15")
+
+        let invalidTimeEntry = WatchEntry(drama: drama, episode: 5, position: 50, duration: 100, updatedAt: Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(invalidTimeEntry.progressLabel(relativeTo: now, calendar: calendar), "第 5 集 · 看到 50%")
+    }
 }

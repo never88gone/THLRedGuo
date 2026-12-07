@@ -26,8 +26,44 @@ public struct WatchEntry: Identifiable, Hashable, Codable {
     }
 
     public var progressLabel: String {
+        progressLabel(relativeTo: Date())
+    }
+
+    public func formattedWatchTime(
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String? {
+        guard updatedAt.timeIntervalSince1970 > 0 else { return nil }
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: updatedAt)
+        guard let year = comps.year,
+              let month = comps.month,
+              let day = comps.day,
+              let hour = comps.hour,
+              let minute = comps.minute else { return nil }
+        let timeText = String(format: "%02d:%02d", hour, minute)
+        if calendar.isDate(updatedAt, inSameDayAs: now) {
+            return "今天 \(timeText)"
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(updatedAt, inSameDayAs: yesterday) {
+            return "昨天 \(timeText)"
+        }
+        if year == calendar.component(.year, from: now) {
+            return String(format: "%02d-%02d %@", month, day, timeText)
+        }
+        return String(format: "%02d-%02d-%02d %@", year % 100, month, day, timeText)
+    }
+
+    public func progressLabel(
+        relativeTo now: Date,
+        calendar: Calendar = .current
+    ) -> String {
         let ep = episode > 0 ? "第 \(episode) 集" : ""
+        if let watchTime = formattedWatchTime(relativeTo: now, calendar: calendar) {
+            return ep.isEmpty ? watchTime : "\(ep) · \(watchTime)"
+        }
         let pct = Int(progressPercent * 100)
-        return finished ? "\(ep) · 已播完" : "\(ep) · 看到 \(pct)%"
+        let status = finished ? "已播完" : "看到 \(pct)%"
+        return ep.isEmpty ? status : "\(ep) · \(status)"
     }
 }

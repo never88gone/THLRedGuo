@@ -74,6 +74,7 @@ struct DramaCardLabel: View {
                         .font(.system(size: 18, weight: .medium))
                         .foregroundColor(effectiveFocused ? TVTheme.primary : TVTheme.textMuted)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .padding(.horizontal, 6)
