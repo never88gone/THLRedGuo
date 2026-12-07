@@ -344,5 +344,11 @@ final class ListLoadingTests: XCTestCase {
     func testCatalogLoadingViewStoresCategoryName() {
         let view = TVCatalogLoadingView(categoryName: "漫剧")
         XCTAssertEqual(view.categoryName, "漫剧")
+
+        XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 0.0), 0.0, accuracy: 0.001)
+        XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 0.25), 1.0, accuracy: 0.001)
+        XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 3, cycleProgress: 0.25), 0.0, accuracy: 0.001)
+        XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 3, cycleProgress: 0.72), 1.0, accuracy: 0.001)
+        XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 1.0), 0.0, accuracy: 0.001)
     }
 }
