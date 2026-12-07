@@ -144,10 +144,25 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       unawaited(_player?.pause().catchError((Object _) {}) ?? Future<void>.value());
       return;
     }
-    if (state == AppLifecycleState.resumed &&
-        !_isDesktopHost &&
-        _isFullScreen) {
-      _scheduleSystemUi(force: true);
+    if (state == AppLifecycleState.resumed) {
+      if (!_isDesktopHost && _isFullScreen) {
+        _scheduleSystemUi(force: true);
+      }
+      if (Platform.isAndroid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          Future<void>.delayed(const Duration(milliseconds: 80), () {
+            final player = _player;
+            if (!mounted ||
+                _loading ||
+                _loadError != null ||
+                player is! LunaExoPlayer ||
+                player.state.playing) {
+              return;
+            }
+            unawaited(player.refreshPausedFrame());
+          });
+        });
+      }
     }
   }
 
@@ -707,9 +722,26 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                         ),
                       )
                     : player is LunaExoPlayer
-                    ? LunaExoVideoView(player: player)
+                    ? LunaExoVideoView(
+                        player: player,
+                        fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
+                        alignment: widget
+                            .store
+                            .playbackPreferences
+                            .videoScaleMode
+                            .alignment,
+                      )
                     : _video != null
-                    ? Video(controller: _video!, controls: NoVideoControls)
+                    ? Video(
+                        controller: _video!,
+                        fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
+                        alignment: widget
+                            .store
+                            .playbackPreferences
+                            .videoScaleMode
+                            .alignment,
+                        controls: NoVideoControls,
+                      )
                     : const SizedBox.shrink(),
               ),
               StreamBuilder<bool>(

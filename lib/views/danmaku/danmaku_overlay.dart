@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
@@ -154,22 +155,81 @@ class DanmakuOverlay extends StatefulWidget {
 }
 
 class _ActiveFlight {
-  const _ActiveFlight({required this.flight, required this.spawnScreenMs});
+  const _ActiveFlight({
+    required this.flight,
+    required this.spawnDisplayMs,
+    required this.initialElapsedMs,
+  });
 
   final DanmakuFlight flight;
-  final int spawnScreenMs;
+  final double spawnDisplayMs;
+  final int initialElapsedMs;
 }
 
-class _DanmakuOverlayState extends State<DanmakuOverlay> {
+class _DanmakuOverlayState extends State<DanmakuOverlay>
+    with TickerProviderStateMixin {
   DanmakuController? _controller;
   int _timelineRevision = -1;
-  int _lastPositionMs = -1;
   double _lastWidth = -1;
   int _lastRows = -1;
   double _lastFontSize = -1;
   TextScaler? _lastScaler;
+  double _displayClockMs = 0;
+  Duration? _lastTickElapsed;
+  late final Ticker _clockTicker;
+  late final ValueNotifier<bool> _movingNotifier = ValueNotifier<bool>(false);
   final Map<String, _ActiveFlight> _active = {};
   final Set<String> _retiredIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _clockTicker = createTicker(_handleClockTick);
+    widget.controller.addListener(_syncClockTicker);
+    _syncClockTicker();
+  }
+
+  @override
+  void didUpdateWidget(DanmakuOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_syncClockTicker);
+      widget.controller.addListener(_syncClockTicker);
+    }
+    _syncClockTicker();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncClockTicker);
+    _clockTicker.dispose();
+    _movingNotifier.dispose();
+    super.dispose();
+  }
+
+  void _handleClockTick(Duration elapsed) {
+    final prev = _lastTickElapsed;
+    _lastTickElapsed = elapsed;
+    if (prev == null || !widget.controller.moving || !widget.controller.visible) {
+      return;
+    }
+    final deltaMs = (elapsed - prev).inMicroseconds / 1000.0;
+    if (deltaMs > 0) {
+      _displayClockMs += deltaMs;
+    }
+  }
+
+  void _syncClockTicker() {
+    final shouldRun = widget.controller.visible && widget.controller.moving;
+    _movingNotifier.value = shouldRun;
+    if (shouldRun && !_clockTicker.isActive) {
+      _lastTickElapsed = Duration.zero;
+      _clockTicker.start();
+    } else if (!shouldRun && _clockTicker.isActive) {
+      _clockTicker.stop();
+      _lastTickElapsed = null;
+    }
+  }
 
   void _resetSchedule() {
     _active.clear();
@@ -198,7 +258,6 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
   }) {
     if (!identical(_controller, controller) ||
         _timelineRevision != controller.timelineRevision ||
-        controller.positionMs < _lastPositionMs ||
         _lastWidth != width ||
         _lastRows != rows ||
         _lastFontSize != fontSize ||
@@ -209,13 +268,14 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
       _lastRows = rows;
       _lastFontSize = fontSize;
       _lastScaler = scaler;
+      _displayClockMs = controller.effectiveScreenMs.toDouble();
+      _lastTickElapsed = _clockTicker.isActive ? Duration.zero : null;
       _resetSchedule();
     }
-    _lastPositionMs = controller.positionMs;
 
-    final screenMs = controller.effectiveScreenMs;
+    final nowClockMs = _displayClockMs;
     _active.removeWhere((id, entry) {
-      if (screenMs >= entry.spawnScreenMs + entry.flight.durationMs) {
+      if (nowClockMs >= entry.spawnDisplayMs + entry.flight.durationMs) {
         _retiredIds.add(id);
         return true;
       }
@@ -251,14 +311,14 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
 
       final text = _formatDanmakuText(item.text);
       final size = _measureText(text, style, scaler).ceilToDouble() + 8;
-      final spawnScreenMs = screenMs - elapsedOffsetMs;
+      final spawnDisplayMs = nowClockMs - elapsedOffsetMs;
 
       final laneLatest = List<_ActiveFlight?>.filled(laneCount, null);
       for (final active in _active.values) {
         final lane = active.flight.lane;
         if (lane < 0 || lane >= laneCount) continue;
         final current = laneLatest[lane];
-        if (current == null || active.spawnScreenMs > current.spawnScreenMs) {
+        if (current == null || active.spawnDisplayMs > current.spawnDisplayMs) {
           laneLatest[lane] = active;
         }
       }
@@ -271,7 +331,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
           bestLane = l;
           break;
         }
-        final gapMs = spawnScreenMs - prev.spawnScreenMs;
+        final gapMs = (spawnDisplayMs - prev.spawnDisplayMs).round();
         if (gapMs >= prev.flight.durationMs) {
           bestLane = l;
           break;
@@ -297,7 +357,8 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
 
       _active[item.id] = _ActiveFlight(
         flight: DanmakuFlight(item, text, bestLane, size, durationMs),
-        spawnScreenMs: spawnScreenMs,
+        spawnDisplayMs: spawnDisplayMs,
+        initialElapsedMs: elapsedOffsetMs.clamp(0, durationMs),
       );
     }
   }
@@ -370,7 +431,6 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
                       style: style,
                       scaler: scaler,
                     );
-                    final screenMs = controller.effectiveScreenMs;
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -384,10 +444,9 @@ class _DanmakuOverlayState extends State<DanmakuOverlay> {
                             child: _DanmakuMotion(
                               flight: active.flight,
                               width: width,
-                              screenMs: screenMs,
-                              spawnScreenMs: active.spawnScreenMs,
-                              moving: controller.moving,
-                              revision: controller.motionRevision,
+                              initialElapsedMs: active.initialElapsedMs,
+                              movingListenable: _movingNotifier,
+                              timelineRevision: controller.timelineRevision,
                               style: style,
                               scaler: scaler,
                             ),
@@ -409,19 +468,17 @@ class _DanmakuMotion extends StatefulWidget {
   const _DanmakuMotion({
     required this.flight,
     required this.width,
-    required this.screenMs,
-    required this.spawnScreenMs,
-    required this.moving,
-    required this.revision,
+    required this.initialElapsedMs,
+    required this.movingListenable,
+    required this.timelineRevision,
     required this.style,
     required this.scaler,
   });
   final DanmakuFlight flight;
   final double width;
-  final int screenMs;
-  final int spawnScreenMs;
-  final bool moving;
-  final int revision;
+  final int initialElapsedMs;
+  final ValueNotifier<bool> movingListenable;
+  final int timelineRevision;
   final TextStyle style;
   final TextScaler scaler;
 
@@ -436,51 +493,69 @@ class _DanmakuMotionState extends State<_DanmakuMotion>
   @override
   void initState() {
     super.initState();
-    _sync();
+    widget.movingListenable.addListener(_handleMovingChanged);
+    _initMotion();
   }
 
   @override
   void didUpdateWidget(_DanmakuMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final elapsedNow = (widget.screenMs - widget.spawnScreenMs).clamp(0, widget.flight.durationMs);
-    final elapsedAnimated = (_motion.value * widget.flight.durationMs).round();
-    final needResync = oldWidget.revision != widget.revision ||
-        oldWidget.moving != widget.moving ||
+    if (!identical(oldWidget.movingListenable, widget.movingListenable)) {
+      oldWidget.movingListenable.removeListener(_handleMovingChanged);
+      widget.movingListenable.addListener(_handleMovingChanged);
+    }
+    final geometryOrTimelineChanged =
+        oldWidget.timelineRevision != widget.timelineRevision ||
         oldWidget.width != widget.width ||
-        oldWidget.spawnScreenMs != widget.spawnScreenMs ||
         oldWidget.flight.width != widget.flight.width ||
+        oldWidget.flight.item.id != widget.flight.item.id ||
         oldWidget.flight.item.timeMs != widget.flight.item.timeMs ||
-        oldWidget.flight.durationMs != widget.flight.durationMs ||
-        (!_motion.isAnimating && widget.moving) ||
-        (elapsedNow - elapsedAnimated).abs() > 450;
-    if (needResync) {
-      _sync();
+        oldWidget.flight.durationMs != widget.flight.durationMs;
+    if (geometryOrTimelineChanged) {
+      _initMotion();
+    } else {
+      _handleMovingChanged();
     }
     if (oldWidget.style != widget.style || oldWidget.scaler != widget.scaler) {
       setState(() {});
     }
   }
 
-  void _sync() {
+  void _handleMovingChanged() {
+    if (!widget.movingListenable.value) {
+      _motion.stop();
+    } else {
+      _resumeMotion();
+    }
+  }
+
+  void _initMotion() {
     _motion.stop();
     final lifetime = widget.flight.durationMs;
-    final elapsed = (widget.screenMs - widget.spawnScreenMs).clamp(
-      0,
+    final elapsed = widget.initialElapsedMs.clamp(0, lifetime);
+    _motion.value = lifetime > 0 ? elapsed / lifetime : 1.0;
+    if (widget.movingListenable.value) {
+      _resumeMotion();
+    }
+  }
+
+  void _resumeMotion() {
+    if (_motion.isAnimating || _motion.value >= 1.0) return;
+    final lifetime = widget.flight.durationMs;
+    final remainingMs = ((1.0 - _motion.value) * lifetime).round().clamp(
+      1,
       lifetime,
     );
-    _motion.value = elapsed / lifetime;
-    if (widget.moving && elapsed < lifetime) {
-      final step = (lifetime - elapsed).clamp(1, 750);
-      _motion.animateTo(
-        (elapsed + step) / lifetime,
-        duration: Duration(milliseconds: step),
-        curve: Curves.linear,
-      );
-    }
+    _motion.animateTo(
+      1.0,
+      duration: Duration(milliseconds: remainingMs),
+      curve: Curves.linear,
+    );
   }
 
   @override
   void dispose() {
+    widget.movingListenable.removeListener(_handleMovingChanged);
     _motion.dispose();
     super.dispose();
   }

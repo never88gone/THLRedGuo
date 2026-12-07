@@ -32,10 +32,6 @@ class DanmakuController extends ChangeNotifier {
   int dataRevision = 0;
   int timelineRevision = 0;
   List<DanmakuItem> items = const [];
-  DateTime? _anchorTime;
-  int _anchorPosition = 0;
-  double _anchorRate = 1;
-  bool _anchorMoving = false;
   bool _hasSyncedScreenClock = false;
   double _screenMsExact = 0;
 
@@ -112,21 +108,11 @@ class DanmakuController extends ChangeNotifier {
     final previousPositionMs = positionMs;
     final nextPosition = position.inMilliseconds.clamp(0, danmakuMaxDurationMs);
     final nextDuration = duration.inMilliseconds;
-    final elapsed = _anchorTime == null
-        ? 0
-        : _now()
-              .difference(_anchorTime!)
-              .inMilliseconds
-              .clamp(0, danmakuMaxDurationMs);
-    final expected =
-        _anchorPosition + (_anchorMoving ? elapsed * _anchorRate : 0);
-    final drift = !_seeking && (nextPosition - expected).abs() > 600;
     final durationChanged = nextDuration != durationMs && durationMs > 0;
+    final backwardJump = positionMs - nextPosition > 300;
     final jumped =
         !_seeking &&
-        (discontinuity ||
-            nextPosition < positionMs ||
-            nextPosition - positionMs > 2000);
+        (discontinuity || backwardJump || nextPosition - positionMs > 2000);
     if (durationChanged) {
       _cancel();
       _pages.clear();
@@ -136,10 +122,11 @@ class DanmakuController extends ChangeNotifier {
       _cancel();
     }
     if (!_seeking) {
-      positionMs = nextPosition;
       if (durationChanged || jumped || !_hasSyncedScreenClock) {
+        positionMs = nextPosition;
         _resetScreenClock(nextPosition, invalidateTimeline: true);
       } else if (nextPosition > previousPositionMs) {
+        positionMs = nextPosition;
         final advanceRate = previousRate > 0 ? previousRate : 1.0;
         _screenMsExact += (nextPosition - previousPositionMs) / advanceRate;
         screenMs = _screenMsExact.round();
@@ -157,8 +144,7 @@ class DanmakuController extends ChangeNotifier {
       _cancel();
       timelineRevision++;
     }
-    if (drift ||
-        jumped ||
+    if (jumped ||
         durationChanged ||
         wasVisible != visible ||
         wasMoving != moving) {
@@ -170,11 +156,14 @@ class DanmakuController extends ChangeNotifier {
 
   void beginSeek() {
     if (_closed) return;
+    final alreadySeeking = _seeking;
     _cancel();
     _seeking = true;
-    timelineRevision++;
-    _resetMotion();
-    notifyListeners();
+    if (!alreadySeeking) {
+      timelineRevision++;
+      _resetMotion();
+      notifyListeners();
+    }
   }
 
   void endSeek(Duration position) {
@@ -205,10 +194,6 @@ class DanmakuController extends ChangeNotifier {
 
   void _resetMotion() {
     motionRevision++;
-    _anchorTime = _now();
-    _anchorPosition = positionMs;
-    _anchorRate = rate;
-    _anchorMoving = moving;
   }
 
   void _cancel() {

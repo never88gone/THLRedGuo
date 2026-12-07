@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/pages/settings/player_fill_settings_page.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
@@ -60,6 +61,58 @@ class PlaybackSettingsPage extends StatelessWidget {
     );
     if (selected != null && context.mounted) {
       final updated = store.playbackPreferences.copyWith(quality: selected);
+      await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+    }
+  }
+
+  Future<void> _chooseVideoScaleMode(BuildContext context) async {
+    final current = store.playbackPreferences.videoScaleMode;
+    final selected = await showModalBottomSheet<PlayerVideoScaleMode>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '画面显示方式',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              for (var i = 0; i < PlayerVideoScaleMode.values.length; i++)
+                SettingsTile(
+                  key: ValueKey(
+                    'video-scale-option-${PlayerVideoScaleMode.values[i].name}',
+                  ),
+                  autofocus: PlayerVideoScaleMode.values[i] == current,
+                  title: Text(PlayerVideoScaleMode.values[i].label),
+                  subtitle: Text(PlayerVideoScaleMode.values[i].description),
+                  trailing: current == PlayerVideoScaleMode.values[i]
+                      ? const Icon(
+                          Icons.check_rounded,
+                          color: AppColors.hongguoRed,
+                        )
+                      : null,
+                  onTap: () =>
+                      Navigator.pop(context, PlayerVideoScaleMode.values[i]),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected != null && context.mounted) {
+      final updated = store.playbackPreferences.copyWith(
+        videoScaleMode: selected,
+      );
       await saveUserChange(context, () => store.setPlaybackPreferences(updated));
     }
   }
@@ -174,6 +227,14 @@ class PlaybackSettingsPage extends StatelessWidget {
                             builder: (_) => PlayerFillSettingsPage(store: store),
                           ),
                         ),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      SettingsTile(
+                        key: const ValueKey('playback-settings-video-scale-entry'),
+                        leading: const Icon(Icons.fit_screen_rounded),
+                        title: const Text('画面显示方式'),
+                        subtitle: Text(prefs.videoScaleMode.label),
+                        onTap: () => _chooseVideoScaleMode(context),
                       ),
                       if (!isTv) ...[
                         const Divider(height: 1, indent: 56),

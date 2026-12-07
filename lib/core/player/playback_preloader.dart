@@ -66,11 +66,36 @@ class PlaybackPreloader extends ChangeNotifier {
       for (final entry in plan.headers.entries) {
         request.headers.set(entry.key, entry.value);
       }
-      request.headers.set('Range', 'bytes=0-65535');
+      request.headers.set('Range', 'bytes=0-524287');
       final response = await request.close().timeout(
-        const Duration(seconds: 3),
+        const Duration(seconds: 4),
       );
-      await response.drain<void>().timeout(const Duration(seconds: 2));
+      const maxWarmupBytes = 512 * 1024;
+      var received = 0;
+      final done = Completer<void>();
+      late final StreamSubscription<List<int>> sub;
+      sub = response.listen(
+        (chunk) {
+          received += chunk.length;
+          if (received >= maxWarmupBytes && !done.isCompleted) {
+            unawaited(sub.cancel());
+            done.complete();
+          }
+        },
+        onError: (_) {
+          if (!done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+      await done.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () async {
+          await sub.cancel();
+        },
+      );
     } catch (_) {
     } finally {
       client?.close(force: true);

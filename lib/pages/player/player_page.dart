@@ -1431,11 +1431,16 @@ class PlayerScreenState extends State<PlayerScreen>
       _preloader.pause();
       return;
     }
-    if (!PlaybackPreloader.shouldPrepare(
-      duration: state.duration,
-      position: state.position,
-      rate: _speed,
-    )) {
+    final shouldShortPrepare =
+        state.duration > Duration.zero &&
+        state.duration <= const Duration(seconds: 90) &&
+        state.position.inMilliseconds * 2 >= state.duration.inMilliseconds;
+    if (!shouldShortPrepare &&
+        !PlaybackPreloader.shouldPrepare(
+          duration: state.duration,
+          position: state.position,
+          rate: _speed,
+        )) {
       _preloader.pause();
       return;
     }
@@ -1560,6 +1565,28 @@ class PlayerScreenState extends State<PlayerScreen>
       }
     }
     _applyLifecycleVisibility();
+    if (Platform.isAndroid && state == AppLifecycleState.resumed) {
+      _scheduleAndroidPausedFrameRefresh();
+    }
+  }
+
+  void _scheduleAndroidPausedFrameRefresh() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 80), () {
+        final player = _player;
+        if (!mounted ||
+            _closed ||
+            !_foreground ||
+            _loading ||
+            _error != null ||
+            _playIntent ||
+            player is! LunaExoPlayer ||
+            player.state.playing) {
+          return;
+        }
+        unawaited(player.refreshPausedFrame());
+      });
+    });
   }
 
   void _queueRecovery({bool force = false}) {
@@ -1785,6 +1812,7 @@ class PlayerScreenState extends State<PlayerScreen>
   Future<void> _captureTransitionSnapshot(int nextIndex) async {
     if (_closed ||
         !mounted ||
+        !_preferences.episodeTransition ||
         widget.videoBuilder != null ||
         _openedIndex < 0) {
       return;
@@ -2005,6 +2033,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _preloader.clear();
     final isEpisodeSwitch =
         recoveryAction == null && (_openedIndex >= 0 || _plan != null);
+    final nextDirection = index >= _index ? 1 : -1;
     final previousOpenedIndex = _openedIndex;
     final ticket = ++_generation;
     if (isEpisodeSwitch && previousOpenedIndex >= 0) {
@@ -2049,6 +2078,9 @@ class PlayerScreenState extends State<PlayerScreen>
       _index = index;
       _loading = !isEpisodeSwitch && !isSeamlessAdvance && warmed == null;
       _switchingEpisode = isEpisodeSwitch;
+      if (isEpisodeSwitch) {
+        _transitionDirection = nextDirection;
+      }
       _switchingSlowHint = false;
       _error = null;
       _localFailure = false;
@@ -2865,6 +2897,7 @@ class PlayerScreenState extends State<PlayerScreen>
         : maxDuration > Duration.zero && desired > maxDuration
         ? maxDuration
         : desired;
+    if (target == _player.state.position) return;
     unawaited(_seekTo(target));
   }
 
@@ -3411,8 +3444,11 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _videoPane(BuildContext context, {double topPadding = 0.0}) {
+    final scaleMode = _preferences.videoScaleMode;
     return PlayerViewportView(
       topPadding: topPadding,
+      videoFit: scaleMode.boxFit,
+      videoAlignment: scaleMode.alignment,
       television: _television,
       fullscreen: _showFullscreen,
       pictureInPictureVisible: _pictureInPictureVisible,
@@ -3457,6 +3493,7 @@ class PlayerScreenState extends State<PlayerScreen>
       transitionSnapshot: _transitionSnapshot,
       transitionSnapshotVisible: _transitionSnapshotVisible,
       transitionDirection: _transitionDirection,
+      switchingEpisode: _switchingEpisode,
       switchingSlowHint: _switchingSlowHint,
       allowOnlineFallback: widget.allowOnlineFallback,
       localOnly: widget.localOnly,
