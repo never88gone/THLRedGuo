@@ -3,9 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
-import 'package:THLRedLook/views/common/widgets.dart';
 
-/// 首页数据加载动画视图（拟真短剧网格扫光骨架屏 + 居中律动胶囊徽章）
+/// 首页数据加载动画视图（居中简约小人走动循环动画，无遮挡浮层）
 class HomeLoadingView extends StatefulWidget {
   const HomeLoadingView({
     super.key,
@@ -31,7 +30,7 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1450),
+      duration: const Duration(milliseconds: 900),
     )..repeat();
   }
 
@@ -45,369 +44,262 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final baseCardColor = isDark
-        ? AppColors.darkCard
-        : AppColors.lightSurface;
-    final skeletonSurface = isDark
-        ? AppColors.darkSurfaceHighest
-        : AppColors.lightSurfaceHigh;
-    final skeletonHighlight = isDark
+    final bodyColor = isDark
+        ? AppColors.textPrimaryDark
+        : AppColors.textPrimaryLight;
+    final backLimbColor = isDark
+        ? AppColors.textSecondaryDark
+        : AppColors.textSecondaryLight;
+    final groundColor = isDark
         ? AppColors.darkBorder
-        : AppColors.lightSurface;
-    final skeletonBorder = isDark
-        ? AppColors.darkBorderSubtle
-        : AppColors.lightBorderSubtle;
-    final badgeBg = isDark
-        ? AppColors.darkSurfaceElevated.withValues(alpha: 0.94)
-        : AppColors.lightSurface.withValues(alpha: 0.95);
-    final badgeBorder = isDark
-        ? AppColors.darkBorder
-        : AppColors.lightBorderSubtle;
+        : AppColors.lightBorder;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final padding = widget.television
-            ? 18.0
-            : (constraints.maxWidth < 600 ? 16.0 : 24.0);
-        final availableWidth = math.max(
-          120.0,
-          constraints.maxWidth - 2 * padding,
-        );
-        final columns = widget.television
-            ? ((constraints.maxWidth - 36) / 150).floor().clamp(1, 8)
-            : (availableWidth < 600
-                  ? 3
-                  : (availableWidth / 180).floor().clamp(4, 9));
-        final spacing = widget.television
-            ? 14.0
-            : (availableWidth < 600 ? 10.0 : 18.0);
-        final tileWidth = (availableWidth - (columns - 1) * spacing) / columns;
-        final delegate = widget.television
-            ? SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: spacing,
-                mainAxisExtent: DramaTile.extentFor(context, tileWidth - 14) + 14,
-              )
-            : dramaGridDelegate(context, availableWidth);
-        final itemCount = columns * 3;
-
-        return AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final t = _controller.value;
-            final sweep = -0.75 + t * 2.5;
-            final pulseScale = 1.0 + 0.34 * t;
-            final pulseOpacity = (1.0 - t).clamp(0.0, 1.0) * 0.38;
-            final shuttlePos =
-                0.5 - 0.5 * math.cos(t * 2 * math.pi); // 0 -> 1 -> 0
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1. 底层扫光骨架网格（严密对齐真实短剧卡片比例）
-                IgnorePointer(
-                  child: ClipRect(
-                    child: GridView.builder(
-                      key: const ValueKey('home-loading-skeleton-grid'),
-                      padding: EdgeInsets.fromLTRB(padding, 4, padding, 16),
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: delegate,
-                      itemCount: itemCount,
-                      itemBuilder: (_, index) {
-                        final phase = (t + (index % columns) * 0.08 +
-                                (index ~/ columns) * 0.12) %
-                            1.0;
-                        final breathe =
-                            0.82 + 0.18 * math.sin(phase * math.pi);
-                        return Opacity(
-                          opacity: 0.72 * breathe,
-                          child: _SkeletonDramaCard(
-                            sweep: sweep,
-                            cardColor: baseCardColor,
-                            surfaceColor: skeletonSurface,
-                            highlightColor: skeletonHighlight,
-                            borderColor: skeletonBorder,
-                          ),
-                        );
-                      },
-                    ),
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedBuilder(
+              key: const ValueKey('home-loading-walker'),
+              animation: _controller,
+              builder: (context, _) {
+                return CustomPaint(
+                  size: Size(
+                    widget.television ? 136 : 112,
+                    widget.television ? 100 : 84,
                   ),
-                ),
-
-                // 2. 底部渐隐遮罩，增强居中加载提示层次感
-                IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(0, -0.14),
-                        radius: 0.9,
-                        colors: [
-                          theme.scaffoldBackgroundColor.withValues(alpha: 0.56),
-                          theme.scaffoldBackgroundColor.withValues(alpha: 0.12),
-                          AppColors.transparent,
-                        ],
-                      ),
-                    ),
+                  painter: _WalkingCharacterPainter(
+                    progress: _controller.value,
+                    bodyColor: bodyColor,
+                    backLimbColor: backLimbColor,
+                    accentColor: AppColors.hongguoRed,
+                    accentLightColor: AppColors.hongguoRedLight,
+                    groundColor: groundColor,
                   ),
-                ),
-
-                // 3. 居中悬浮品牌动效加载胶囊
-                Align(
-                  alignment: const Alignment(0, -0.14),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Container(
-                      key: const ValueKey('home-loading-card'),
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
-                      decoration: BoxDecoration(
-                        color: badgeBg,
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: badgeBorder),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.hongguoRed.withValues(
-                              alpha: isDark ? 0.16 : 0.09,
-                            ),
-                            blurRadius: 28,
-                            offset: const Offset(0, 12),
-                          ),
-                          BoxShadow(
-                            color: AppColors.black.withValues(
-                              alpha: isDark ? 0.45 : 0.08,
-                            ),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 60,
-                            height: 60,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Transform.scale(
-                                  scale: pulseScale,
-                                  child: Container(
-                                    width: 44,
-                                    height: 44,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: AppColors.hongguoRed.withValues(
-                                          alpha: pulseOpacity,
-                                        ),
-                                        width: 2.2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        AppColors.hongguoRedLight,
-                                        AppColors.hongguoRed,
-                                        AppColors.hongguoOrange,
-                                      ],
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.hongguoRed.withValues(
-                                          alpha: 0.35,
-                                        ),
-                                        blurRadius: 12,
-                                        offset: const Offset(0, 4),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: List.generate(4, (barIndex) {
-                                      final wave = math.sin(
-                                        t * 2 * math.pi + barIndex * 0.9,
-                                      );
-                                      final barHeight = 8.0 + (wave + 1) * 5.0;
-                                      return Container(
-                                        width: 3,
-                                        height: barHeight,
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 1.4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(2),
-                                        ),
-                                      );
-                                    }),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            widget.loadingMessage ?? '正在加载精选短剧...',
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: widget.television ? 17 : 15,
-                              fontWeight: FontWeight.w700,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            widget.loadingHint ?? '正在连接短剧数据源，请稍候片刻',
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: widget.television ? 14 : 12.5,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          _ShuttleTrackBar(
-                            progress: shuttlePos,
-                            trackColor: skeletonSurface,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            Text(
+              widget.loadingMessage ?? '正在加载精选短剧...',
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: widget.television ? 18 : 15,
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.loadingHint ?? '正在连接短剧数据源，请稍候片刻',
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: widget.television ? 14.5 : 13,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _SkeletonDramaCard extends StatelessWidget {
-  const _SkeletonDramaCard({
-    required this.sweep,
-    required this.cardColor,
-    required this.surfaceColor,
-    required this.highlightColor,
-    required this.borderColor,
-  });
-
-  final double sweep;
-  final Color cardColor;
-  final Color surfaceColor;
-  final Color highlightColor;
-  final Color borderColor;
-
-  LinearGradient _shimmerGradient() {
-    return LinearGradient(
-      begin: Alignment(sweep - 0.65, -0.35),
-      end: Alignment(sweep + 0.65, 0.35),
-      colors: [surfaceColor, highlightColor, surfaceColor],
-      stops: const [0.0, 0.5, 1.0],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final gradient = _shimmerGradient();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor, width: 0.8),
-              gradient: gradient,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FractionallySizedBox(
-          widthFactor: 0.84,
-          child: Container(
-            height: 12,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              gradient: gradient,
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        FractionallySizedBox(
-          widthFactor: 0.48,
-          child: Container(
-            height: 10,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
-              gradient: gradient,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ShuttleTrackBar extends StatelessWidget {
-  const _ShuttleTrackBar({
+class _WalkingCharacterPainter extends CustomPainter {
+  const _WalkingCharacterPainter({
     required this.progress,
-    required this.trackColor,
+    required this.bodyColor,
+    required this.backLimbColor,
+    required this.accentColor,
+    required this.accentLightColor,
+    required this.groundColor,
   });
 
   final double progress;
-  final Color trackColor;
+  final Color bodyColor;
+  final Color backLimbColor;
+  final Color accentColor;
+  final Color accentLightColor;
+  final Color groundColor;
 
   @override
-  Widget build(BuildContext context) {
-    const trackWidth = 136.0;
-    const indicatorWidth = 46.0;
-    final left = (trackWidth - indicatorWidth) * progress.clamp(0.0, 1.0);
-    return Container(
-      width: trackWidth,
-      height: 4,
-      decoration: BoxDecoration(
-        color: trackColor,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: left,
-            top: 0,
-            bottom: 0,
-            width: indicatorWidth,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(2),
-                gradient: const LinearGradient(
-                  colors: [
-                    AppColors.hongguoRed,
-                    AppColors.hongguoRedLight,
-                    AppColors.hongguoAmber,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+  void paint(Canvas canvas, Size size) {
+    final s = size.height / 84.0;
+    final phase = progress * 2 * math.pi;
+    final groundY = size.height - 10 * s;
+    final centerX = size.width * 0.5;
+
+    // 1. 地面与向后滑移的步频短线，呈现真实前行位移感
+    final groundPaint = Paint()
+      ..color = groundColor
+      ..strokeWidth = 1.6 * s
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(centerX - 42 * s, groundY),
+      Offset(centerX + 42 * s, groundY),
+      groundPaint,
     );
+
+    final stepDashPaint = Paint()
+      ..color = accentColor.withValues(alpha: 0.45)
+      ..strokeWidth = 2.0 * s
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 3; i++) {
+      final offset = (progress + i / 3.0) % 1.0;
+      final dashX = centerX + 34 * s - offset * 68 * s;
+      final alpha = math.sin(offset * math.pi).clamp(0.0, 1.0);
+      stepDashPaint.color = accentColor.withValues(alpha: 0.55 * alpha);
+      canvas.drawLine(
+        Offset(dashX, groundY + 4.5 * s),
+        Offset(dashX - 7 * s, groundY + 4.5 * s),
+        stepDashPaint,
+      );
+    }
+
+    // 2. 步态上下起伏 & 前倾重心
+    final bounce = (1.0 - math.cos(phase * 2)) * 1.8 * s;
+    final hip = Offset(centerX, groundY - 24 * s - bounce);
+    final shoulder = Offset(centerX + 2.5 * s, hip.dy - 19 * s);
+    final headCenter = Offset(shoulder.dx + 2 * s, shoulder.dy - 11.5 * s);
+
+    // 脚下随起伏轻微缩放的投影
+    final shadowScale = 1.0 - bounce / (12 * s);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(centerX, groundY + 1.5 * s),
+        width: 24 * s * shadowScale,
+        height: 4.2 * s * shadowScale,
+      ),
+      Paint()..color = groundColor.withValues(alpha: 0.35),
+    );
+
+    void drawLeg(double legPhase, Color color) {
+      final swing = math.sin(legPhase);
+      final lift = math.max(0.0, -math.cos(legPhase));
+      final knee = Offset(
+        hip.dx + swing * 8.5 * s + lift * 3.0 * s,
+        hip.dy + 12.0 * s - lift * 3.5 * s,
+      );
+      final footLift = math.max(0.0, math.sin(legPhase - 0.8));
+      final foot = Offset(
+        hip.dx + swing * 15.5 * s - (swing < 0 ? 2.0 * s : 0),
+        (groundY - 1.5 * s - footLift * 6.5 * s).clamp(hip.dy + 14 * s, groundY - 1.2 * s),
+      );
+      final legPaint = Paint()
+        ..color = color
+        ..strokeWidth = 4.6 * s
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+      final path = Path()
+        ..moveTo(hip.dx, hip.dy)
+        ..lineTo(knee.dx, knee.dy)
+        ..lineTo(foot.dx, foot.dy);
+      canvas.drawPath(path, legPaint);
+      // 小红鞋尖点缀
+      canvas.drawLine(
+        foot,
+        Offset(foot.dx + 4.5 * s, foot.dy),
+        Paint()
+          ..color = accentColor
+          ..strokeWidth = 4.4 * s
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    void drawArm(double armPhase, Color color) {
+      final swing = math.sin(armPhase);
+      final elbow = Offset(
+        shoulder.dx + swing * 7.5 * s,
+        shoulder.dy + 9.5 * s,
+      );
+      final hand = Offset(
+        elbow.dx + swing * 5.0 * s + 3.5 * s,
+        elbow.dy + 7.5 * s - math.max(0.0, swing) * 2.5 * s,
+      );
+      final armPaint = Paint()
+        ..color = color
+        ..strokeWidth = 3.8 * s
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+      final path = Path()
+        ..moveTo(shoulder.dx, shoulder.dy)
+        ..lineTo(elbow.dx, elbow.dy)
+        ..lineTo(hand.dx, hand.dy);
+      canvas.drawPath(path, armPaint);
+    }
+
+    // 后侧手脚（稍微减弱色阶体现前后层次）
+    drawArm(phase, backLimbColor);
+    drawLeg(phase + math.pi, backLimbColor);
+
+    // 飘逸赤红小围巾（向后随步伐波动）
+    final scarfWave = math.sin(phase * 2 - 0.6) * 3.5 * s;
+    final scarfPath = Path()
+      ..moveTo(shoulder.dx - 1 * s, shoulder.dy - 1 * s)
+      ..quadraticBezierTo(
+        shoulder.dx - 12 * s,
+        shoulder.dy + 2 * s + scarfWave,
+        shoulder.dx - 20 * s,
+        shoulder.dy - 1.5 * s - scarfWave * 0.5,
+      );
+    canvas.drawPath(
+      scarfPath,
+      Paint()
+        ..color = accentLightColor
+        ..strokeWidth = 4.0 * s
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke,
+    );
+
+    // 躯干（微前倾活力赤红上衣）
+    canvas.drawLine(
+      shoulder,
+      hip,
+      Paint()
+        ..color = accentColor
+        ..strokeWidth = 7.4 * s
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 头部与面朝右方的小眼睛
+    canvas.drawCircle(
+      headCenter,
+      7.6 * s,
+      Paint()..color = bodyColor,
+    );
+    canvas.drawCircle(
+      Offset(headCenter.dx + 3.4 * s, headCenter.dy - 0.8 * s),
+      1.2 * s,
+      Paint()..color = accentColor,
+    );
+    // 头顶标志性赤红小帽檐
+    final capPath = Path()
+      ..moveTo(headCenter.dx - 6.8 * s, headCenter.dy - 3.5 * s)
+      ..quadraticBezierTo(
+        headCenter.dx,
+        headCenter.dy - 11.0 * s,
+        headCenter.dx + 7.5 * s,
+        headCenter.dy - 3.2 * s,
+      )
+      ..lineTo(headCenter.dx + 10.5 * s, headCenter.dy - 2.6 * s)
+      ..close();
+    canvas.drawPath(capPath, Paint()..color = accentColor);
+
+    // 前侧腿与手
+    drawLeg(phase, bodyColor);
+    drawArm(phase + math.pi, bodyColor);
   }
+
+  @override
+  bool shouldRepaint(covariant _WalkingCharacterPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.bodyColor != bodyColor ||
+      oldDelegate.accentColor != accentColor;
 }
