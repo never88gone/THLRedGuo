@@ -23,17 +23,17 @@ public struct TVCatalogLoadingView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 22) {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
                 let period = 1.6
                 let elapsed = context.date.timeIntervalSinceReferenceDate
                 let cycleProgress = elapsed.truncatingRemainder(dividingBy: period) / period
                 TanghuluSkewerView(cycleProgress: cycleProgress)
-                    .frame(width: 96, height: 116)
+                    .frame(width: 160, height: 200)
             }
 
             Text("正在载入【\(categoryName)】短剧...")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 28, weight: .medium))
                 .foregroundColor(TVColors.textSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,7 +47,7 @@ public struct TVCatalogLoadingView: View {
 private struct TanghuluSkewerView: View {
     let cycleProgress: Double
 
-    private let berrySize: CGFloat = 21
+    private let berrySize: CGFloat = 36
     private let berryIndices = [3, 2, 1, 0]
 
     var body: some View {
@@ -63,16 +63,16 @@ private struct TanghuluSkewerView: View {
                         endPoint: .bottom
                     )
                 )
-                .frame(width: 4, height: 112)
-                .padding(.top, 2)
+                .frame(width: 6.5, height: 192)
+                .padding(.top, 3)
 
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 ForEach(berryIndices, id: \.self) { index in
                     let lit = TVCatalogLoadingView.litAmount(forIndex: index, cycleProgress: cycleProgress)
                     berryView(litAmount: lit)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, 12)
         }
         .rotationEffect(.degrees(18))
     }
@@ -83,7 +83,7 @@ private struct TanghuluSkewerView: View {
                 .fill(TVColors.subtleSurfaceHigh)
                 .overlay(
                     Circle()
-                        .stroke(TVColors.borderMedium, lineWidth: 1.2)
+                        .stroke(TVColors.borderMedium, lineWidth: 1.6)
                 )
 
             Circle()
@@ -100,19 +100,19 @@ private struct TanghuluSkewerView: View {
                 )
                 .overlay(
                     Circle()
-                        .stroke(TVColors.pureWhite.opacity(0.32 * litAmount), lineWidth: 1)
+                        .stroke(TVColors.pureWhite.opacity(0.32 * litAmount), lineWidth: 1.4)
                 )
                 .opacity(litAmount)
 
             Ellipse()
                 .fill(TVColors.pureWhite.opacity(0.75 * litAmount))
-                .frame(width: 7, height: 3.6)
+                .frame(width: 12, height: 6.2)
                 .rotationEffect(.degrees(-32))
-                .offset(x: -4.2, y: -4.8)
+                .offset(x: -7.2, y: -8.2)
         }
         .frame(width: berrySize, height: berrySize)
         .scaleEffect(0.88 + 0.16 * litAmount)
-        .shadow(color: TVColors.primary.opacity(0.60 * litAmount), radius: 7 * litAmount, x: 0, y: 0)
+        .shadow(color: TVColors.primary.opacity(0.60 * litAmount), radius: 12 * litAmount, x: 0, y: 0)
     }
 }
 
