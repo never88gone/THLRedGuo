@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -14,7 +15,9 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/pages/settings/playback_settings_page.dart';
+import 'package:THLRedLook/pages/home/home_page.dart';
 import 'package:THLRedLook/views/danmaku/danmaku_overlay.dart';
+import 'package:THLRedLook/views/home/home_loading_view.dart';
 import 'package:THLRedLook/views/player/player_controls_view.dart';
 import 'package:THLRedLook/views/player/player_menu.dart';
 import 'package:THLRedLook/views/player/player_viewport_view.dart';
@@ -450,4 +453,121 @@ void main() {
       expect(store.playbackPreferences.videoScaleMode, PlayerVideoScaleMode.cover);
     });
   });
+
+  group('首页切换类型清空旧数据与 Loading 动画', () {
+    testWidgets('切换首页类型后立即清空旧列表并展示动画 Loading，返回后渲染新数据', (
+      tester,
+    ) async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalStore(prefs);
+      final slowMystery = Completer<CatalogPage>();
+
+      final repo = _SlowSwitchRepo(
+        onCatalog: (category) async {
+          if (category == 'cat_mystery') {
+            return slowMystery.future;
+          }
+          return CatalogPage(
+            [
+              const Drama(
+                id: 'hongguo:hot_1',
+                source: 'hongguo',
+                title: '热播合成短剧',
+                category: '热播',
+              ),
+            ],
+            page: 1,
+            hasMore: false,
+          );
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(repository: repo, store: store),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('热播合成短剧'), findsOneWidget);
+
+      // 点击切换到「悬疑」分类（慢加载）
+      await tester.tap(find.text('悬疑'));
+      await tester.pump();
+
+      // 旧分类数据立即被清空，并且展示了动态骨架网格与加载胶囊
+      expect(find.text('热播合成短剧'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('home-loading-skeleton-grid')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('home-loading-card')), findsOneWidget);
+      expect(find.text('正在加载「悬疑」短剧...'), findsOneWidget);
+
+      // 推进几帧验证动画周期持续驱动不抛出异常
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.byType(HomeLoadingView), findsOneWidget);
+
+      // 新分类数据返回后展示新内容并关闭 Loading
+      slowMystery.complete(
+        CatalogPage(
+          [
+            const Drama(
+              id: 'hongguo:mystery_1',
+              source: 'hongguo',
+              title: '悬疑合成短剧',
+              category: '悬疑',
+            ),
+          ],
+          page: 1,
+          hasMore: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('悬疑合成短剧'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-loading-card')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+}
+
+class _SlowSwitchRepo extends AppRepository {
+  _SlowSwitchRepo({required this.onCatalog});
+
+  final Future<CatalogPage> Function(String category) onCatalog;
+
+  @override
+  Future<List<CatalogCategory>> categories(
+    String source, {
+    bool force = false,
+  }) async => const [
+    CatalogCategory('cat_hot', '热播'),
+    CatalogCategory('cat_mystery', '悬疑'),
+    CatalogCategory('cat_sweet', '甜宠'),
+  ];
+
+  @override
+  Future<CatalogPage> cached(String source, {String category = ''}) async =>
+      CatalogPage([], hasMore: false);
+
+  @override
+  Future<CatalogPage> catalog(
+    String source, {
+    int page = 1,
+    String query = '',
+    String category = '',
+    bool force = false,
+  }) => onCatalog(category);
+
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
+  Future<void> cancelCatalog() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

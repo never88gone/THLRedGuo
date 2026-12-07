@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/home/home_loading_view.dart';
 
 /// 首页短剧网格与分类列表视图
 class HomeCatalogView extends StatelessWidget {
@@ -96,37 +97,10 @@ class HomeCatalogView extends StatelessWidget {
       child: GestureDetector(
         onHorizontalDragEnd: television ? null : onSwipeCategory,
         child: loading && items.isEmpty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: CircularProgressIndicator(strokeWidth: 3),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        loadingMessage ?? '正在加载精选短剧...',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        loadingHint ?? '正在连接短剧数据源，请稍候片刻',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+            ? HomeLoadingView(
+                loadingMessage: loadingMessage,
+                loadingHint: loadingHint,
+                television: television,
               )
             : items.isEmpty && error != null
             ? StatusPanel(
