@@ -496,9 +496,9 @@ void main() {
       await tester.tap(find.text('悬疑'));
       await tester.pump();
 
-      // 旧分类数据立即被清空，并且展示了小人走动动画与分类文案（无遮挡大浮层）
+      // 旧分类数据立即被清空，并且展示了糖葫芦串逐颗点亮动画（无遮挡大浮层）
       expect(find.text('热播合成短剧'), findsNothing);
-      expect(find.byKey(const ValueKey('home-loading-walker')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-loading-hawthorn')), findsOneWidget);
       expect(find.text('正在加载「悬疑」短剧...'), findsOneWidget);
 
       // 推进几帧验证动画周期持续驱动不抛出异常
@@ -524,7 +524,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('悬疑合成短剧'), findsOneWidget);
-      expect(find.byKey(const ValueKey('home-loading-walker')), findsNothing);
+      expect(find.byKey(const ValueKey('home-loading-hawthorn')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 
-/// 首页数据加载动画视图（居中简约小人走动循环动画，无遮挡浮层）
+/// 首页数据加载动画视图（无遮挡居中糖葫芦串逐颗点亮动画）
 class HomeLoadingView extends StatefulWidget {
   const HomeLoadingView({
     super.key,
@@ -30,7 +30,7 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 1400),
     )..repeat();
   }
 
@@ -44,13 +44,13 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bodyColor = isDark
-        ? AppColors.textPrimaryDark
-        : AppColors.textPrimaryLight;
-    final backLimbColor = isDark
+    final stickColor = isDark
         ? AppColors.textSecondaryDark
         : AppColors.textSecondaryLight;
-    final groundColor = isDark
+    final unlitColor = isDark
+        ? AppColors.darkSurfaceHighest
+        : AppColors.lightSurfaceHigh;
+    final unlitBorderColor = isDark
         ? AppColors.darkBorder
         : AppColors.lightBorder;
 
@@ -61,21 +61,19 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedBuilder(
-              key: const ValueKey('home-loading-walker'),
+              key: const ValueKey('home-loading-hawthorn'),
               animation: _controller,
               builder: (context, _) {
                 return CustomPaint(
                   size: Size(
-                    widget.television ? 136 : 112,
-                    widget.television ? 100 : 84,
+                    widget.television ? 92 : 76,
+                    widget.television ? 104 : 88,
                   ),
-                  painter: _WalkingCharacterPainter(
+                  painter: _TanghuluPainter(
                     progress: _controller.value,
-                    bodyColor: bodyColor,
-                    backLimbColor: backLimbColor,
-                    accentColor: AppColors.hongguoRed,
-                    accentLightColor: AppColors.hongguoRedLight,
-                    groundColor: groundColor,
+                    stickColor: stickColor,
+                    unlitColor: unlitColor,
+                    unlitBorderColor: unlitBorderColor,
                   ),
                 );
               },
@@ -110,196 +108,113 @@ class _HomeLoadingViewState extends State<HomeLoadingView>
   }
 }
 
-class _WalkingCharacterPainter extends CustomPainter {
-  const _WalkingCharacterPainter({
+class _TanghuluPainter extends CustomPainter {
+  const _TanghuluPainter({
     required this.progress,
-    required this.bodyColor,
-    required this.backLimbColor,
-    required this.accentColor,
-    required this.accentLightColor,
-    required this.groundColor,
+    required this.stickColor,
+    required this.unlitColor,
+    required this.unlitBorderColor,
   });
 
   final double progress;
-  final Color bodyColor;
-  final Color backLimbColor;
-  final Color accentColor;
-  final Color accentLightColor;
-  final Color groundColor;
+  final Color stickColor;
+  final Color unlitColor;
+  final Color unlitBorderColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.height / 84.0;
-    final phase = progress * 2 * math.pi;
-    final groundY = size.height - 10 * s;
-    final centerX = size.width * 0.5;
+    final s = size.height / 88.0;
+    canvas.save();
+    canvas.translate(size.width * 0.5, size.height * 0.5);
+    canvas.rotate(0.20); // 微右倾，呈现手持糖葫芦的自然姿态
 
-    // 1. 地面与向后滑移的步频短线，呈现真实前行位移感
-    final groundPaint = Paint()
-      ..color = groundColor
-      ..strokeWidth = 1.6 * s
+    // 1. 竹签（贯穿四颗山楂果并向下方延伸出手柄）
+    final stickPaint = Paint()
+      ..color = stickColor
+      ..strokeWidth = 2.6 * s
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(
-      Offset(centerX - 42 * s, groundY),
-      Offset(centerX + 42 * s, groundY),
-      groundPaint,
+      Offset(0, -39 * s),
+      Offset(0, 39 * s),
+      stickPaint,
     );
 
-    final stepDashPaint = Paint()
-      ..color = accentColor.withValues(alpha: 0.45)
-      ..strokeWidth = 2.0 * s
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 3; i++) {
-      final offset = (progress + i / 3.0) % 1.0;
-      final dashX = centerX + 34 * s - offset * 68 * s;
-      final alpha = math.sin(offset * math.pi).clamp(0.0, 1.0);
-      stepDashPaint.color = accentColor.withValues(alpha: 0.55 * alpha);
-      canvas.drawLine(
-        Offset(dashX, groundY + 4.5 * s),
-        Offset(dashX - 7 * s, groundY + 4.5 * s),
-        stepDashPaint,
-      );
-    }
+    // 2. 四颗糖葫芦果（从下到上序号 0..3，逐颗点亮后整体闪耀，循环末尾柔缓暗下）
+    const count = 4;
+    final centersY = [14.5 * s, 0.5 * s, -13.5 * s, -27.5 * s];
+    final radius = 7.4 * s;
 
-    // 2. 步态上下起伏 & 前倾重心
-    final bounce = (1.0 - math.cos(phase * 2)) * 1.8 * s;
-    final hip = Offset(centerX, groundY - 24 * s - bounce);
-    final shoulder = Offset(centerX + 2.5 * s, hip.dy - 19 * s);
-    final headCenter = Offset(shoulder.dx + 2 * s, shoulder.dy - 11.5 * s);
+    // 末尾全亮保持与微淡出阶段 [0.80 -> 1.0]
+    final fadeOut = progress > 0.86
+        ? (1.0 - (progress - 0.86) / 0.14).clamp(0.0, 1.0)
+        : 1.0;
 
-    // 脚下随起伏轻微缩放的投影
-    final shadowScale = 1.0 - bounce / (12 * s);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(centerX, groundY + 1.5 * s),
-        width: 24 * s * shadowScale,
-        height: 4.2 * s * shadowScale,
-      ),
-      Paint()..color = groundColor.withValues(alpha: 0.35),
-    );
+    for (var i = 0; i < count; i++) {
+      final start = i * 0.18;
+      final raw = ((progress - start) / 0.16).clamp(0.0, 1.0);
+      final lit = Curves.easeOutCubic.transform(raw) * fadeOut;
+      final center = Offset(0, centersY[i]);
 
-    void drawLeg(double legPhase, Color color) {
-      final swing = math.sin(legPhase);
-      final lift = math.max(0.0, -math.cos(legPhase));
-      final knee = Offset(
-        hip.dx + swing * 8.5 * s + lift * 3.0 * s,
-        hip.dy + 12.0 * s - lift * 3.5 * s,
-      );
-      final footLift = math.max(0.0, math.sin(legPhase - 0.8));
-      final foot = Offset(
-        hip.dx + swing * 15.5 * s - (swing < 0 ? 2.0 * s : 0),
-        (groundY - 1.5 * s - footLift * 6.5 * s).clamp(hip.dy + 14 * s, groundY - 1.2 * s),
-      );
-      final legPaint = Paint()
-        ..color = color
-        ..strokeWidth = 4.6 * s
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke;
-      final path = Path()
-        ..moveTo(hip.dx, hip.dy)
-        ..lineTo(knee.dx, knee.dy)
-        ..lineTo(foot.dx, foot.dy);
-      canvas.drawPath(path, legPaint);
-      // 小红鞋尖点缀
-      canvas.drawLine(
-        foot,
-        Offset(foot.dx + 4.5 * s, foot.dy),
+      // 点亮瞬间轻微回弹脉冲
+      final pop = raw > 0 && raw < 1.0
+          ? math.sin(raw * math.pi) * 0.16
+          : 0.0;
+      final r = radius * (1.0 + pop * fadeOut);
+
+      // 柔和品牌赤红光晕
+      if (lit > 0.05) {
+        canvas.drawCircle(
+          center,
+          r * 1.48,
+          Paint()
+            ..color = AppColors.hongguoRed.withValues(alpha: 0.24 * lit)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, 5 * s),
+        );
+      }
+
+      // 基础未点亮底圆
+      canvas.drawCircle(center, r, Paint()..color = unlitColor);
+      canvas.drawCircle(
+        center,
+        r,
         Paint()
-          ..color = accentColor
-          ..strokeWidth = 4.4 * s
-          ..strokeCap = StrokeCap.round,
+          ..color = unlitBorderColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2 * s,
       );
+
+      // 点亮后的糖衣赤红渐变球体
+      if (lit > 0.01) {
+        final rect = Rect.fromCircle(center: center, radius: r);
+        final litPaint = Paint()
+          ..shader = RadialGradient(
+            center: const Alignment(-0.32, -0.35),
+            radius: 0.95,
+            colors: [
+              AppColors.hongguoRedLight.withValues(alpha: lit),
+              AppColors.hongguoRed.withValues(alpha: lit),
+              AppColors.hongguoOrange.withValues(alpha: lit),
+            ],
+            stops: const [0.0, 0.65, 1.0],
+          ).createShader(rect);
+        canvas.drawCircle(center, r, litPaint);
+
+        // 晶莹糖衣高光点
+        canvas.drawCircle(
+          Offset(center.dx - r * 0.34, center.dy - r * 0.34),
+          1.9 * s,
+          Paint()..color = AppColors.white.withValues(alpha: 0.78 * lit),
+        );
+      }
     }
 
-    void drawArm(double armPhase, Color color) {
-      final swing = math.sin(armPhase);
-      final elbow = Offset(
-        shoulder.dx + swing * 7.5 * s,
-        shoulder.dy + 9.5 * s,
-      );
-      final hand = Offset(
-        elbow.dx + swing * 5.0 * s + 3.5 * s,
-        elbow.dy + 7.5 * s - math.max(0.0, swing) * 2.5 * s,
-      );
-      final armPaint = Paint()
-        ..color = color
-        ..strokeWidth = 3.8 * s
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke;
-      final path = Path()
-        ..moveTo(shoulder.dx, shoulder.dy)
-        ..lineTo(elbow.dx, elbow.dy)
-        ..lineTo(hand.dx, hand.dy);
-      canvas.drawPath(path, armPaint);
-    }
-
-    // 后侧手脚（稍微减弱色阶体现前后层次）
-    drawArm(phase, backLimbColor);
-    drawLeg(phase + math.pi, backLimbColor);
-
-    // 飘逸赤红小围巾（向后随步伐波动）
-    final scarfWave = math.sin(phase * 2 - 0.6) * 3.5 * s;
-    final scarfPath = Path()
-      ..moveTo(shoulder.dx - 1 * s, shoulder.dy - 1 * s)
-      ..quadraticBezierTo(
-        shoulder.dx - 12 * s,
-        shoulder.dy + 2 * s + scarfWave,
-        shoulder.dx - 20 * s,
-        shoulder.dy - 1.5 * s - scarfWave * 0.5,
-      );
-    canvas.drawPath(
-      scarfPath,
-      Paint()
-        ..color = accentLightColor
-        ..strokeWidth = 4.0 * s
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke,
-    );
-
-    // 躯干（微前倾活力赤红上衣）
-    canvas.drawLine(
-      shoulder,
-      hip,
-      Paint()
-        ..color = accentColor
-        ..strokeWidth = 7.4 * s
-        ..strokeCap = StrokeCap.round,
-    );
-
-    // 头部与面朝右方的小眼睛
-    canvas.drawCircle(
-      headCenter,
-      7.6 * s,
-      Paint()..color = bodyColor,
-    );
-    canvas.drawCircle(
-      Offset(headCenter.dx + 3.4 * s, headCenter.dy - 0.8 * s),
-      1.2 * s,
-      Paint()..color = accentColor,
-    );
-    // 头顶标志性赤红小帽檐
-    final capPath = Path()
-      ..moveTo(headCenter.dx - 6.8 * s, headCenter.dy - 3.5 * s)
-      ..quadraticBezierTo(
-        headCenter.dx,
-        headCenter.dy - 11.0 * s,
-        headCenter.dx + 7.5 * s,
-        headCenter.dy - 3.2 * s,
-      )
-      ..lineTo(headCenter.dx + 10.5 * s, headCenter.dy - 2.6 * s)
-      ..close();
-    canvas.drawPath(capPath, Paint()..color = accentColor);
-
-    // 前侧腿与手
-    drawLeg(phase, bodyColor);
-    drawArm(phase + math.pi, bodyColor);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _WalkingCharacterPainter oldDelegate) =>
+  bool shouldRepaint(covariant _TanghuluPainter oldDelegate) =>
       oldDelegate.progress != progress ||
-      oldDelegate.bodyColor != bodyColor ||
-      oldDelegate.accentColor != accentColor;
+      oldDelegate.stickColor != stickColor ||
+      oldDelegate.unlitColor != unlitColor ||
+      oldDelegate.unlitBorderColor != unlitBorderColor;
 }
