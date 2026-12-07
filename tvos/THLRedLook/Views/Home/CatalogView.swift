@@ -19,22 +19,28 @@ public struct CatalogView: View {
     @FocusState private var focusedTarget: FocusTarget?
 
     public var forceFocusFirstCard: Bool = false
+    public var forceLoadingDemo: Bool = false
     public var initialCategory: String? = nil
     public var focusCategoryTrigger: Int = 0
     public var onRequestFocusTopNav: (() -> Void)? = nil
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 32), count: 6)
     private var selectedCategoryID: String { focusID(viewModel.selectedCategory) }
+    private var isShowingCatalogLoading: Bool {
+        forceLoadingDemo || (viewModel.isLoading && viewModel.items.isEmpty)
+    }
 
     public init(
         store: LocalStore = .shared,
         forceFocusFirstCard: Bool = false,
+        forceLoadingDemo: Bool = false,
         initialCategory: String? = nil,
         focusCategoryTrigger: Int = 0,
         onRequestFocusTopNav: (() -> Void)? = nil
     ) {
         self.store = store
         self.forceFocusFirstCard = forceFocusFirstCard
+        self.forceLoadingDemo = forceLoadingDemo
         self.initialCategory = initialCategory
         self.focusCategoryTrigger = focusCategoryTrigger
         self.onRequestFocusTopNav = onRequestFocusTopNav
@@ -46,18 +52,9 @@ public struct CatalogView: View {
                 TVSourceBlankStateView { Task { await viewModel.reloadAll() } }
             } else {
                 categoryHeader
-                if viewModel.isLoading && viewModel.items.isEmpty {
-                    Spacer()
-                    VStack(spacing: 24) {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: TVColors.primary))
-                            .scaleEffect(1.5)
-                        Text("正在载入【\(viewModel.selectedCategory.name)】短剧...")
-                            .font(.headline)
-                            .foregroundColor(TVColors.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Spacer()
+                if isShowingCatalogLoading {
+                    TVCatalogLoadingView(categoryName: viewModel.selectedCategory.name)
+                        .transition(.opacity)
                 } else if viewModel.items.isEmpty {
                     Spacer()
                     Text(viewModel.errorMessage ?? "当前分类暂无短剧").foregroundColor(TVColors.secondary)
@@ -68,6 +65,7 @@ public struct CatalogView: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: isShowingCatalogLoading)
         .fullScreenCover(item: $selectedDrama) { drama in
             DramaDetailView(drama: drama)
         }

@@ -77,6 +77,11 @@ final class TVLaunchCoordinator {
             isCardFocusedDemo.wrappedValue = true
             columnVisibility.wrappedValue = .detailOnly
             focusedNavTab.wrappedValue = nil
+        case "catalogLoading":
+            selectedTab.wrappedValue = .catalog
+            catalogInitialCategory.wrappedValue = "app:discover:motion_comic"
+            columnVisibility.wrappedValue = .detailOnly
+            focusedNavTab.wrappedValue = nil
         case "catalog_real":
             selectedTab.wrappedValue = .catalog
             catalogInitialCategory.wrappedValue = "app:discover:playlet"

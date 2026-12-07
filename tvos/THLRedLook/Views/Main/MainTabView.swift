@@ -34,6 +34,7 @@ public struct MainTabView: View {
     @State private var directPlayerCommentDrawer: Bool = false
     @State private var directPlayerFocusPiP: Bool = false
     @State private var isCardFocusedDemo: Bool = false
+    @State private var isCatalogLoadingDemo: Bool = false
     @State private var isSettingsActiveDemo: Bool = false
     @State private var settingsInitialCategory: SettingsCategory = .sources
     @State private var catalogInitialCategory: String? = nil
@@ -61,6 +62,7 @@ public struct MainTabView: View {
         var initPlayerCommentDrawer: Bool = false
         var initPlayerFocusPiP: Bool = false
         var initCardFocused: Bool = false
+        var initCatalogLoadingDemo: Bool = false
         var initSettingsActive: Bool = false
         var initSettingsCategory: SettingsCategory = .sources
         var initCategory: String? = nil
@@ -115,6 +117,10 @@ public struct MainTabView: View {
             case "cardFocused":
                 initTab = .catalog
                 initCardFocused = true
+            case "catalogLoading":
+                initTab = .catalog
+                initCatalogLoadingDemo = true
+                initCategory = "app:discover:motion_comic"
             case "feed":
                 initTab = .feed
             case "recommendations":
@@ -180,6 +186,7 @@ public struct MainTabView: View {
         _directPlayerCommentDrawer = State(initialValue: initPlayerCommentDrawer)
         _directPlayerFocusPiP = State(initialValue: initPlayerFocusPiP)
         _isCardFocusedDemo = State(initialValue: initCardFocused)
+        _isCatalogLoadingDemo = State(initialValue: initCatalogLoadingDemo)
         _isSettingsActiveDemo = State(initialValue: initSettingsActive)
         _settingsInitialCategory = State(initialValue: initSettingsCategory)
         _catalogInitialCategory = State(initialValue: initCategory)
@@ -237,13 +244,14 @@ public struct MainTabView: View {
                                 CatalogView(
                                     store: store,
                                     forceFocusFirstCard: isCardFocusedDemo,
+                                    forceLoadingDemo: isCatalogLoadingDemo,
                                     initialCategory: catalogInitialCategory,
                                     focusCategoryTrigger: catalogCategoryFocusTrigger,
                                     onRequestFocusTopNav: {
                                         requestFocusSidebar()
                                     }
                                 )
-                                .id("catalog_\(isCardFocusedDemo)_\(catalogInitialCategory ?? "")")
+                                .id("catalog_\(isCardFocusedDemo)_\(isCatalogLoadingDemo)_\(catalogInitialCategory ?? "")")
                             case .feed:
                                 TVVideoFeedView(
                                     viewModel: videoFeedViewModel,
