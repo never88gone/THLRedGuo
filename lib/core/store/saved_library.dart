@@ -221,15 +221,30 @@ class _SavedLibraryState extends State<SavedLibrary> {
 
   Widget _tile(
     Drama drama, {
+    WatchEntry? historyEntry,
     FocusNode? focusNode,
     VoidCallback? onFocus,
     bool compact = false,
   }) {
-    final watched = widget.store.watched(drama.id);
+    final storeWatched = widget.store.watched(drama.id);
+    final watched = switch ((storeWatched, historyEntry)) {
+      (final w?, final h?) =>
+        h.updatedAt.isAfter(w.updatedAt) || (w.episode <= 0 && h.episode > 0)
+            ? h
+            : w,
+      (final w?, null) => w,
+      (null, final h?) => h,
+      (null, null) => null,
+    };
     final state = widget.store.following(drama.id);
-    final badge = state == null
-        ? null
-        : '${state.label}${state.hasUpdates ? ' · ${state.updateLabel}' : ''}';
+    final badge = widget.history
+        ? (state != null && state.hasUpdates ? state.updateLabel : null)
+        : (state == null
+              ? null
+              : '${state.label}${state.hasUpdates ? ' · ${state.updateLabel}' : ''}');
+    final progressBadge = watched != null && (widget.history || watched.episode > 0)
+        ? formatWatchProgressBadge(watched, drama: drama)
+        : null;
     final selecting = widget.history && _managingHistory;
     final selected = _selectedHistoryIds.contains(drama.id);
     return DramaTile(
@@ -285,9 +300,10 @@ class _SavedLibraryState extends State<SavedLibrary> {
               ],
             ),
       badge: badge,
+      progressBadge: progressBadge,
       subtitle: watched == null
           ? SourceSite.byId(drama.source).name
-          : '第 ${watched.episode} 集 · ${formatPosition(watched.position)}',
+          : formatWatchSubtitle(watched, drama: drama),
     );
   }
 
@@ -297,6 +313,9 @@ class _SavedLibraryState extends State<SavedLibrary> {
     builder: (context, _) {
       final currentSource = widget.store.source;
       final history = widget.store.historyForSource(currentSource);
+      final historyMap = <String, WatchEntry>{
+        for (final entry in history) entry.drama.id: entry,
+      };
       final all = widget.history
           ? history.map((entry) => entry.drama).toList()
           : widget.store.favoritesForSource(currentSource);
@@ -495,7 +514,9 @@ class _SavedLibraryState extends State<SavedLibrary> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  '第 ${resume.episode} 集 · ${formatPosition(resume.position)}',
+                  resume.drama.episodes > 0
+                      ? '当前第 ${resume.episode}/${resume.drama.episodes} 集 · ${formatPosition(resume.position)}'
+                      : formatWatchSubtitle(resume),
                 ),
                 onTap: () => widget.onContinue(resume.drama),
               ),
@@ -543,6 +564,7 @@ class _SavedLibraryState extends State<SavedLibrary> {
                               DramaTile.extentFor(context, tileWidth - 14) + 14,
                           itemBuilder: (_, index, node, onFocus) => _tile(
                             items[index],
+                            historyEntry: historyMap[items[index].id],
                             focusNode: node,
                             onFocus: onFocus,
                           ),
@@ -569,7 +591,11 @@ class _SavedLibraryState extends State<SavedLibrary> {
                       constraints.maxWidth - 2 * padding,
                     ),
                     delegate: SliverChildBuilderDelegate(
-                      (_, index) => _tile(items[index], compact: true),
+                      (_, index) => _tile(
+                        items[index],
+                        historyEntry: historyMap[items[index].id],
+                        compact: true,
+                      ),
                       childCount: items.length,
                     ),
                   ),

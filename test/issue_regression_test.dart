@@ -12,10 +12,12 @@ import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/store/saved_library.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/pages/settings/playback_settings_page.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
+import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/danmaku/danmaku_overlay.dart';
 import 'package:THLRedLook/views/home/home_loading_view.dart';
 import 'package:THLRedLook/views/player/player_controls_view.dart';
@@ -526,6 +528,112 @@ void main() {
       expect(find.text('悬疑合成短剧'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-loading-hawthorn')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  group('播放历史显示当前播放集数', () {
+    test('formatWatchProgressBadge 与 formatWatchSubtitle 格式化逻辑及兜底', () {
+      const withTotal = Drama(
+        id: 'hongguo:hist_1',
+        source: 'hongguo',
+        title: '有总集数剧',
+        episodes: 80,
+      );
+      const noTotal = Drama(
+        id: 'hongguo:hist_2',
+        source: 'hongguo',
+        title: '无总集数剧',
+        episodes: 0,
+      );
+
+      final entry1 = WatchEntry(
+        drama: withTotal,
+        episode: 5,
+        position: 85,
+        duration: 120,
+        updatedAt: DateTime(2026, 12, 8),
+      );
+      expect(formatWatchProgressBadge(entry1), '看到第 5/80 集');
+      expect(formatWatchSubtitle(entry1), '看到第 5 集 · 1:25');
+
+      final entry2 = WatchEntry(
+        drama: noTotal,
+        episode: 3,
+        position: 45,
+        duration: 100,
+        updatedAt: DateTime(2026, 12, 8),
+      );
+      expect(formatWatchProgressBadge(entry2), '看到第 3 集');
+      expect(formatWatchSubtitle(entry2), '看到第 3 集 · 0:45');
+
+      final entryZero = WatchEntry(
+        drama: withTotal,
+        episode: 0,
+        position: 10,
+        duration: 120,
+        updatedAt: DateTime(2026, 12, 8),
+      );
+      expect(formatWatchProgressBadge(entryZero), '已看');
+      expect(formatWatchSubtitle(entryZero), '最近观看 · 共 80 集 · 0:10');
+    });
+
+    testWidgets('SavedLibrary 播放历史卡片清晰展示看到第几集与继续观看集数', (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalStore(prefs);
+      final repo = _IssueTestRepo();
+
+      const drama1 = Drama(
+        id: 'hongguo:hist_view_1',
+        source: 'hongguo',
+        title: '重生短剧一',
+        episodes: 80,
+      );
+      const drama2 = Drama(
+        id: 'hongguo:hist_view_2',
+        source: 'hongguo',
+        title: '逆袭短剧二',
+        episodes: 0,
+      );
+
+      await store.saveWatch(
+        WatchEntry(
+          drama: drama1,
+          episode: 12,
+          position: 95,
+          duration: 120,
+          updatedAt: DateTime(2026, 12, 8, 10, 30),
+        ),
+      );
+      await store.saveWatch(
+        WatchEntry(
+          drama: drama2,
+          episode: 4,
+          position: 30,
+          duration: 120,
+          updatedAt: DateTime(2026, 12, 8, 10, 00),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SavedLibrary(
+              repository: repo,
+              store: store,
+              history: true,
+              onOpen: (_) {},
+              onContinue: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('看到第 12/80 集'), findsOneWidget);
+      expect(find.text('看到第 12 集 · 1:35'), findsOneWidget);
+      expect(find.text('当前第 12/80 集 · 1:35'), findsOneWidget);
+      expect(find.text('看到第 4 集'), findsOneWidget);
+      expect(find.text('看到第 4 集 · 0:30'), findsOneWidget);
     });
   });
 }

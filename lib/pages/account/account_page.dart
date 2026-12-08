@@ -1325,6 +1325,17 @@ class _AccountScreenState extends State<AccountScreen> {
                       itemCount: entries.length,
                       itemBuilder: (_, index) {
                         final entry = entries[index];
+                        final local = widget.store.localWatched(entry.drama.id);
+                        final effectiveEntry = tabHistory
+                            ? (local != null &&
+                                      (local.updatedAt.isAfter(
+                                            entry.updatedAt,
+                                          ) ||
+                                          (entry.episode <= 0 &&
+                                              local.episode > 0))
+                                  ? local
+                                  : entry)
+                            : (widget.store.watched(entry.drama.id) ?? local);
                         final selecting = tabHistory && _managingCloudHistory;
                         final selected =
                             _selectedCloudHistoryIds.contains(entry.drama.id);
@@ -1376,8 +1387,19 @@ class _AccountScreenState extends State<AccountScreen> {
                                   ),
                                 )
                               : null,
-                          subtitle: tabHistory
-                              ? '第 ${entry.episode} 集 · ${formatPosition(entry.position)}'
+                          progressBadge: effectiveEntry != null &&
+                                  (tabHistory || effectiveEntry.episode > 0)
+                              ? formatWatchProgressBadge(
+                                  effectiveEntry,
+                                  drama: entry.drama,
+                                )
+                              : null,
+                          subtitle: effectiveEntry != null &&
+                                  (tabHistory || effectiveEntry.episode > 0)
+                              ? formatWatchSubtitle(
+                                  effectiveEntry,
+                                  drama: entry.drama,
+                                )
                               : '账号追剧',
                         );
                       },

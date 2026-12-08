@@ -563,10 +563,19 @@ class LocalStore extends ChangeNotifier {
       : Future.value();
 
   WatchEntry? watched(String id) {
+    final local = localWatched(id);
     if (_accountLibrary.handles(id)) {
-      return allowsSource('hongguo') ? _accountLibrary.watched(id) : null;
+      if (!allowsSource('hongguo')) return null;
+      final cloud = _accountLibrary.watched(id);
+      if (cloud == null) return local;
+      if (local != null &&
+          (local.updatedAt.isAfter(cloud.updatedAt) ||
+              (cloud.episode <= 0 && local.episode > 0))) {
+        return local;
+      }
+      return cloud;
     }
-    return localWatched(id);
+    return local;
   }
 
   WatchEntry? localWatched(String id) {
