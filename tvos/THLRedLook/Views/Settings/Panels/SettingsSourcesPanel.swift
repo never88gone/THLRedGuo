@@ -34,10 +34,10 @@ public struct SettingsSourcesPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("站源管理")
                     .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                 Text("配置并选择当前要使用的影视数据源。内置支持官方标准短剧源，也可导入自定义 JS 插件。")
                     .font(.subheadline)
-                    .foregroundColor(TVColors.white.opacity(0.65))
+                    .foregroundColor(TVColors.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -136,13 +136,13 @@ public struct SettingsSourcesPanel: View {
             
             Text("已安装插件列表")
                 .font(.system(size: 20, weight: .bold))
-                .foregroundColor(TVColors.white.opacity(0.8))
+                .foregroundColor(TVColors.textPrimary)
             
             if jsService.sources.isEmpty {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("暂无任何数据源。推荐立即导入官方标准数据源，即刻开启全量短剧在线播放体验。")
                         .font(.system(size: 16))
-                        .foregroundColor(TVColors.white.opacity(0.6))
+                        .foregroundColor(TVColors.textSecondary)
 
                     TVButton(title: "立即导入官方数据源", icon: "sparkles.tv.fill", isProminent: true) {
                         Task {
@@ -227,11 +227,12 @@ public struct SettingsSourcesPanel: View {
 
     private var importAlertOverlay: some View {
         ZStack {
-            TVColors.black.opacity(0.85).ignoresSafeArea()
+            TVColors.black.opacity(0.65).ignoresSafeArea()
             
             VStack(spacing: 32) {
                 Text("添加网络订阅链接")
                     .font(.system(size: 34, weight: .bold))
+                    .foregroundColor(TVColors.textPrimary)
                 
                 TextField("请输入 JS 插件链接 (URL)", text: $importURLString)
                     .frame(width: 600)
@@ -239,7 +240,7 @@ public struct SettingsSourcesPanel: View {
                 
                 Text("提示：导入官方数据源时将默认自动选中并激活")
                     .font(.system(size: 16))
-                    .foregroundColor(TVColors.white.opacity(0.6))
+                    .foregroundColor(TVColors.textSecondary)
 
                 if isImporting {
                     ProgressView()

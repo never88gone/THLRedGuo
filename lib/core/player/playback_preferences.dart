@@ -1,7 +1,31 @@
+import 'package:flutter/painting.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement_preferences.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 
 const playbackSpeeds = [.5, .75, 1.0, 1.25, 1.5, 2.0, 3.0];
+
+enum PlayerVideoScaleMode {
+  contain('自适应居中', '保持画面比例完整显示并居中'),
+  topContain('置顶自适应', '保持画面比例贴近顶部显示，减少上方黑边'),
+  cover('铺满裁剪', '等比放大填满视口，自动裁剪边缘消除黑边'),
+  stretch('拉伸填满', '拉伸画面填满整个播放视口区域');
+
+  const PlayerVideoScaleMode(this.label, this.description);
+  final String label;
+  final String description;
+
+  BoxFit get boxFit => switch (this) {
+    PlayerVideoScaleMode.contain => BoxFit.contain,
+    PlayerVideoScaleMode.topContain => BoxFit.contain,
+    PlayerVideoScaleMode.cover => BoxFit.cover,
+    PlayerVideoScaleMode.stretch => BoxFit.fill,
+  };
+
+  Alignment get alignment => switch (this) {
+    PlayerVideoScaleMode.topContain => Alignment.topCenter,
+    _ => Alignment.center,
+  };
+}
 
 enum PlayerFillStyle {
   black('纯黑', '传统经典纯黑底色，沉浸无干扰'),
@@ -35,7 +59,8 @@ class PlaybackPreferences {
     this.decoderMode = PlaybackDecoderMode.hardware,
     this.volume = 100.0,
     this.fillStyle = PlayerFillStyle.black,
-    this.backgroundAudio = true,
+    this.videoScaleMode = PlayerVideoScaleMode.contain,
+    this.backgroundAudio = false,
     this.episodeTransition = true,
     this.quietEpisodeAdvance = true,
   });
@@ -51,6 +76,7 @@ class PlaybackPreferences {
   final PlaybackDecoderMode decoderMode;
   final double volume;
   final PlayerFillStyle fillStyle;
+  final PlayerVideoScaleMode videoScaleMode;
   final bool backgroundAudio;
   final bool episodeTransition;
   final bool quietEpisodeAdvance;
@@ -67,6 +93,7 @@ class PlaybackPreferences {
     PlaybackDecoderMode? decoderMode,
     double? volume,
     PlayerFillStyle? fillStyle,
+    PlayerVideoScaleMode? videoScaleMode,
     bool? backgroundAudio,
     bool? episodeTransition,
     bool? quietEpisodeAdvance,
@@ -82,6 +109,7 @@ class PlaybackPreferences {
     decoderMode: decoderMode ?? this.decoderMode,
     volume: volume ?? this.volume,
     fillStyle: fillStyle ?? this.fillStyle,
+    videoScaleMode: videoScaleMode ?? this.videoScaleMode,
     backgroundAudio: backgroundAudio ?? this.backgroundAudio,
     episodeTransition: episodeTransition ?? this.episodeTransition,
     quietEpisodeAdvance: quietEpisodeAdvance ?? this.quietEpisodeAdvance,
@@ -99,6 +127,7 @@ class PlaybackPreferences {
     'decoderMode': decoderMode.name,
     'volume': volume,
     'fillStyle': fillStyle.name,
+    'videoScaleMode': videoScaleMode.name,
     'backgroundAudio': backgroundAudio,
     'episodeTransition': episodeTransition,
     'quietEpisodeAdvance': quietEpisodeAdvance,
@@ -125,7 +154,12 @@ class PlaybackPreferences {
       (e) => e.name == fillStyleStr,
       orElse: () => PlayerFillStyle.black,
     );
-    final backgroundAudio = value['backgroundAudio'] as bool? ?? true;
+    final videoScaleModeStr = value['videoScaleMode'] as String?;
+    final videoScaleMode = PlayerVideoScaleMode.values.firstWhere(
+      (e) => e.name == videoScaleModeStr,
+      orElse: () => PlayerVideoScaleMode.contain,
+    );
+    final backgroundAudio = value['backgroundAudio'] as bool? ?? false;
     final episodeTransition = value['episodeTransition'] as bool? ?? true;
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
@@ -143,6 +177,7 @@ class PlaybackPreferences {
       decoderMode: decoderMode,
       volume: volume,
       fillStyle: fillStyle,
+      videoScaleMode: videoScaleMode,
       backgroundAudio: backgroundAudio,
       episodeTransition: episodeTransition,
       quietEpisodeAdvance: quietEpisodeAdvance,

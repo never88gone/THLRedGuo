@@ -19,7 +19,7 @@ struct TvButtonHelper: View {
             .cornerRadius(cornerRadius)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(isFocused ? TVColors.focusedBorderColor : TVColors.white.opacity(0.12), lineWidth: isFocused ? TVTheme.focusedBorderWidth : 1.0)
+                    .stroke(isFocused ? TVColors.focusedBorderColor : TVColors.borderSubtle, lineWidth: isFocused ? TVTheme.focusedBorderWidth : 1.0)
             )
             .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
             .shadow(color: isFocused ? TVColors.focusedShadowColor : TVColors.clear, radius: isFocused ? TVTheme.focusedShadowRadius : 0)
@@ -27,18 +27,11 @@ struct TvButtonHelper: View {
     }
 
     private var foregroundColors: Color {
-        if isFocused {
-            return TVColors.white
-        }
         switch variant {
-        case .primary:
-            return TVColors.white
-        case .plain:
-            return TVColors.white.opacity(0.85)
-        case .secondary:
-            return TVColors.white
-        case .destructive:
-            return TVColors.white
+        case .primary, .destructive:
+            return TVColors.pureWhite
+        case .plain, .secondary:
+            return TVColors.textPrimary
         }
     }
 
@@ -51,20 +44,20 @@ struct TvButtonHelper: View {
             case .plain:
                 TVColors.surfaceFocused
             case .secondary:
-                TVColors.white.opacity(0.3)
+                TVColors.surfaceLight
             case .destructive:
                 TVColors.red
             }
         } else {
             switch variant {
             case .primary:
-                TVColors.primary.opacity(0.4)
+                TVColors.primary
             case .plain:
-                TVColors.white.opacity(0.08)
+                TVColors.subtleSurface
             case .secondary:
                 TVColors.surfaceCard
             case .destructive:
-                TVColors.red.opacity(0.5)
+                TVColors.red.opacity(0.85)
             }
         }
     }

@@ -132,11 +132,11 @@ public struct DramaDetailActionBar: View {
             } else if viewModel.isLoading {
                 HStack(spacing: 16) {
                     ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: TVColors.white))
+                        .progressViewStyle(CircularProgressViewStyle(tint: TVColors.primary))
                         .scaleEffect(1.2)
                     Text("正在载入剧集选集与播放源...")
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(TVColors.white.opacity(0.85))
+                        .foregroundColor(TVColors.textSecondary)
                 }
                 .padding(.top, 16)
                 .padding(.leading, 6)

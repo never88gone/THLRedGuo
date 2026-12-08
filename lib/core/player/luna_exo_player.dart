@@ -12,6 +12,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/core/player/playback_diagnostics.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
 
@@ -249,7 +250,7 @@ class LunaExoPlayer implements Player {
       await Future<void>.delayed(const Duration(milliseconds: 60));
     }
     try {
-      await native.dispose();
+      await MpvLifecycleGuard.disposePlayer(native);
     } catch (_) {}
   }
 
@@ -377,7 +378,7 @@ class LunaExoPlayer implements Player {
     final generation = expectedGen;
     final volume = state.volume;
     final rate = state.rate;
-    final native = Player(
+    final native = MpvLifecycleGuard.createPlayer(
       configuration: const PlayerConfiguration(
         bufferSize: 32 * 1024 * 1024,
         logLevel: MPVLogLevel.error,
@@ -1328,6 +1329,38 @@ class LunaExoPlayer implements Player {
     await operation;
   }
 
+  Future<void> refreshPausedFrame() async {
+    if (_disposed || _streamPlayer != null || !Platform.isAndroid) return;
+    final c = _controller;
+    if (c == null ||
+        !c.value.isInitialized ||
+        c.value.isPlaying ||
+        state.playing ||
+        state.completed ||
+        _pendingSeekSequence != 0) {
+      return;
+    }
+    final generation = _openGeneration;
+    final currentPos = c.value.position < Duration.zero
+        ? Duration.zero
+        : c.value.duration > Duration.zero && c.value.position > c.value.duration
+        ? c.value.duration
+        : c.value.position;
+    await _seekOperations.catchError((Object _) {}).then((_) async {
+      if (_disposed ||
+          _controller != c ||
+          generation != _openGeneration ||
+          _pendingSeekSequence != 0 ||
+          c.value.isPlaying ||
+          state.playing) {
+        return;
+      }
+      try {
+        await c.seekTo(currentPos);
+      } catch (_) {}
+    });
+  }
+
   @override
   Future<void> setRate(double rate) async {
     if (_streamPlayer != null) return _streamPlayer!.setRate(rate);
@@ -1458,11 +1491,13 @@ class LunaExoVideoView extends StatelessWidget {
     super.key,
     required this.player,
     this.fit = BoxFit.contain,
+    this.alignment = Alignment.center,
     this.controls,
   });
 
   final LunaExoPlayer player;
   final BoxFit fit;
+  final Alignment alignment;
   final Widget Function(BuildContext)? controls;
 
   @override
@@ -1486,14 +1521,22 @@ class LunaExoVideoView extends StatelessWidget {
                 key: ObjectKey(nativeVideo),
                 controller: nativeVideo,
                 fit: fit,
+                alignment: alignment,
                 fill: AppColors.transparent,
                 controls: kit.NoVideoControls,
               )
             else if (hasVideo)
-              Center(
-                child: AspectRatio(
-                  aspectRatio: ratio,
-                  child: VideoPlayer(key: ObjectKey(c), c),
+              ClipRect(
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: fit,
+                    alignment: alignment,
+                    child: SizedBox(
+                      width: 1000 * ratio,
+                      height: 1000,
+                      child: VideoPlayer(key: ObjectKey(c), c),
+                    ),
+                  ),
                 ),
               )
             else

@@ -28,7 +28,7 @@ public struct AboutCompactInfoCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 26))
                         .overlay(
                             RoundedRectangle(cornerRadius: 26)
-                                .stroke(TVColors.white.opacity(0.2), lineWidth: 1.5)
+                                .stroke(TVColors.borderMedium, lineWidth: 1.5)
                         )
                         .shadow(color: TVTheme.primary.opacity(0.4), radius: 16, x: 0, y: 8)
                 }
@@ -37,22 +37,22 @@ public struct AboutCompactInfoCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("糖葫芦Haw")
                         .font(.system(size: 38, weight: .heavy))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
 
                     HStack(spacing: 20) {
                         HStack(spacing: 8) {
                             Text("版本号:")
                                 .font(.system(size: 16))
-                                .foregroundColor(TVColors.white.opacity(0.6))
+                                .foregroundColor(TVColors.textSecondary)
                             Text("v\(appVersion)")
                                 .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(TVColors.white)
+                                .foregroundColor(TVColors.textPrimary)
                         }
 
                         HStack(spacing: 8) {
                             Text("编译号:")
                                 .font(.system(size: 16))
-                                .foregroundColor(TVColors.white.opacity(0.6))
+                                .foregroundColor(TVColors.textSecondary)
                             Text(appBuild)
                                 .font(.system(size: 16, weight: .bold, design: .monospaced))
                                 .foregroundColor(TVTheme.primaryHover)
@@ -79,7 +79,7 @@ public struct AboutCompactInfoCard: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22)
-                    .stroke(isFocused ? TVTheme.primary : TVColors.white.opacity(0.08), lineWidth: isFocused ? 2 : 1)
+                    .stroke(isFocused ? TVTheme.primary : TVColors.borderSubtle, lineWidth: isFocused ? 2 : 1)
             )
             .tvFocusBorder(isFocused: isFocused, cornerRadius: 22)
         }

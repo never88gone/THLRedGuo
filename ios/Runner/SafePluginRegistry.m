@@ -1,7 +1,14 @@
 #import "SafePluginRegistry.h"
+#import <dlfcn.h>
+#import <os/lock.h>
 #import <stdatomic.h>
 
 static atomic_bool gEngineStopping = ATOMIC_VAR_INIT(false);
+static os_unfair_lock gMpvLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableSet<NSNumber*>* gMpvHandles = nil;
+
+typedef void (*THLMpvSetWakeupCallbackFn)(void* ctx, void (*cb)(void* d), void* d);
+typedef void (*THLMpvTerminateDestroyFn)(void* ctx);
 
 @implementation THLAppLifecycleGuard
 
@@ -15,6 +22,74 @@ static atomic_bool gEngineStopping = ATOMIC_VAR_INIT(false);
 
 + (void)markEngineActive {
   atomic_store_explicit(&gEngineStopping, false, memory_order_release);
+}
+
+@end
+
+@implementation THLMpvLifecycleGuard
+
++ (void)registerHandle:(int64_t)handle {
+  if (handle <= 0) {
+    return;
+  }
+  os_unfair_lock_lock(&gMpvLock);
+  if (gMpvHandles == nil) {
+    gMpvHandles = [NSMutableSet set];
+  }
+  [gMpvHandles addObject:@(handle)];
+  os_unfair_lock_unlock(&gMpvLock);
+}
+
++ (void)unregisterHandle:(int64_t)handle {
+  if (handle <= 0) {
+    return;
+  }
+  os_unfair_lock_lock(&gMpvLock);
+  [gMpvHandles removeObject:@(handle)];
+  os_unfair_lock_unlock(&gMpvLock);
+}
+
++ (NSUInteger)activeHandleCount {
+  os_unfair_lock_lock(&gMpvLock);
+  NSUInteger count = gMpvHandles.count;
+  os_unfair_lock_unlock(&gMpvLock);
+  return count;
+}
+
++ (void)shutdownAllHandles {
+  os_unfair_lock_lock(&gMpvLock);
+  NSArray<NSNumber*>* snapshot = gMpvHandles.allObjects ?: @[];
+  [gMpvHandles removeAllObjects];
+  os_unfair_lock_unlock(&gMpvLock);
+
+  if (snapshot.count == 0) {
+    return;
+  }
+
+  void* mpvLib = dlopen("@rpath/Mpv.framework/Mpv", RTLD_NOLOAD);
+  if (mpvLib == NULL) {
+    mpvLib = dlopen(NULL, RTLD_NOLOAD);
+  }
+  THLMpvSetWakeupCallbackFn setWakeup =
+      (THLMpvSetWakeupCallbackFn)dlsym(mpvLib != NULL ? mpvLib : RTLD_DEFAULT,
+                                       "mpv_set_wakeup_callback");
+  THLMpvTerminateDestroyFn terminateDestroy =
+      (THLMpvTerminateDestroyFn)dlsym(mpvLib != NULL ? mpvLib : RTLD_DEFAULT,
+                                      "mpv_terminate_destroy");
+
+  for (NSNumber* num in snapshot) {
+    int64_t raw = num.longLongValue;
+    if (raw <= 0) {
+      continue;
+    }
+    void* ctx = (void*)(intptr_t)raw;
+    if (setWakeup != NULL) {
+      setWakeup(ctx, NULL, NULL);
+    }
+    if (terminateDestroy != NULL) {
+      terminateDestroy(ctx);
+    }
+  }
 }
 
 @end

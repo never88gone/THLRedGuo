@@ -20,11 +20,11 @@ import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
 import 'package:THLRedLook/views/download/download_picker.dart';
-import 'package:THLRedLook/pages/downloads/downloads_page.dart';
 import 'package:THLRedLook/pages/anchor/anchor_detail_page.dart';
 import 'package:THLRedLook/core/account/hongguo_account_social.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
@@ -178,6 +178,7 @@ class PlayerScreenState extends State<PlayerScreen>
   bool get _pictureInPictureVisible => _pipCoordinator.isVisible;
   bool get _canUsePictureInPicture => !_television && _pipCoordinator.canUse;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+  Timer? _autoPipTimer;
   String _loadingMessage = '正在准备播放';
   String? _error;
   String? _saveWarning;
@@ -300,7 +301,7 @@ class PlayerScreenState extends State<PlayerScreen>
         widget.playerFactory?.call() ??
         ((Platform.isAndroid || Platform.isIOS)
             ? LunaExoPlayer()
-            : Player(
+            : MpvLifecycleGuard.createPlayer(
                 configuration: PlayerConfiguration(
                   bufferSize: 32 * 1024 * 1024,
                   logLevel: Platform.isWindows
@@ -824,7 +825,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!visible &&
         (_lifecycleState == AppLifecycleState.paused ||
             _lifecycleState == AppLifecycleState.hidden)) {
-      if ((bgAudio || _listeningMode) && _playIntent && !_closed) {
+      if ((_listeningMode || (bgAudio && !autoPip)) && _playIntent && !_closed) {
         unawaited(
           BackgroundAudioService.instance.start(
             title: _detail.drama.title,
@@ -1432,11 +1433,16 @@ class PlayerScreenState extends State<PlayerScreen>
       _preloader.pause();
       return;
     }
-    if (!PlaybackPreloader.shouldPrepare(
-      duration: state.duration,
-      position: state.position,
-      rate: _speed,
-    )) {
+    final shouldShortPrepare =
+        state.duration > Duration.zero &&
+        state.duration <= const Duration(seconds: 90) &&
+        state.position.inMilliseconds * 2 >= state.duration.inMilliseconds;
+    if (!shouldShortPrepare &&
+        !PlaybackPreloader.shouldPrepare(
+          duration: state.duration,
+          position: state.position,
+          rate: _speed,
+        )) {
       _preloader.pause();
       return;
     }
@@ -1489,7 +1495,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   void _scheduleSystemUi() {
-    if (widget.feed) return;
+    if (widget.feed || AppDevice.isMacOSHostedDevice) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _closed || (!_mobile && !_television)) return;
       final fullscreen = _showFullscreen;
@@ -1526,7 +1532,63 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
+    if (Platform.isIOS) {
+      if (state == AppLifecycleState.resumed) {
+        _autoPipTimer?.cancel();
+        _autoPipTimer = null;
+      } else if (state == AppLifecycleState.inactive) {
+        _autoPipTimer?.cancel();
+        if (!_closed &&
+            !_listeningMode &&
+            !_pictureInPictureVisible &&
+            _pipCoordinator.shouldAutoEnter) {
+          _autoPipTimer = Timer(const Duration(milliseconds: 120), () {
+            _autoPipTimer = null;
+            if (!mounted ||
+                _closed ||
+                _listeningMode ||
+                _pictureInPictureVisible ||
+                _lifecycleState == AppLifecycleState.resumed ||
+                !_pipCoordinator.shouldAutoEnter) {
+              return;
+            }
+            unawaited(_pipCoordinator.enterPictureInPicture(autoTrigger: true));
+          });
+        }
+      } else if (state == AppLifecycleState.hidden) {
+        _autoPipTimer?.cancel();
+        _autoPipTimer = null;
+        if (!_closed &&
+            !_listeningMode &&
+            !_pictureInPictureVisible &&
+            _pipCoordinator.shouldAutoEnter) {
+          unawaited(_pipCoordinator.enterPictureInPicture(autoTrigger: true));
+        }
+      }
+    }
     _applyLifecycleVisibility();
+    if (Platform.isAndroid && state == AppLifecycleState.resumed) {
+      _scheduleAndroidPausedFrameRefresh();
+    }
+  }
+
+  void _scheduleAndroidPausedFrameRefresh() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 80), () {
+        final player = _player;
+        if (!mounted ||
+            _closed ||
+            !_foreground ||
+            _loading ||
+            _error != null ||
+            _playIntent ||
+            player is! LunaExoPlayer ||
+            player.state.playing) {
+          return;
+        }
+        unawaited(player.refreshPausedFrame());
+      });
+    });
   }
 
   void _queueRecovery({bool force = false}) {
@@ -1752,6 +1814,7 @@ class PlayerScreenState extends State<PlayerScreen>
   Future<void> _captureTransitionSnapshot(int nextIndex) async {
     if (_closed ||
         !mounted ||
+        !_preferences.episodeTransition ||
         widget.videoBuilder != null ||
         _openedIndex < 0) {
       return;
@@ -1973,6 +2036,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _preloader.clear();
     final isEpisodeSwitch =
         recoveryAction == null && (_openedIndex >= 0 || _plan != null);
+    final nextDirection = index >= _index ? 1 : -1;
     final previousOpenedIndex = _openedIndex;
     final ticket = ++_generation;
     if (isEpisodeSwitch && previousOpenedIndex >= 0) {
@@ -2018,6 +2082,9 @@ class PlayerScreenState extends State<PlayerScreen>
       _index = index;
       _loading = !isEpisodeSwitch && !isSeamlessAdvance && warmed == null;
       _switchingEpisode = isEpisodeSwitch;
+      if (isEpisodeSwitch) {
+        _transitionDirection = nextDirection;
+      }
       _switchingSlowHint = false;
       if (isEpisodeSwitch) {
         _transitionDirection = switchDirection;
@@ -2673,27 +2740,11 @@ class PlayerScreenState extends State<PlayerScreen>
       quality: selection.quality,
     );
     if (!mounted || _closed) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(added == 0 ? '所选集数已在下载列表中' : '已加入 $added 集，已有任务自动跳过'),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(
-          label: '查看',
-          onPressed: () {
-            ScaffoldMessenger.of(context).hideCurrentSnackBar();
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => DownloadsScreen(
-                  repository: widget.repository,
-                  store: widget.store,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+    showDownloadEnqueuedSnackBar(
+      context,
+      added: added,
+      repository: widget.repository,
+      store: widget.store,
     );
   }
 
@@ -2853,6 +2904,7 @@ class PlayerScreenState extends State<PlayerScreen>
         : maxDuration > Duration.zero && desired > maxDuration
         ? maxDuration
         : desired;
+    if (target == _player.state.position) return;
     unawaited(_seekTo(target));
   }
 
@@ -3019,6 +3071,7 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     _switchingHintTimer?.cancel();
     _snapshotFadeTimer?.cancel();
+    _autoPipTimer?.cancel();
     _transitionSnapshot?.dispose();
     _transitionSnapshot = null;
     _interactions.dispose();
@@ -3039,7 +3092,7 @@ class PlayerScreenState extends State<PlayerScreen>
       if (_player is! LunaExoPlayer) {
         await _player.pause().catchError((Object _) {});
       }
-      await _player.dispose();
+      await MpvLifecycleGuard.disposePlayer(_player);
       if (!retainStream) await _encryptedPlayback.close();
     });
     unawaited(
@@ -3398,8 +3451,11 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _videoPane(BuildContext context, {double topPadding = 0.0}) {
+    final scaleMode = _preferences.videoScaleMode;
     return PlayerViewportView(
       topPadding: topPadding,
+      videoFit: scaleMode.boxFit,
+      videoAlignment: scaleMode.alignment,
       television: _television,
       fullscreen: _showFullscreen,
       pictureInPictureVisible: _pictureInPictureVisible,

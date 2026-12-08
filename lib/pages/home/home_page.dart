@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _accountRevision = -1;
   int _tab = 0;
   String _submittedQuery = '';
+  String _loadedCategory = '';
   final _categorySelections = <String, String>{};
   late final CatalogBrowser _browser;
   bool _searchVisible = false;
@@ -275,6 +276,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _search.clear();
         _submittedQuery = '';
       }
+      _items = [];
+      _loading = true;
+      _loadingMore = false;
       _hasMore = true;
       _error = null;
     });
@@ -557,6 +561,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final generation = ++_generation;
     _catalogRequested = true;
     final group = _group;
+    final targetCategory = _category;
     final query = _onlineSearch ? _search.text.trim() : '';
     setState(() {
       _error = null;
@@ -566,7 +571,9 @@ class _HomeScreenState extends State<HomeScreen> {
       } else {
         _loading = true;
         _loadingMore = false;
-        if (query != _submittedQuery) _items = [];
+        if (query != _submittedQuery || targetCategory != _loadedCategory) {
+          _items = [];
+        }
       }
     });
     void accept(CatalogPage result, {bool cached = false}) {
@@ -575,6 +582,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _items = result.items;
         _hasMore = result.hasMore;
         _submittedQuery = query;
+        _loadedCategory = targetCategory;
         _loading = cached && !result.fresh;
         _loadingMore = false;
         _error = result.warning.isEmpty ? null : result.warning;
@@ -1692,7 +1700,17 @@ class _HomeScreenState extends State<HomeScreen> {
               tvGridKey: _group.id,
               loadingMessage: _search.text.trim().isNotEmpty
                   ? '正在搜索相关短剧...'
-                  : (_category.isNotEmpty ? '正在获取分类短剧...' : '正在加载精选短剧...'),
+                  : _category.isNotEmpty
+                  ? () {
+                      final activeName = _displayCategories
+                          .where((entry) => entry.id == _displayCategory)
+                          .firstOrNull
+                          ?.name;
+                      return activeName != null && activeName.isNotEmpty
+                          ? '正在加载「$activeName」短剧...'
+                          : '正在获取分类短剧...';
+                    }()
+                  : '正在加载精选短剧...',
               loadingHint: '数据加载中，请稍候片刻',
               onRetryLoad: () => _load(force: true),
               onLoadMore: () => _load(more: true),

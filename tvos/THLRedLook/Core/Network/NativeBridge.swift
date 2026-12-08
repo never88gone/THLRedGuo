@@ -117,6 +117,7 @@ public actor NativeBridge {
         if let message = context.exception?.toString(), let range = message.range(of: "ACCOUNT_BUSINESS_-?[0-9]{1,9}", options: .regularExpression),
            let code = Int(message[range].dropFirst("ACCOUNT_BUSINESS_".count)) {
             if action == "creatorFollow" && code == 103012 { throw HongguoAccountError.followSecurity }
+            if action == "subscribeAction" && code == 101144 { throw HongguoAccountError.subscribeSecurity }
             throw HongguoAccountError.business(code)
         }
         guard let result, context.exception == nil,

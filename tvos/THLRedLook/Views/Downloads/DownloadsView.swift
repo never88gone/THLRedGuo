@@ -65,20 +65,20 @@ public struct DownloadsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("下载与离线管理")
                     .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
                 Text("管理本地存储的高清短剧切片，按剧集归类整理，无网络环境下依然畅享大屏极致流畅播放。")
                     .font(.system(size: 16))
-                    .foregroundColor(TVColors.white.opacity(0.6))
+                    .foregroundColor(TVColors.textSecondary)
             }
 
             Spacer()
 
             Text("共 \(viewModel.dramaGroups.count) 部短剧 · \(viewModel.jobs.count) 个分集")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundColor(TVColors.white.opacity(0.65))
+                .foregroundColor(TVColors.textSecondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(TVColors.white.opacity(0.08))
+                .background(TVColors.subtleSurfaceHigh)
                 .clipShape(Capsule())
 
             if !viewModel.jobs.isEmpty {
@@ -106,20 +106,20 @@ public struct DownloadsView: View {
 
             ZStack {
                 Circle()
-                    .fill(TVColors.white.opacity(0.05))
+                    .fill(TVColors.subtleSurfaceHigh)
                     .frame(width: 140, height: 140)
                 Image(systemName: "arrow.down.circle")
                     .font(.system(size: 72))
-                    .foregroundColor(TVColors.white.opacity(0.4))
+                    .foregroundColor(TVColors.textMuted)
             }
 
             Text("暂无离线缓存短剧")
                 .font(.system(size: 28, weight: .bold))
-                .foregroundColor(TVColors.white)
+                .foregroundColor(TVColors.textPrimary)
 
             Text("在剧集详情页面中选择「缓存全剧」或指定剧集，即可下载至电视本地存储。\n离线切片独立保存在本地沙盒，无需网络随时打开畅看。")
                 .font(.system(size: 18))
-                .foregroundColor(TVColors.white.opacity(0.6))
+                .foregroundColor(TVColors.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 580)
                 .lineSpacing(6)
@@ -136,11 +136,11 @@ public struct DownloadsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 24)
-                .fill(TVColors.downloadsCardBg.opacity(0.7))
+                .fill(TVColors.downloadsCardBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24)
-                .stroke(TVColors.white.opacity(0.06), lineWidth: 1)
+                .stroke(TVColors.borderSubtle, lineWidth: 1)
         )
         .padding(.horizontal, 48)
         .padding(.bottom, 36)
@@ -160,13 +160,13 @@ public struct DownloadsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(group.drama.title)
                                     .font(.system(size: 22, weight: .bold))
-                                    .foregroundColor(TVColors.white)
+                                    .foregroundColor(TVColors.textPrimary)
                                     .lineLimit(1)
 
                                 HStack(spacing: 14) {
                                     Text(group.statusSummary)
                                         .font(.system(size: 15, weight: .semibold))
-                                        .foregroundColor(group.isAllCompleted ? TVColors.green : TVColors.white.opacity(0.7))
+                                        .foregroundColor(group.isAllCompleted ? TVColors.successGreen : TVColors.textSecondary)
                                 }
                             }
 
@@ -200,13 +200,13 @@ public struct DownloadsView: View {
                         }
 
                         Divider()
-                            .background(TVColors.white.opacity(0.08))
+                            .background(TVColors.borderSubtle)
 
                         // 分剧集网格（按剧集显示分集）
                         VStack(alignment: .leading, spacing: 12) {
                             Text("已缓存分集")
                                 .font(.system(size: 15, weight: .medium))
-                                .foregroundColor(TVColors.white.opacity(0.5))
+                                .foregroundColor(TVColors.textMuted)
 
                             LazyVGrid(columns: episodeColumns, spacing: 14) {
                                 ForEach(group.jobs) { job in

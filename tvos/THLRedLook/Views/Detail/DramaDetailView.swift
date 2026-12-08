@@ -43,19 +43,26 @@ public struct DramaDetailView: View {
 
     public var body: some View {
         detailBody.onChange(of: accountLibrary.libraryVersion) { _, _ in viewModel.refreshWatchHistory() }.overlay(alignment: .top) {
-            if let error = accountLibrary.libraryWriteError { Text(error).font(.system(size: 29)).foregroundStyle(TVColors.orange).padding(24).background(TVColors.black.opacity(0.8)) }
+            if let error = accountLibrary.libraryWriteError {
+                Text(error)
+                    .font(.system(size: 29))
+                    .foregroundStyle(TVColors.orange)
+                    .padding(24)
+                    .background(TVColors.surfaceCard.opacity(0.95))
+                    .cornerRadius(16)
+            }
         }
     }
 
     private var detailBody: some View {
         ZStack {
-            // 背景沉浸式深邃氛围底色（受 GeometryReader 严格限制，杜绝图片撑大溢出）
+            // 背景沉浸式氛围底色（跟随深浅双色板）
             GeometryReader { geo in
                 ZStack {
-                    TVColors.black
+                    TVColors.background
 
                     LinearGradient(
-                        colors: [TVColors.detailTopGradient, TVColors.black],
+                        colors: [TVColors.detailTopGradient, TVColors.background],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -67,7 +74,7 @@ public struct DramaDetailView: View {
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
                             .blur(radius: 50)
-                            .opacity(appearAnimation ? 0.35 : 0.0)
+                            .opacity(appearAnimation ? 0.16 : 0.0)
                             .animation(.easeOut(duration: 0.6), value: appearAnimation)
                     }
                 }
@@ -169,7 +176,7 @@ public struct DramaDetailView: View {
                                         VStack(alignment: .leading, spacing: 6) {
                                             Text("待上线 · 敬请期待")
                                                 .font(.title2.bold())
-                                                .foregroundColor(TVColors.white)
+                                                .foregroundColor(TVColors.textPrimary)
                                             Text("当前剧集尚未正式上线，暂无可播放正片。点击上方「\(subscribed ? "已预约" : "立即预约")」关注开播动态。")
                                                 .font(.callout)
                                                 .foregroundColor(TVColors.secondary)
@@ -179,7 +186,7 @@ public struct DramaDetailView: View {
                                         if !detail.drama.onlineDate.isEmpty {
                                             Label("预计上线：\(detail.drama.onlineDate)", systemImage: "clock")
                                                 .font(.callout)
-                                                .foregroundColor(TVColors.white.opacity(0.9))
+                                                .foregroundColor(TVColors.textPrimary)
                                         }
                                         if !detail.drama.heat.isEmpty {
                                             Label("预约热度：\(detail.drama.formattedHeat)", systemImage: "flame.fill")
@@ -197,10 +204,10 @@ public struct DramaDetailView: View {
                                 .padding(28)
                                 .background(
                                     RoundedRectangle(cornerRadius: 20)
-                                        .fill(TVColors.detailCardBg.opacity(0.65))
+                                        .fill(TVColors.detailCardBg)
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 20)
-                                                .stroke(TVColors.white.opacity(0.12), lineWidth: 1)
+                                                .stroke(TVColors.borderMedium, lineWidth: 1)
                                         )
                                 )
                                 .accessibilityIdentifier("detail.upcomingCard")
@@ -283,17 +290,17 @@ public struct DramaDetailView: View {
                                 Text("选集播放")
                                     .font(.title2)
                                     .bold()
-                                    .foregroundColor(TVColors.white.opacity(0.85))
+                                    .foregroundColor(TVColors.textSecondary)
 
                                 HStack(spacing: 16) {
                                     ForEach(1...8, id: \.self) { idx in
                                         RoundedRectangle(cornerRadius: 12)
-                                            .fill(TVColors.white.opacity(0.06))
+                                            .fill(TVColors.subtleSurfaceHigh)
                                             .frame(width: 86, height: 64)
                                             .overlay(
                                                 Text("\(idx)")
                                                     .font(.system(size: 18, weight: .semibold))
-                                                    .foregroundColor(TVColors.white.opacity(0.2))
+                                                    .foregroundColor(TVColors.textMuted)
                                             )
                                     }
                                 }
@@ -426,14 +433,15 @@ public struct DramaDetailView: View {
                         .foregroundColor(TVColors.green)
                     Text("全剧集已安排后台下载，您可在「下载」标签页查看。")
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 18)
                 .background(
                     Capsule()
                         .fill(TVColors.detailCardBg.opacity(0.95))
-                        .shadow(color: TVColors.black.opacity(0.5), radius: 10, y: 5)
+                        .overlay(Capsule().stroke(TVColors.borderMedium, lineWidth: 1))
+                        .shadow(color: TVColors.cardShadow, radius: 10, y: 5)
                 )
                 .padding(.bottom, 60)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -451,14 +459,15 @@ public struct DramaDetailView: View {
                         .foregroundColor(reserveMsg.contains("失败") ? TVColors.orange : TVColors.green)
                     Text(reserveMsg)
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 18)
                 .background(
                     Capsule()
                         .fill(TVColors.detailCardBg.opacity(0.95))
-                        .shadow(color: TVColors.black.opacity(0.5), radius: 10, y: 5)
+                        .overlay(Capsule().stroke(TVColors.borderMedium, lineWidth: 1))
+                        .shadow(color: TVColors.cardShadow, radius: 10, y: 5)
                 )
                 .padding(.bottom, 60)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

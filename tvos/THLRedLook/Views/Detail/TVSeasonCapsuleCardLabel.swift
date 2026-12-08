@@ -18,7 +18,7 @@ struct TVSeasonCapsuleCardLabel: View {
                 .clipped()
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(isFocused ? (item.isCurrent ? TVColors.white : TVTheme.focusedBorderColor) : TVColors.white.opacity(0.12), lineWidth: 1)
+                        .stroke(isFocused ? (item.isCurrent ? TVColors.pureWhite : TVTheme.focusedBorderColor) : TVColors.borderSubtle, lineWidth: 1)
                 )
 
             VStack(alignment: .leading, spacing: 3) {
@@ -29,11 +29,11 @@ struct TVSeasonCapsuleCardLabel: View {
                 if item.isCurrent {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(isFocused ? TVColors.white : TVColors.red)
+                            .fill(isFocused ? TVColors.pureWhite : TVColors.red)
                             .frame(width: 6, height: 6)
                         Text("当前播放")
                             .font(.system(size: 13, weight: .heavy))
-                            .foregroundColor(isFocused ? TVColors.white : TVColors.activeRedHighlight)
+                            .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.activeRedHighlight)
                     }
                 } else {
                     Text(item.drama.releaseLabel)
@@ -58,26 +58,26 @@ struct TVSeasonCapsuleCardLabel: View {
 
     private var titleColor: Color {
         if isFocused {
-            return item.isCurrent ? TVColors.white : TVColors.black
+            return item.isCurrent ? TVColors.pureWhite : TVColors.textPrimary
         }
-        return TVColors.white
+        return TVColors.textPrimary
     }
 
     private var subTitleColor: Color {
         if isFocused {
-            return item.isCurrent ? TVColors.white.opacity(0.9) : TVColors.black.opacity(0.75)
+            return item.isCurrent ? TVColors.pureWhite.opacity(0.9) : TVColors.textSecondary
         }
-        return TVColors.white.opacity(0.65)
+        return TVColors.textSecondary
     }
 
     private var borderStrokeColor: Color {
         if isFocused {
-            return item.isCurrent ? TVColors.white : TVTheme.focusedBorderColor
+            return item.isCurrent ? TVColors.pureWhite : TVTheme.focusedBorderColor
         }
         if item.isCurrent {
             return TVColors.red.opacity(0.85)
         }
-        return TVColors.white.opacity(0.12)
+        return TVColors.borderMedium
     }
 
     private var borderWidth: CGFloat {
@@ -116,7 +116,7 @@ struct TVSeasonCapsuleCardLabel: View {
             if item.isCurrent {
                 TVColors.episodeActiveGradient
             } else {
-                TVColors.textPrimaryLight
+                TVColors.surfaceFocused
             }
         } else {
             if item.isCurrent {

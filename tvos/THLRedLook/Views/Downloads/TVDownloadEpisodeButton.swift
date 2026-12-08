@@ -29,19 +29,19 @@ public struct TVDownloadEpisodeButton: View {
                     statusIcon(isFocused: activeFocused)
                     Text("第 \(job.episode.number) 集")
                         .font(.system(size: activeFocused ? 17 : 16, weight: activeFocused ? .bold : .semibold))
-                        .foregroundColor(activeFocused ? TVColors.white : TVColors.white.opacity(0.9))
+                        .foregroundColor(TVColors.textPrimary)
                         .lineLimit(1)
                 }
 
                 if job.isActive {
                     ProgressView(value: job.progress)
-                        .progressViewStyle(LinearProgressViewStyle(tint: activeFocused ? TVColors.white : TVColors.red))
+                        .progressViewStyle(LinearProgressViewStyle(tint: TVColors.primary))
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 4)
                 } else {
                     Text(job.stateLabel)
                         .font(.system(size: 12))
-                        .foregroundColor(activeFocused ? TVColors.white.opacity(0.9) : (job.isCompleted ? TVColors.green : (job.state == "failed" ? TVColors.red : TVColors.secondary)))
+                        .foregroundColor(activeFocused ? TVColors.textPrimary : (job.isCompleted ? TVColors.successGreen : (job.state == "failed" ? TVColors.red : TVColors.secondary)))
                         .lineLimit(1)
                 }
             }
@@ -50,12 +50,12 @@ public struct TVDownloadEpisodeButton: View {
             .frame(maxWidth: .infinity, minHeight: 68)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(activeFocused ? TVColors.white.opacity(0.24) : TVColors.white.opacity(0.06))
+                    .fill(activeFocused ? TVColors.surfaceFocused : TVColors.subtleSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(
-                        activeFocused ? TVColors.white : (job.isCompleted ? TVColors.green.opacity(0.35) : TVColors.white.opacity(0.1)),
+                        activeFocused ? TVColors.focusedBorderColor : (job.isCompleted ? TVColors.successGreen.opacity(0.45) : TVColors.borderSubtle),
                         lineWidth: activeFocused ? 2.5 : 1
                     )
             )
@@ -82,23 +82,23 @@ public struct TVDownloadEpisodeButton: View {
         if job.isCompleted {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.green)
+                .foregroundColor(TVColors.successGreen)
         } else if job.state == "downloading" {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.red)
+                .foregroundColor(TVColors.primary)
         } else if job.state == "paused" {
             Image(systemName: "pause.circle.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.secondary)
+                .foregroundColor(TVColors.textSecondary)
         } else if job.state == "failed" {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.red)
+                .foregroundColor(TVColors.red)
         } else {
             Image(systemName: "clock.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.secondary)
+                .foregroundColor(TVColors.textSecondary)
         }
     }
 }

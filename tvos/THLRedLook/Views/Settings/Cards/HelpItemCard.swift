@@ -38,17 +38,17 @@ public struct HelpItemCard: View {
 
                         Image(systemName: icon)
                             .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(isFocused ? TVColors.white : accentColor)
+                            .foregroundColor(accentColor)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title)
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(TVColors.white)
+                            .foregroundColor(TVColors.textPrimary)
 
                         Text(subtitle)
                             .font(.system(size: 14))
-                            .foregroundColor(TVColors.white.opacity(0.68))
+                            .foregroundColor(TVColors.textSecondary)
                     }
 
                     Spacer()
@@ -59,13 +59,13 @@ public struct HelpItemCard: View {
                     ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in
                         HStack(alignment: .top, spacing: 10) {
                             Circle()
-                                .fill(isFocused ? accentColor : TVColors.white.opacity(0.4))
+                                .fill(isFocused ? accentColor : TVColors.textMuted)
                                 .frame(width: 6, height: 6)
                                 .padding(.top, 7)
 
                             Text(tip)
                                 .font(.system(size: 15))
-                                .foregroundColor(isFocused ? TVColors.white.opacity(0.95) : TVColors.white.opacity(0.72))
+                                .foregroundColor(isFocused ? TVColors.textPrimary : TVColors.textSecondary)
                                 .lineSpacing(4)
                         }
                     }
@@ -80,7 +80,7 @@ public struct HelpItemCard: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 20)
-                    .stroke(isFocused ? TVTheme.primary : TVColors.white.opacity(0.06), lineWidth: isFocused ? 2 : 1)
+                    .stroke(isFocused ? TVTheme.primary : TVColors.borderSubtle, lineWidth: isFocused ? 2 : 1)
             )
             .tvFocusBorder(isFocused: isFocused, cornerRadius: 20)
         }

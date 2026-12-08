@@ -31,7 +31,7 @@ public struct TVLoginQRCodeCard: View {
         VStack(spacing: 24) {
             ZStack {
                 RoundedRectangle(cornerRadius: 24)
-                    .fill(TVColors.white)
+                    .fill(TVColors.pureWhite)
                     .frame(width: 380, height: 380)
                     .shadow(color: TVColors.focusedShadowColor, radius: 30, x: 0, y: 12)
 
@@ -50,7 +50,7 @@ public struct TVLoginQRCodeCard: View {
                             .foregroundColor(TVColors.successGreen)
                         Text("登录成功")
                             .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(TVColors.black)
+                            .foregroundColor(TVColors.pureBlack)
                     }
                     .frame(width: 380, height: 380)
                 } else if selectedMode == .officialQR && isBusy {
@@ -89,7 +89,7 @@ public struct TVLoginQRCodeCard: View {
                         .foregroundColor(TVColors.textSecondary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(TVColors.white.opacity(0.08))
+                        .background(TVColors.subtleSurfaceHigh)
                         .clipShape(Capsule())
                 }
             }

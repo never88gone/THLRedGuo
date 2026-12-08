@@ -100,6 +100,7 @@ class PlayerViewportView extends StatelessWidget {
     this.fillStyle,
     this.topPadding = 0.0,
     this.videoFit = BoxFit.contain,
+    this.videoAlignment = Alignment.center,
     this.backgroundAudio = false,
     this.onToggleBackgroundAudio,
     this.listeningMode = false,
@@ -117,6 +118,7 @@ class PlayerViewportView extends StatelessWidget {
   final double topPadding;
   final PlayerFillStyle? fillStyle;
   final BoxFit videoFit;
+  final Alignment videoAlignment;
   final bool backgroundAudio;
   final bool listeningMode;
   final Widget? listeningOverlay;
@@ -295,8 +297,8 @@ class PlayerViewportView extends StatelessWidget {
                 : null,
             backgroundAudio: backgroundAudio,
             onToggleBackgroundAudio: onToggleBackgroundAudio,
-            switchingEpisode: switchingEpisode,
             episodeTransition: episodeTransition,
+            switchingEpisode: switchingEpisode,
           );
 
     final layeredControls = Stack(
@@ -356,11 +358,13 @@ class PlayerViewportView extends StatelessWidget {
                             ? LunaExoVideoView(
                                 player: player as LunaExoPlayer,
                                 fit: videoFit,
+                                alignment: videoAlignment,
                               )
                             : videoController != null
                             ? Video(
                                 controller: videoController!,
                                 fit: videoFit,
+                                alignment: videoAlignment,
                                 fill: AppColors.transparent,
                                 controls: null,
                               )
@@ -388,6 +392,7 @@ class PlayerViewportView extends StatelessWidget {
                             child: RawImage(
                               image: transitionSnapshot,
                               fit: videoFit,
+                              alignment: videoAlignment,
                               width: double.infinity,
                               height: double.infinity,
                             ),
@@ -421,17 +426,33 @@ class PlayerViewportView extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  transitionDirection < 0
-                                      ? '正在切换上一集（第 ${detail.episodes[index].number} 集）…'
-                                      : transitionDirection > 0
-                                      ? '正在切换下一集（第 ${detail.episodes[index].number} 集）…'
-                                      : '正在重新加载第 ${detail.episodes[index].number} 集…',
-                                  style: const TextStyle(
-                                    color: AppColors.white,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                Builder(
+                                  builder: (context) {
+                                    final episodeLabel =
+                                        index >= 0 &&
+                                            index < detail.episodes.length
+                                        ? '第 ${detail.episodes[index].number} 集'
+                                        : '';
+                                    final hintText = transitionDirection < 0
+                                        ? (episodeLabel.isEmpty
+                                              ? '正在切换上一集…'
+                                              : '正在切换上一集（$episodeLabel）…')
+                                        : transitionDirection > 0
+                                        ? (episodeLabel.isEmpty
+                                              ? '正在切换下一集…'
+                                              : '正在切换下一集（$episodeLabel）…')
+                                        : (episodeLabel.isEmpty
+                                              ? '正在重新加载…'
+                                              : '正在重新加载$episodeLabel…');
+                                    return Text(
+                                      hintText,
+                                      style: const TextStyle(
+                                        color: AppColors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),

@@ -4,6 +4,7 @@ import SwiftUI
 struct THLRedLookApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var env = AppEnvironment.shared
+    @ObservedObject private var store = LocalStore.shared
     @State private var showSplash: Bool = true
 
     var body: some Scene {
@@ -24,7 +25,7 @@ struct THLRedLookApp: App {
                         .zIndex(999)
                 }
             }
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(store.appearanceMode.colorScheme)
             .onOpenURL { url in
                 handleGlobalDeepLink(url)
             }

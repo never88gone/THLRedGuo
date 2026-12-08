@@ -11,6 +11,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+@interface THLMpvLifecycleGuard : NSObject
+
++ (void)registerHandle:(int64_t)handle;
++ (void)unregisterHandle:(int64_t)handle;
++ (NSUInteger)activeHandleCount;
++ (void)shutdownAllHandles;
+
+@end
+
 @interface SafeBinaryMessengerProxy : NSObject <FlutterBinaryMessenger>
 
 @property(nonatomic, strong, readonly) NSObject<FlutterBinaryMessenger>* target;

@@ -58,22 +58,23 @@ struct DramaCardLabel: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .shadow(color: effectiveFocused ? TVColors.clear : TVColors.cardShadow, radius: 10, x: 0, y: 4)
 
             // 剧集标题与进度文字（完整包裹在卡片边框内）
             VStack(alignment: .leading, spacing: 6) {
                 Text(drama.title)
                     .font(.system(size: effectiveFocused ? 26 : 24, weight: effectiveFocused ? .heavy : .bold))
-                    .foregroundColor(effectiveFocused ? TVColors.white : TVColors.white.opacity(0.92))
+                    .foregroundColor(TVColors.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .frame(height: 68, alignment: .topLeading)
-                    .shadow(color: effectiveFocused ? TVColors.red.opacity(0.4) : TVColors.clear, radius: 4)
 
                 if let pt = progressText {
                     Text(pt)
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(effectiveFocused ? TVTheme.primary.opacity(0.95) : TVTheme.textMuted)
+                        .foregroundColor(effectiveFocused ? TVTheme.primary : TVTheme.textMuted)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             .padding(.horizontal, 6)
@@ -82,7 +83,7 @@ struct DramaCardLabel: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(effectiveFocused ? TVColors.cardOverlayBg.opacity(0.85) : TVColors.clear)
+                .fill(effectiveFocused ? TVColors.cardOverlayBg : TVColors.clear)
         )
         .tvFocusBorder(isFocused: effectiveFocused, cornerRadius: 16, scale: TVTheme.cardScale)
     }

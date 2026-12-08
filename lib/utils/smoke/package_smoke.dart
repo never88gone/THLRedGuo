@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/media/media_pipeline.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 
 Future<void> runPackageSmoke(List<String> arguments) async {
   if (arguments.length != 3) {
@@ -33,7 +34,7 @@ Future<void> runPackageSmoke(List<String> arguments) async {
       remuxed.path,
     ]);
     verifyMediaDuration(await executor.probe(remuxed.path), 3);
-    player = Player(
+    player = MpvLifecycleGuard.createPlayer(
       configuration: const PlayerConfiguration(muted: true, vo: 'null'),
     );
     await player.setAudioTrack(AudioTrack.no());
@@ -62,11 +63,11 @@ Future<void> runPackageSmoke(List<String> arguments) async {
       }),
       flush: true,
     );
-    await player.dispose();
+    await MpvLifecycleGuard.disposePlayer(player);
     player = null;
     await _finishPackageSmoke(0);
   } catch (error) {
-    await player?.dispose();
+    await MpvLifecycleGuard.disposePlayer(player);
     await report.writeAsString(
       jsonEncode({'ok': false, 'error': error.toString()}),
       flush: true,

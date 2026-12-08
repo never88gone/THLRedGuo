@@ -39,9 +39,10 @@ abstract final class AppTheme {
     final dark = brightness == Brightness.dark;
     final background = dark ? AppColors.darkBackground : AppColors.lightBackground;
     final surface = dark ? AppColors.darkSurface : AppColors.lightSurface;
+    final accent = dark ? AppColors.hongguoRed : AppColors.hongguoRedDark;
     final scheme = ColorScheme(
       brightness: brightness,
-      primary: AppColors.hongguoRed,
+      primary: accent,
       onPrimary: AppColors.white,
       primaryContainer: dark ? AppColors.darkSurfaceHighest : AppColors.lightSurfaceHighest,
       onPrimaryContainer: dark ? AppColors.hongguoRedLight : AppColors.hongguoRedDark,
@@ -85,17 +86,17 @@ abstract final class AppTheme {
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: background,
         useIndicator: false,
-        selectedIconTheme: const IconThemeData(color: AppColors.hongguoRed),
+        selectedIconTheme: IconThemeData(color: accent),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
-        selectedLabelTextStyle: const TextStyle(
-          color: AppColors.hongguoRed,
+        selectedLabelTextStyle: TextStyle(
+          color: accent,
           fontWeight: FontWeight.w700,
         ),
         unselectedLabelTextStyle: TextStyle(color: scheme.onSurfaceVariant),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: surface,
-        selectedItemColor: AppColors.hongguoRed,
+        selectedItemColor: accent,
         unselectedItemColor: dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
         type: BottomNavigationBarType.fixed,
         elevation: 8,
@@ -114,7 +115,7 @@ abstract final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: const BorderSide(color: AppColors.hongguoRed, width: 1.5),
+          borderSide: BorderSide(color: accent, width: 1.5),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -143,7 +144,10 @@ abstract final class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.35), width: 0.8),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: dark ? 0.5 : 0.8),
+            width: 0.9,
+          ),
         ),
       ),
       bottomSheetTheme: const BottomSheetThemeData(

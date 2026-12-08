@@ -19,12 +19,12 @@ public struct AnchorCardView: View {
                 .overlay(
                     Circle()
                         .stroke(
-                            isFocused ? TVColors.activeRed : TVColors.white.opacity(0.18),
+                            isFocused ? TVColors.activeRed : TVColors.borderMedium,
                             lineWidth: isFocused ? 3 : 1
                         )
                 )
                 .shadow(
-                    color: isFocused ? TVColors.focusedShadowStrong : TVColors.black.opacity(0.3),
+                    color: isFocused ? TVColors.focusedShadowStrong : TVColors.cardShadow,
                     radius: isFocused ? 12 : 6,
                     x: 0,
                     y: 4
@@ -35,7 +35,7 @@ public struct AnchorCardView: View {
             // 主播名称
             Text(anchor.name)
                 .font(.system(size: 24, weight: .bold))
-                .foregroundColor(isFocused ? TVColors.white : TVColors.textPrimary)
+                .foregroundColor(TVColors.textPrimary)
                 .lineLimit(1)
 
             // 粉丝数量
@@ -52,7 +52,7 @@ public struct AnchorCardView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(isFocused ? TVColors.activeRed : TVColors.white.opacity(0.1), lineWidth: isFocused ? 2.5 : 1)
+                .stroke(isFocused ? TVColors.activeRed : TVColors.borderSubtle, lineWidth: isFocused ? 2.5 : 1)
         )
     }
 

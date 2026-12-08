@@ -377,6 +377,37 @@ class _PlayerMenuState extends State<PlayerMenu> {
           const SizedBox(height: 8),
         ],
         if (all) ...[
+          const Text('画面显示方式'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final mode in PlayerVideoScaleMode.values)
+                ChoiceChip(
+                  key: ValueKey('menu-video-scale-${mode.name}'),
+                  label: Text(mode.label),
+                  selected: preferences.videoScaleMode == mode,
+                  onSelected: _busy
+                      ? null
+                      : (_) {
+                          setState(() {
+                            _preferences = _preferences.copyWith(
+                              videoScaleMode: mode,
+                            );
+                          });
+                          _run(() => widget.onPreferences(_preferences));
+                        },
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 16),
+            child: Text(
+              preferences.videoScaleMode.description,
+              style: helperStyle,
+            ),
+          ),
           ListTile(
             key: const ValueKey('player-decoder-mode'),
             contentPadding: EdgeInsets.zero,

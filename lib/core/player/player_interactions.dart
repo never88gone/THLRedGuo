@@ -354,8 +354,10 @@ class PlayerInteractions extends ChangeNotifier {
   void seek(int seconds) {
     if (!available() || player.state.duration <= Duration.zero) return;
     _endHold();
-    final target = (player.state.position.inMilliseconds + seconds * 1000)
+    final currentMs = player.state.position.inMilliseconds;
+    final target = (currentMs + seconds * 1000)
         .clamp(0, player.state.duration.inMilliseconds);
+    if (target == currentMs) return;
     unawaited((onSeek ?? player.seek)(Duration(milliseconds: target)));
     hint('${seconds > 0 ? '快进至' : '后退至'} ${formatPosition(target / 1000)}');
   }

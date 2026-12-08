@@ -23,17 +23,23 @@ public struct TVSidebarTabButton: View {
     }
 
     private var contentColor: Color {
-        if isFocused || isSelected {
-            return TVColors.white
+        if isFocused {
+            return TVColors.pureWhite
         }
-        return TVColors.white.opacity(0.75)
+        if isSelected {
+            return TVColors.textPrimary
+        }
+        return TVColors.textSecondary
     }
 
     private var iconColor: Color {
-        if isFocused || isSelected {
-            return TVColors.white
+        if isFocused {
+            return TVColors.pureWhite
         }
-        return TVColors.white.opacity(0.6)
+        if isSelected {
+            return TVTheme.primary
+        }
+        return TVColors.textSecondary
     }
 
     private var buttonBackgroundStyle: AnyShapeStyle {
@@ -46,19 +52,19 @@ public struct TVSidebarTabButton: View {
                 )
             )
         } else if isSelected {
-            return AnyShapeStyle(TVColors.white.opacity(0.14))
+            return AnyShapeStyle(TVColors.categorySelectedBg)
         } else {
-            return AnyShapeStyle(TVColors.white.opacity(0.04))
+            return AnyShapeStyle(TVColors.subtleSurface)
         }
     }
 
     private var borderColor: Color {
         if isFocused {
-            return TVTheme.focusedBorderColor
+            return TVColors.pureWhite.opacity(0.85)
         } else if isSelected {
-            return TVColors.white.opacity(0.2)
+            return TVColors.borderMedium
         } else {
-            return TVColors.white.opacity(0.06)
+            return TVColors.borderSubtle
         }
     }
 

@@ -18,21 +18,21 @@ struct SourceDiagnosticEntryCardView: View {
         if activeFocused {
             return entry.failed ? TVColors.diagnosticFailedBg : TVColors.diagnosticSuccessBg
         } else {
-            return entry.failed ? TVColors.red.opacity(0.12) : TVColors.white.opacity(0.06)
+            return entry.failed ? TVColors.red.opacity(0.10) : TVColors.surfaceCard
         }
     }
 
     private var cardBorderColor: Color {
         if activeFocused {
-            return TVColors.white
+            return entry.failed ? TVColors.red : TVColors.focusedBorderColor
         } else {
-            return entry.failed ? TVColors.red.opacity(0.4) : TVColors.white.opacity(0.08)
+            return entry.failed ? TVColors.red.opacity(0.4) : TVColors.borderSubtle
         }
     }
 
     private var cardShadowColor: Color {
         guard activeFocused else { return TVColors.clear }
-        return entry.failed ? TVColors.red.opacity(0.45) : TVColors.white.opacity(0.3)
+        return entry.failed ? TVColors.red.opacity(0.45) : TVColors.focusedShadowColor
     }
 
     var body: some View {
@@ -41,7 +41,7 @@ struct SourceDiagnosticEntryCardView: View {
                 headerRow
                 Text(entry.text)
                     .font(.system(size: 20))
-                    .foregroundStyle(TVColors.white.opacity(0.9))
+                    .foregroundStyle(TVColors.textPrimary)
                     .lineLimit(2)
 
                 if !entry.errorDetail.isEmpty {
@@ -56,10 +56,10 @@ struct SourceDiagnosticEntryCardView: View {
                     HStack(spacing: 6) {
                         Text("LogID:")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.cyan)
+                            .foregroundColor(TVColors.blue)
                         Text(entry.logId)
                             .font(.system(size: 16, design: .monospaced))
-                            .foregroundColor(.cyan.opacity(0.85))
+                            .foregroundColor(TVColors.blue.opacity(0.85))
                     }
                 }
             }
@@ -99,7 +99,7 @@ struct SourceDiagnosticEntryCardView: View {
                 let badgeBg: Color = entry.failed ? TVColors.red.opacity(0.85) : TVColors.blue.opacity(0.8)
                 Text(entry.category.tag)
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.pureWhite)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(badgeBg)
@@ -120,10 +120,10 @@ struct SourceDiagnosticEntryCardView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
             }
-            .foregroundColor(activeFocused ? TVColors.white : TVColors.white.opacity(0.45))
+            .foregroundColor(activeFocused ? TVColors.pureWhite : TVColors.textSecondary)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(activeFocused ? TVTheme.primary : TVColors.white.opacity(0.08))
+            .background(activeFocused ? TVTheme.primary : TVColors.subtleSurfaceHigh)
             .clipShape(Capsule())
         }
     }
@@ -146,7 +146,7 @@ struct SourceDiagnosticEntryCardView: View {
                 .foregroundColor(TVTheme.primaryHover)
             Text(entry.suggestion)
                 .font(.system(size: 18))
-                .foregroundColor(TVColors.white.opacity(0.8))
+                .foregroundColor(TVColors.textSecondary)
         }
     }
 }

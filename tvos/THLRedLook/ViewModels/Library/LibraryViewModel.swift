@@ -11,6 +11,7 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var accountLists: [LibraryTab: [WatchEntry]] = [:]
     @Published private(set) var accountErrors: [LibraryTab: String] = [:]
     @Published private(set) var loadingTabs: Set<LibraryTab> = []
+    @Published private(set) var loadingMoreTabs: Set<LibraryTab> = []
     @Published private(set) var officialLikes: [HongguoLikedVideo] = []
     @Published private(set) var officialAnchors: [Anchor] = []
     @Published private(set) var officialReservedComing: [HongguoSubscribeItem] = []
@@ -36,12 +37,13 @@ public final class LibraryViewModel: ObservableObject {
     var followingRequest: (Int, Int) async throws -> HongguoCollectionPage<Anchor> = { try await HongguoAccountModel.shared.followingCreators(offset: $0, douyinOffset: $1) }
     var likesRequest: (Int) async throws -> HongguoCollectionPage<HongguoLikedVideo> = { try await HongguoAccountModel.shared.likedVideos(offset: $0) }
     var reserveRequest: (Int, Bool) async throws -> HongguoCollectionPage<HongguoSubscribeItem> = { try await HongguoAccountModel.shared.subscribedDramas(offset: $0, isOnline: $1) }
+    var removeReserveRequest: ([String], Bool) async throws -> Void = { try await HongguoAccountModel.shared.deleteSubscribedDramas($0, isOnline: $1) }
     var profileRequest: (String) async throws -> Anchor = { try await HongguoAccountModel.shared.creatorProfile($0) }
 
     func syncAccountOwner() {
         let revision = ownerRevision()
         guard revision != accountRevision else { return }
-        accountRevision = revision; accountLists = [:]; accountErrors = [:]; loadingTabs = []
+        accountRevision = revision; accountLists = [:]; accountErrors = [:]; loadingTabs = []; loadingMoreTabs = []
         officialLikes = []; officialAnchors = []; officialReservedComing = []; officialReservedOnline = []
         moreTabs = []; loadedTabs = []; failedRefresh = []; offsets = [:]; douyinOffset = 0; emptyPages = [:]
         reserveOffsets = [:]; reserveMore = []; reserveLoaded = []; reserveFailed = []; reserveEmptyPages = [:]; reserveErrors = [:]
@@ -73,8 +75,16 @@ public final class LibraryViewModel: ObservableObject {
         let revision = accountRevision!
         guard officialAccount, !loadingTabs.contains(tab),
               shouldRefresh || (more ? moreTabs.contains(tab) : !loadedTabs.contains(tab)) else { return }
-        loadingTabs.insert(tab); accountErrors[tab] = nil
-        defer { if accountRevision == revision { loadingTabs.remove(tab) } }
+        let isPagination = !effectiveRefresh && more
+        loadingTabs.insert(tab)
+        if isPagination { loadingMoreTabs.insert(tab) } else { loadingMoreTabs.remove(tab) }
+        accountErrors[tab] = nil
+        defer {
+            if accountRevision == revision {
+                loadingTabs.remove(tab)
+                loadingMoreTabs.remove(tab)
+            }
+        }
         let offset = effectiveRefresh ? 0 : offsets[tab] ?? 0
         let douyin = effectiveRefresh ? 0 : douyinOffset
         do {
@@ -115,10 +125,17 @@ public final class LibraryViewModel: ObservableObject {
         let revision = accountRevision!
         guard officialAccount, !loadingTabs.contains(.reservations),
               shouldRefresh || (more ? reserveMore.contains(online) : !reserveLoaded.contains(online)) else { return }
+        let isPagination = !effectiveRefresh && more
         loadingTabs.insert(.reservations)
+        if isPagination { loadingMoreTabs.insert(.reservations) } else { loadingMoreTabs.remove(.reservations) }
         reserveErrors[online] = nil
         if selectedReserveOnline == online { accountErrors[.reservations] = nil }
-        defer { if accountRevision == revision { loadingTabs.remove(.reservations) } }
+        defer {
+            if accountRevision == revision {
+                loadingTabs.remove(.reservations)
+                loadingMoreTabs.remove(.reservations)
+            }
+        }
         let offset = effectiveRefresh ? 0 : (reserveOffsets[online] ?? 0)
         do {
             let page = try await reserveRequest(offset, online)
@@ -176,6 +193,10 @@ public final class LibraryViewModel: ObservableObject {
             else { indices[key(row)] = result.count; result.append(row) }
         }
         return result
+    }
+
+    func isRefreshing(_ tab: LibraryTab) -> Bool {
+        loadingTabs.contains(tab) && !loadingMoreTabs.contains(tab)
     }
 
     func loadMoreIfNeeded(_ tab: LibraryTab, index: Int, count: Int) async {
@@ -310,11 +331,10 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     func removeReservation(_ item: HongguoSubscribeItem) async throws {
+        try await removeReserveRequest([item.itemId], item.isOnline)
         if item.isOnline {
-            try await HongguoAccountModel.shared.deleteSubscribedDramas([item.itemId], isOnline: true)
             officialReservedOnline.removeAll { $0.key == item.key }
         } else {
-            try await HongguoAccountModel.shared.setDramaSubscribed(item.drama, subscribed: false)
             officialReservedComing.removeAll { $0.key == item.key }
         }
         await loadAccount(.reservations, refresh: true)

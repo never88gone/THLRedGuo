@@ -55,8 +55,8 @@ class PlayerControls extends StatefulWidget {
     this.enhancement,
     this.backgroundAudio = false,
     this.onToggleBackgroundAudio,
-    this.switchingEpisode = false,
     this.episodeTransition = true,
+    this.switchingEpisode = false,
   });
 
   final Player player;
@@ -97,8 +97,8 @@ class PlayerControls extends StatefulWidget {
   final VideoEnhancementController? enhancement;
   final bool backgroundAudio;
   final VoidCallback? onToggleBackgroundAudio;
-  final bool switchingEpisode;
   final bool episodeTransition;
+  final bool switchingEpisode;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -107,9 +107,9 @@ class PlayerControls extends StatefulWidget {
 class _PlayerControlsState extends State<PlayerControls> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _hideTimer;
-  Timer? _bufferingDelayTimer;
+  Timer? _bufferingTimer;
   bool _visible = true;
-  bool _showBufferingIndicator = false;
+  bool _showBuffering = false;
   double? _seekValue;
 
   @override
@@ -124,9 +124,8 @@ class _PlayerControlsState extends State<PlayerControls> {
     ]) {
       _subscriptions.add(
         stream.listen((_) {
-          if (!mounted) return;
           _syncBufferingIndicator();
-          setState(() {});
+          if (mounted) setState(() {});
         }),
       );
     }
@@ -146,29 +145,6 @@ class _PlayerControlsState extends State<PlayerControls> {
     _scheduleHide();
   }
 
-  bool get _canShowBufferingIndicator =>
-      widget.enabled &&
-      widget.episodeTransition &&
-      !widget.switchingEpisode &&
-      widget.player.state.buffering;
-
-  void _syncBufferingIndicator() {
-    if (!_canShowBufferingIndicator) {
-      _bufferingDelayTimer?.cancel();
-      _bufferingDelayTimer = null;
-      _showBufferingIndicator = false;
-      return;
-    }
-    if (_showBufferingIndicator || _bufferingDelayTimer != null) return;
-    _bufferingDelayTimer = Timer(const Duration(milliseconds: 500), () {
-      _bufferingDelayTimer = null;
-      if (!mounted || !_canShowBufferingIndicator) return;
-      if (!_showBufferingIndicator) {
-        setState(() => _showBufferingIndicator = true);
-      }
-    });
-  }
-
   @override
   void didUpdateWidget(PlayerControls oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -177,11 +153,8 @@ class _PlayerControlsState extends State<PlayerControls> {
     }
     if (widget.enabled != oldWidget.enabled ||
         widget.panelOpen != oldWidget.panelOpen ||
-        widget.fullscreen != oldWidget.fullscreen ||
-        widget.switchingEpisode != oldWidget.switchingEpisode ||
-        widget.episodeTransition != oldWidget.episodeTransition) {
+        widget.fullscreen != oldWidget.fullscreen) {
       _seekValue = null;
-      _syncBufferingIndicator();
       if (widget.enabled && !oldWidget.enabled) {
         if (widget.showOnPlaybackReady) {
           _show();
@@ -190,16 +163,53 @@ class _PlayerControlsState extends State<PlayerControls> {
         }
       }
     }
+    if (widget.enabled != oldWidget.enabled ||
+        widget.switchingEpisode != oldWidget.switchingEpisode ||
+        widget.episodeTransition != oldWidget.episodeTransition ||
+        widget.player != oldWidget.player) {
+      _syncBufferingIndicator();
+    }
   }
 
   @override
   void dispose() {
     _hideTimer?.cancel();
-    _bufferingDelayTimer?.cancel();
+    _bufferingTimer?.cancel();
     for (final s in _subscriptions) {
       s.cancel();
     }
     super.dispose();
+  }
+
+  void _syncBufferingIndicator() {
+    final shouldBuffer =
+        widget.enabled &&
+        widget.episodeTransition &&
+        !widget.switchingEpisode &&
+        widget.player.state.buffering;
+    if (!shouldBuffer) {
+      _bufferingTimer?.cancel();
+      _bufferingTimer = null;
+      if (_showBuffering && mounted) {
+        setState(() => _showBuffering = false);
+      } else {
+        _showBuffering = false;
+      }
+      return;
+    }
+    if (_showBuffering || _bufferingTimer != null) return;
+    _bufferingTimer = Timer(const Duration(milliseconds: 500), () {
+      _bufferingTimer = null;
+      if (!mounted) return;
+      final active =
+          widget.enabled &&
+          widget.episodeTransition &&
+          !widget.switchingEpisode &&
+          widget.player.state.buffering;
+      if (active && !_showBuffering) {
+        setState(() => _showBuffering = true);
+      }
+    });
   }
 
   void _show() {
@@ -307,7 +317,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                   ),
                 ),
               ),
-              if (_showBufferingIndicator && _canShowBufferingIndicator)
+              if (_showBuffering && widget.enabled)
                 Center(
                   child: Transform.translate(
                     offset: const Offset(0, -76),

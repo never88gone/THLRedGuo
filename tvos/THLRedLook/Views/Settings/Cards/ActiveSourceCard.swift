@@ -30,9 +30,10 @@ public struct ActiveSourceCard: View {
                     HStack(spacing: 12) {
                         Text(source.name)
                             .font(.system(size: 24, weight: .bold))
-                            .foregroundColor(TVColors.white)
+                            .foregroundColor(TVColors.textPrimary)
                         Text("当前活跃源")
                             .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(TVColors.pureWhite)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
                             .background(TVTheme.primary)
@@ -40,13 +41,13 @@ public struct ActiveSourceCard: View {
                     }
                     Text(source.description)
                         .font(.subheadline)
-                        .foregroundColor(TVColors.white.opacity(0.75))
+                        .foregroundColor(TVColors.textSecondary)
                 }
                 Spacer()
 
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(TVColors.white.opacity(0.6))
+                    .foregroundColor(TVColors.textMuted)
             }
             .padding(22)
             .background(
@@ -55,7 +56,7 @@ public struct ActiveSourceCard: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(effectiveFocused ? TVColors.white : TVTheme.primary.opacity(0.45), lineWidth: effectiveFocused ? 3.0 : 1.5)
+                    .stroke(effectiveFocused ? TVTheme.focusedBorderColor : TVTheme.primary.opacity(0.45), lineWidth: effectiveFocused ? 3.0 : 1.5)
             )
             .scaleEffect(effectiveFocused ? 1.02 : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)

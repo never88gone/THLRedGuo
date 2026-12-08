@@ -32,9 +32,9 @@ public struct AnchorHeaderView: View {
                 .clipShape(Circle())
                 .overlay(
                     Circle()
-                        .stroke(TVColors.white.opacity(0.2), lineWidth: 3)
+                        .stroke(TVColors.borderMedium, lineWidth: 3)
                 )
-                .shadow(color: TVColors.black.opacity(0.4), radius: 10, x: 0, y: 6)
+                .shadow(color: TVColors.cardShadow, radius: 10, x: 0, y: 6)
 
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 24) {
@@ -61,10 +61,10 @@ public struct AnchorHeaderView: View {
                                             : (focus.wrappedValue == .follow ? TVColors.activeRedHighlight : TVColors.activeRed)
                                     )
                             )
-                            .foregroundColor(TVColors.textPrimary)
+                            .foregroundColor(isFollowed ? TVColors.textPrimary : TVColors.pureWhite)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14)
-                                    .stroke(TVColors.white.opacity(focus.wrappedValue == .follow ? 0.9 : 0.2), lineWidth: 2)
+                                    .stroke(focus.wrappedValue == .follow ? TVColors.focusedBorderColor : (isFollowed ? TVColors.borderMedium : TVColors.pureWhite.opacity(0.25)), lineWidth: focus.wrappedValue == .follow ? 3 : 1.5)
                             )
                         }
                         .buttonStyle(TVZeroHighlightButtonStyle())

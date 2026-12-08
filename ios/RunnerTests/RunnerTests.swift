@@ -235,4 +235,19 @@ final class RunnerTests: XCTestCase {
     wait(for: [replyExpectation], timeout: 2.0)
     XCTAssertTrue(target.sentMessages.isEmpty)
   }
+
+  func testMpvLifecycleGuardTracksAndClearsHandlesSafely() {
+    THLMpvLifecycleGuard.registerHandle(0)
+    THLMpvLifecycleGuard.registerHandle(-1)
+    XCTAssertEqual(THLMpvLifecycleGuard.activeHandleCount(), 0)
+
+    THLMpvLifecycleGuard.registerHandle(4096)
+    XCTAssertEqual(THLMpvLifecycleGuard.activeHandleCount(), 1)
+
+    THLMpvLifecycleGuard.unregisterHandle(4096)
+    XCTAssertEqual(THLMpvLifecycleGuard.activeHandleCount(), 0)
+
+    THLMpvLifecycleGuard.shutdownAllHandles()
+    XCTAssertEqual(THLMpvLifecycleGuard.activeHandleCount(), 0)
+  }
 }

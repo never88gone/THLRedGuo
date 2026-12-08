@@ -10,6 +10,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
+import 'package:THLRedLook/core/player/luna_exo_player.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
@@ -112,23 +114,26 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       );
     }
     final injectedPlayer = widget.player;
-    if (injectedPlayer != null || widget.videoBuilder == null) {
+    if (widget.videoBuilder == null || injectedPlayer != null) {
       _ownsPlayer = injectedPlayer == null && widget.videoBuilder == null;
-      _player =
-          injectedPlayer ??
-          Player(
-            configuration: const PlayerConfiguration(
-              logLevel: MPVLogLevel.error,
-            ),
-          );
-      if (widget.videoBuilder == null) {
+      if (injectedPlayer != null) {
+        _player = injectedPlayer;
+      } else if (Platform.isAndroid || Platform.isIOS) {
+        _player = LunaExoPlayer();
+      } else {
+        final native = MpvLifecycleGuard.createPlayer(
+          configuration: const PlayerConfiguration(logLevel: MPVLogLevel.error),
+        );
+        _player = native;
         _video = VideoController(
-          _player!,
+          native,
           configuration: VideoControllerConfiguration(
             enableHardwareAcceleration: !Platform.isIOS,
             hwdec: Platform.isWindows ? 'auto-copy-safe' : 'auto-safe',
           ),
         );
+      }
+      if (widget.videoBuilder == null) {
         _initPlayback();
       } else {
         _loading = false;
@@ -181,10 +186,31 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        !_isDesktopHost &&
-        _isFullScreen) {
-      _scheduleSystemUi(force: true);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _saveWatchProgress(force: true);
+      unawaited(_player?.pause().catchError((Object _) {}) ?? Future<void>.value());
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      if (!_isDesktopHost && _isFullScreen) {
+        _scheduleSystemUi(force: true);
+      }
+      if (Platform.isAndroid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          Future<void>.delayed(const Duration(milliseconds: 80), () {
+            final player = _player;
+            if (!mounted ||
+                _loading ||
+                _loadError != null ||
+                player is! LunaExoPlayer ||
+                player.state.playing) {
+              return;
+            }
+            unawaited(player.refreshPausedFrame());
+          });
+        });
+      }
     }
   }
 
@@ -396,7 +422,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   }
 
   void _scheduleSystemUi({bool force = false}) {
-    if (_isDesktopHost) return;
+    if (_isDesktopHost || AppDevice.isMacOSHostedDevice) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final fullscreen = _isFullScreen;
@@ -467,7 +493,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           _ignoreDesktopLeaveUntil = null;
         }
       } else {
-        if (!television && !AppDevice.isPadDevice) {
+        if (!television &&
+            !AppDevice.isPadDevice &&
+            !AppDevice.isMacOSHostedDevice) {
           if (target) {
             await (_orientationController?.setPlayback(
                   this,
@@ -484,7 +512,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           } else {
             await (_orientationController?.releasePlayback(this) ??
                 SystemChrome.setPreferredOrientations(
-                  DeviceOrientation.values,
+                  AppOrientationController.orientations(television: false),
                 ));
           }
         }
@@ -576,10 +604,11 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       final release = _orientationController?.releasePlayback(this);
       if (release != null) {
         unawaited(release.catchError((Object _) {}));
-      } else if (!AppDevice.isTelevisionDevice) {
+      } else if (!AppDevice.isTelevisionDevice &&
+          !AppDevice.isMacOSHostedDevice) {
         unawaited(
           SystemChrome.setPreferredOrientations(
-            DeviceOrientation.values,
+            AppOrientationController.orientations(television: false),
           ).catchError((Object _) {}),
         );
       }
@@ -587,7 +616,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     _interactions?.dispose();
     _playerFocus.dispose();
     if (_ownsPlayer) {
-      _player?.dispose();
+      unawaited(MpvLifecycleGuard.disposePlayer(_player));
     }
     super.dispose();
   }
@@ -846,7 +875,6 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   Widget _buildVideoScaffold(BuildContext context) {
     final player = _player!;
-    final video = _video!;
 
     return Scaffold(
       backgroundColor: AppColors.black,
@@ -888,7 +916,28 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                         ],
                       ),
                     )
-                  : Video(controller: video, controls: NoVideoControls),
+                  : player is LunaExoPlayer
+                  ? LunaExoVideoView(
+                      player: player,
+                      fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
+                      alignment: widget
+                          .store
+                          .playbackPreferences
+                          .videoScaleMode
+                          .alignment,
+                    )
+                  : _video != null
+                  ? Video(
+                      controller: _video!,
+                      fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
+                      alignment: widget
+                          .store
+                          .playbackPreferences
+                          .videoScaleMode
+                          .alignment,
+                      controls: NoVideoControls,
+                    )
+                  : const SizedBox.shrink(),
             ),
             _buildControls(context),
             StreamBuilder<bool>(

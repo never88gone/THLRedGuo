@@ -23,6 +23,7 @@ import 'package:THLRedLook/utils/smoke/package_smoke.dart';
 import 'package:THLRedLook/core/lan/lan_controller.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
+import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement_assets.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
@@ -131,6 +132,7 @@ class _AppBootstrapState extends State<AppBootstrap>
     MediaLibrary.current = null;
     store?.removeListener(_bindOfficialAccount);
     store?.dispose();
+    unawaited(MpvLifecycleGuard.disposeAll());
     final windowPersistence = DesktopWindowPersistence.instance;
     if (windowPersistence != null) {
       windowManager.removeListener(windowPersistence);
@@ -164,6 +166,9 @@ class _AppBootstrapState extends State<AppBootstrap>
       if (Platform.isAndroid) {
         unawaited(_refreshDevice());
       }
+    }
+    if (state == AppLifecycleState.detached) {
+      unawaited(MpvLifecycleGuard.disposeAll());
     }
     if (!Platform.isIOS) return;
     final library = MediaLibrary.current;

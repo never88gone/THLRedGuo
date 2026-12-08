@@ -27,9 +27,12 @@ public struct SourceDiagnosticsSheetView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("数据源诊断").font(.system(size: 48, weight: .bold))
+            Text("数据源诊断")
+                .font(.system(size: 48, weight: .bold))
+                .foregroundColor(TVColors.textPrimary)
             Text("红果官方源 · 应用 \(SourceDiagnostics.version) · 源指纹 \(SourceDiagnostics.sourceHash.prefix(12))")
                 .font(.system(size: 29))
+                .foregroundColor(TVColors.textPrimary)
             Text(SourceDiagnostics.sourceRevision + " · " + recorder.sourceRuntimeStatus)
                 .font(.system(size: 25)).foregroundStyle(TVColors.secondary)
                 .accessibilityIdentifier("sourceDiagnostics.sourceRuntime")
@@ -38,6 +41,7 @@ public struct SourceDiagnosticsSheetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(recorder.networkEgress?.summary ?? "出口 IP：正在检测…")
                     .font(.system(size: 24, weight: .medium))
+                    .foregroundColor(TVColors.textPrimary)
                     .accessibilityIdentifier("sourceDiagnostics.egress")
                 Text(NetworkEgressResult.notice + " 来源：" + (recorder.networkEgress?.provider ?? "IP.SB / IPWho.is"))
                     .font(.system(size: 20)).foregroundStyle(TVColors.secondary)
@@ -129,7 +133,7 @@ public struct SourceDiagnosticsSheetView: View {
                 }
                 Text(runner.result)
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(runner.result.contains("失败") ? TVColors.red : (runner.result.contains("完成") ? TVColors.green : TVColors.white))
+                    .foregroundColor(runner.result.contains("失败") ? TVColors.red : (runner.result.contains("完成") ? TVColors.green : TVColors.textPrimary))
                     .accessibilityIdentifier("sourceDiagnostics.result")
             }
 
@@ -150,14 +154,14 @@ public struct SourceDiagnosticsSheetView: View {
                             VStack(spacing: 16) {
                                 Image(systemName: "stethoscope")
                                     .font(.system(size: 44))
-                                    .foregroundColor(TVColors.white.opacity(0.35))
+                                    .foregroundColor(TVColors.textMuted)
                                 Text("暂无诊断记录，请点击上方「开始检测」进行全链路连通性检查。")
                                     .font(.system(size: 24))
                                     .foregroundStyle(TVColors.secondary)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(48)
-                            .background(TVColors.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+                            .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
                         } else {
                             ForEach(Array(displayEntries.enumerated()), id: \.element.id) { index, entry in
                                 SourceDiagnosticEntryCardView(
@@ -205,6 +209,7 @@ public struct SourceDiagnosticsSheetView: View {
         }
         .padding(.horizontal, 64)
         .padding(.vertical, 40)
+        .background(TVColors.backgroundGradient.ignoresSafeArea())
         .defaultFocus($focusedTarget, .action("run"))
         .task { await recorder.refreshNetworkEgress() }
         .onExitCommand { dismiss() }

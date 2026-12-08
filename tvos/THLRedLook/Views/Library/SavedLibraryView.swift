@@ -13,6 +13,7 @@ public struct SavedLibraryView: View {
     @State private var showingLogin = false
     @State private var showingAccountMenu = false
     @State private var openedDebugLogin = false
+    @State private var actionErrorMessage: String?
     @State private var focusSequence = 0
 
     @FocusState private var focusedTarget: LibraryFocusTarget?
@@ -66,11 +67,34 @@ public struct SavedLibraryView: View {
         }
         return dramas.map { VideoRow(id: $0.id, drama: $0, subtitle: nil) }
     }
-    private var listHeader: LibraryFocusTarget {
-        if viewModel.officialAccount && viewModel.selectedTab == .reservations {
-            return .reservationFilter(viewModel.selectedReserveOnline)
-        }
-        return !viewModel.officialAccount && viewModel.selectedTab == .follows ? .followFilter(viewModel.selectedFollowFilter) : .mainTab(viewModel.selectedTab)
+    private var isCurrentListEmpty: Bool {
+        viewModel.selectedTab == .anchors ? viewModel.followedAnchorsList.isEmpty : videoRows.isEmpty
+    }
+    private var loadingPresentation: LibraryLoadingPresentation {
+        LibraryLoadingPresentation.resolve(
+            officialAccount: viewModel.officialAccount,
+            isListEmpty: isCurrentListEmpty,
+            isLoading: viewModel.loadingTabs.contains(viewModel.selectedTab),
+            isRefreshing: viewModel.isRefreshing(viewModel.selectedTab)
+        )
+    }
+    private var topActionTarget: LibraryFocusTarget? {
+        LibraryFocusRouter.topActionTarget(
+            officialAccount: viewModel.officialAccount,
+            tab: viewModel.selectedTab,
+            hasEntries: !entries.isEmpty
+        )
+    }
+    private var inlineFilterTarget: LibraryFocusTarget? {
+        LibraryFocusRouter.inlineFilterTarget(
+            officialAccount: viewModel.officialAccount,
+            tab: viewModel.selectedTab,
+            reserveOnline: viewModel.selectedReserveOnline,
+            followFilter: viewModel.selectedFollowFilter
+        )
+    }
+    private var contentUpTarget: LibraryFocusTarget {
+        LibraryFocusRouter.contentUpTarget(inlineFilter: inlineFilterTarget, topAction: topActionTarget)
     }
     private var firstCardTarget: LibraryFocusTarget {
         if viewModel.selectedTab == .anchors {
@@ -99,7 +123,17 @@ public struct SavedLibraryView: View {
                                 },
                                 onUpCommand: tab == .history ? requestTopNavigation : nil,
                                 onDownCommand: nil,
-                                onRightCommand: { focus(firstCardTarget, with: proxy) }
+                                onRightCommand: {
+                                    focus(
+                                        LibraryFocusRouter.sidebarRightTarget(
+                                            isEmptyLoading: loadingPresentation == .emptyCentered,
+                                            inlineFilter: inlineFilterTarget,
+                                            topAction: topActionTarget,
+                                            firstCard: firstCardTarget
+                                        ),
+                                        with: proxy
+                                    )
+                                }
                             ) { viewModel.selectedTab = tab }
                             .focused($focusedTarget, equals: .mainTab(tab))
                             .accessibilityIdentifier("library.tab.\(tab.rawValue)")
@@ -115,13 +149,45 @@ public struct SavedLibraryView: View {
                             Text(viewModel.officialAccount ? "红果账号" : "本机记录").foregroundStyle(TVColors.secondary)
                             Spacer()
                             if viewModel.officialAccount {
-                                TVButton(title: "刷新", icon: "arrow.clockwise", isFocused: focusedTarget == .refresh,
-                                    onUpCommand: { focus(.account, with: proxy) }, onDownCommand: { focus(firstCardTarget, with: proxy) }) {
+                                TVButton(
+                                    title: "刷新",
+                                    icon: "arrow.clockwise",
+                                    isFocused: focusedTarget == .refresh,
+                                    onUpCommand: { focus(.account, with: proxy) },
+                                    onDownCommand: {
+                                        focus(
+                                            LibraryFocusRouter.topActionDownTarget(
+                                                inlineFilter: inlineFilterTarget,
+                                                firstCard: firstCardTarget,
+                                                isEmptyLoading: loadingPresentation == .emptyCentered,
+                                                tab: viewModel.selectedTab
+                                            ),
+                                            with: proxy
+                                        )
+                                    },
+                                    onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }
+                                ) {
                                     Task { await viewModel.loadAccount(viewModel.selectedTab, refresh: true) }
                                 }.focused($focusedTarget, equals: .refresh).accessibilityIdentifier("library.refresh")
                             } else if viewModel.selectedTab == .history && !entries.isEmpty {
-                                TVButton(title: "清空历史", icon: "trash", isFocused: focusedTarget == .clearHistory,
-                                    onUpCommand: { focus(.account, with: proxy) }, onDownCommand: { focus(firstCardTarget, with: proxy) }) {
+                                TVButton(
+                                    title: "清空历史",
+                                    icon: "trash",
+                                    isFocused: focusedTarget == .clearHistory,
+                                    onUpCommand: { focus(.account, with: proxy) },
+                                    onDownCommand: {
+                                        focus(
+                                            LibraryFocusRouter.topActionDownTarget(
+                                                inlineFilter: inlineFilterTarget,
+                                                firstCard: firstCardTarget,
+                                                isEmptyLoading: loadingPresentation == .emptyCentered,
+                                                tab: viewModel.selectedTab
+                                            ),
+                                            with: proxy
+                                        )
+                                    },
+                                    onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }
+                                ) {
                                     showingClearHistory = true
                                 }.focused($focusedTarget, equals: .clearHistory).accessibilityIdentifier("library.clearHistory")
                             }
@@ -142,9 +208,10 @@ public struct SavedLibraryView: View {
                                                 viewModel.switchReserveFilter(isOnline)
                                             }
                                         },
-                                        onUpCommand: { focus(.account, with: proxy) },
-                                        onDownCommand: { focus(firstCardTarget, with: proxy) },
-                                        onLeftCommand: !isOnline ? { focus(.mainTab(.reservations), with: proxy) } : nil
+                                        onUpCommand: { focus(LibraryFocusRouter.filterUpTarget(topAction: topActionTarget), with: proxy) },
+                                        onDownCommand: { if loadingPresentation != .emptyCentered { focus(firstCardTarget, with: proxy) } },
+                                        onLeftCommand: !isOnline ? { focus(.mainTab(.reservations), with: proxy) } : nil,
+                                        onRightCommand: isOnline ? { if let topActionTarget { focus(topActionTarget, with: proxy) } } : nil
                                     ) {
                                         viewModel.switchReserveFilter(isOnline)
                                     }
@@ -168,8 +235,9 @@ public struct SavedLibraryView: View {
                                                 viewModel.selectedFollowFilter = state
                                             }
                                         },
-                                        onUpCommand: { focus(.account, with: proxy) },
-                                        onDownCommand: { focus(firstCardTarget, with: proxy) }
+                                        onUpCommand: { focus(LibraryFocusRouter.filterUpTarget(topAction: topActionTarget), with: proxy) },
+                                        onDownCommand: { if loadingPresentation != .emptyCentered { focus(firstCardTarget, with: proxy) } },
+                                        onRightCommand: state == .updated ? { if let topActionTarget { focus(topActionTarget, with: proxy) } } : nil
                                     ) { viewModel.selectedFollowFilter = state }
                                     .focused($focusedTarget, equals: .followFilter(state))
                                     .accessibilityIdentifier("library.filter.\(state == .none ? "all" : state.rawValue)")
@@ -178,21 +246,21 @@ public struct SavedLibraryView: View {
                             }
                             .padding(.horizontal, 20)
                         }
-                        if viewModel.officialAccount && viewModel.loadingTabs.contains(viewModel.selectedTab) { ProgressView("正在获取账号列表") }
+                        if loadingPresentation == .inlineRefresh { ProgressView("正在获取账号列表") }
                         if viewModel.officialAccount, let error = viewModel.accountErrors[viewModel.selectedTab] {
                             Text(error).foregroundStyle(TVColors.orange).font(.system(size: 24)).padding(.horizontal, 20).accessibilityIdentifier("library.error")
                         }
                         ScrollView {
                           VStack(spacing: 24) {
                             if viewModel.selectedTab == .anchors {
-                                if viewModel.loadingTabs.contains(.anchors) && viewModel.followedAnchorsList.isEmpty {
-                                    ProgressView("正在载入关注主播...").frame(maxWidth: .infinity, minHeight: 300)
+                                if loadingPresentation == .emptyCentered {
+                                    ProgressView("正在获取账号列表").frame(maxWidth: .infinity, minHeight: 300)
                                 } else if viewModel.followedAnchorsList.isEmpty {
                                     VStack(spacing: 24) {
                                         Text(emptyMessage).font(.system(size: 29, weight: .medium))
                                         TVButton(title: (!viewModel.officialAccount && viewModel.selectedTab == .anchors) ? "登录红果账号" : (viewModel.officialAccount ? "刷新列表" : "去探索短剧"),
                                             icon: (!viewModel.officialAccount && viewModel.selectedTab == .anchors) ? "person.crop.circle.badge.plus" : (viewModel.officialAccount ? "arrow.clockwise" : "sparkles.tv"),
-                                            isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(.account, with: proxy) }) {
+                                            isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(contentUpTarget, with: proxy) }, onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }) {
                                             if !viewModel.officialAccount && viewModel.selectedTab == .anchors {
                                                 showingLogin = true
                                             } else if viewModel.officialAccount {
@@ -214,6 +282,7 @@ public struct SavedLibraryView: View {
                                             .accessibilityIdentifier("library.anchor.\(anchor.id)")
                                             .id(LibraryFocusTarget.anchorCard(anchor.id))
                                             .onMoveCommand { direction in
+                                                if direction == .up && index < columns.count { focus(contentUpTarget, with: proxy) }
                                                 if direction == .left && index % columns.count == 0 { focus(.mainTab(.anchors), with: proxy) }
                                                 if direction == .down && index / columns.count == (viewModel.followedAnchorsList.count - 1) / columns.count && viewModel.accountErrors[.anchors] != nil { focus(.loadMore, with: proxy) }
                                             }
@@ -223,15 +292,15 @@ public struct SavedLibraryView: View {
                                     .padding(.horizontal, 20)
                                     .padding(.vertical, 24)
                                 }
-                            } else if viewModel.loadingTabs.contains(viewModel.selectedTab) && videoRows.isEmpty {
-                                ProgressView("正在获取列表内容...").frame(maxWidth: .infinity, minHeight: 300)
+                            } else if loadingPresentation == .emptyCentered {
+                                ProgressView("正在获取账号列表").frame(maxWidth: .infinity, minHeight: 300)
                             } else if videoRows.isEmpty {
                                 let requiresLogin = !viewModel.officialAccount && (viewModel.selectedTab == .liked || viewModel.selectedTab == .reservations)
                                 VStack(spacing: 24) {
                                     Text(emptyMessage).font(.system(size: 29, weight: .medium))
                                     TVButton(title: requiresLogin ? "登录红果账号" : (viewModel.officialAccount ? "刷新列表" : "去探索短剧"),
                                         icon: requiresLogin ? "person.crop.circle.badge.plus" : (viewModel.officialAccount ? "arrow.clockwise" : "sparkles.tv"),
-                                        isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(.account, with: proxy) }) {
+                                        isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(contentUpTarget, with: proxy) }, onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }) {
                                         if requiresLogin {
                                             showingLogin = true
                                         } else if viewModel.officialAccount {
@@ -249,7 +318,7 @@ public struct SavedLibraryView: View {
                                         let entry = viewModel.selectedTab == .history ? entries.first { $0.drama.id == drama.id } : nil
                                         DramaCardView(drama: drama, isFocused: focusedTarget == .card(row.id),
                                             watchProgress: entry?.progressPercent, progressText: row.subtitle ?? entry?.progressLabel,
-                                            onUpCommand: index < columns.count ? { focus(viewModel.selectedTab == .reservations ? listHeader : .account, with: proxy) } : nil,
+                                            onUpCommand: index < columns.count ? { focus(contentUpTarget, with: proxy) } : nil,
                                             onLeftCommand: index % columns.count == 0 ? { focus(.mainTab(viewModel.selectedTab), with: proxy) } : nil,
                                             onDownCommand: index / columns.count == (videoRows.count - 1) / columns.count && viewModel.accountErrors[viewModel.selectedTab] != nil ? { focus(.loadMore, with: proxy) } : nil) {
                                             lastOpenedID = row.id; selectedDrama = drama
@@ -262,7 +331,13 @@ public struct SavedLibraryView: View {
                                             if viewModel.officialAccount && viewModel.selectedTab == .reservations,
                                                let subItem = viewModel.reservedList.first(where: { $0.key == row.id }) {
                                                 Button(role: .destructive) {
-                                                    Task { try? await viewModel.removeReservation(subItem) }
+                                                    Task {
+                                                        do {
+                                                            try await viewModel.removeReservation(subItem)
+                                                        } catch {
+                                                            actionErrorMessage = "取消预约失败：\(error.localizedDescription)"
+                                                        }
+                                                    }
                                                 } label: {
                                                     Label(subItem.isOnline ? "移除预约记录" : "取消预约", systemImage: "bell.slash")
                                                 }
@@ -283,9 +358,15 @@ public struct SavedLibraryView: View {
                                     Button("重试加载") { Task { await retryMore(with: proxy) } }
                                         .focused($focusedTarget, equals: .loadMore).accessibilityIdentifier("library.more.retry").id(LibraryFocusTarget.loadMore)
                                         .onMoveCommand { if $0 == .left { focus(.mainTab(viewModel.selectedTab), with: proxy) } }
-                                } else {
+                                } else if LibraryLoadingPresentation.showsBottomLoadMore(
+                                    officialAccount: viewModel.officialAccount,
+                                    hasMore: viewModel.moreTabs.contains(viewModel.selectedTab),
+                                    hasError: viewModel.accountErrors[viewModel.selectedTab] != nil,
+                                    isListEmpty: isCurrentListEmpty,
+                                    isLoading: viewModel.loadingTabs.contains(viewModel.selectedTab),
+                                    isRefreshing: viewModel.isRefreshing(viewModel.selectedTab)
+                                ) {
                                     ProgressView("正在加载更多").accessibilityIdentifier("library.more.loading")
-
                                 }
                             }
                             if viewModel.officialAccount && viewModel.selectedTab == .liked && viewModel.officialLikes.contains(where: { $0.drama == nil }) {
@@ -332,6 +413,14 @@ public struct SavedLibraryView: View {
             .confirmationDialog("清空当前站源的观看历史？", isPresented: $showingClearHistory, titleVisibility: .visible) {
                 Button("清空历史", role: .destructive) { viewModel.clearHistory(); focusedTarget = .mainTab(.history) }
                 Button("取消", role: .cancel) { focusedTarget = .clearHistory }
+            }
+            .alert("操作失败", isPresented: Binding(
+                get: { actionErrorMessage != nil },
+                set: { if !$0 { actionErrorMessage = nil } }
+            )) {
+                Button("知道了", role: .cancel) { actionErrorMessage = nil }
+            } message: {
+                Text(actionErrorMessage ?? "")
             }
             .task(id: HongguoAccountVault.shared.snapshot.revision) {
                 viewModel.syncAccountOwner()
@@ -456,7 +545,18 @@ public struct SavedLibraryView: View {
         .accessibilityIdentifier(viewModel.officialAccount ? "hongguo-account-menu" : "hongguo-account-login")
         .onMoveCommand { direction in
             if direction == .up { requestTopNavigation() }
-            if direction == .down { focus(firstCardTarget, with: proxy) }
+            if direction == .down {
+                focus(
+                    LibraryFocusRouter.accountDownTarget(
+                        topAction: topActionTarget,
+                        inlineFilter: inlineFilterTarget,
+                        firstCard: firstCardTarget,
+                        isEmptyLoading: loadingPresentation == .emptyCentered,
+                        tab: viewModel.selectedTab
+                    ),
+                    with: proxy
+                )
+            }
             if direction == .left { focus(.mainTab(viewModel.selectedTab), with: proxy) }
         }
     }
@@ -467,32 +567,32 @@ public struct SavedLibraryView: View {
             if viewModel.officialAccount {
                 avatar
                     .frame(width: 36, height: 36)
-                    .overlay(Circle().stroke(TVColors.white.opacity(0.35), lineWidth: 1.2))
+                    .overlay(Circle().stroke(TVColors.borderMedium, lineWidth: 1.2))
                 Text(account.account?.nickname ?? "红果用户")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.textPrimary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white.opacity(0.8) : TVColors.textMuted)
+                    .foregroundColor(isFocused ? TVColors.pureWhite.opacity(0.85) : TVColors.textMuted)
             } else {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.primary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.primary)
                 Text("登录")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.white : TVColors.textPrimary)
+                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
             }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 18)
-                .fill(isFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.white.opacity(0.08)))
+                .fill(isFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.surfaceCard))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(isFocused ? TVColors.white : TVColors.white.opacity(0.14), lineWidth: isFocused ? 2.5 : 1.0)
+                .stroke(isFocused ? TVColors.pureWhite : TVColors.borderMedium, lineWidth: isFocused ? 2.5 : 1.0)
         )
         .scaleEffect(isFocused ? 1.05 : 1.0)
         .shadow(

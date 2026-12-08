@@ -96,17 +96,17 @@ public struct SearchRootView: View {
                                             .fill(
                                                 isIconFocused
                                                     ? AnyShapeStyle(TVColors.prominentGradient)
-                                                    : AnyShapeStyle(TVColors.white.opacity(0.12))
+                                                    : AnyShapeStyle(TVColors.subtleSurfaceHigh)
                                             )
                                             .frame(width: 34, height: 34)
 
                                         Image(systemName: "xmark")
                                             .font(.system(size: 15, weight: .bold))
-                                            .foregroundColor(isIconFocused ? TVColors.white : TVColors.white.opacity(0.65))
+                                            .foregroundColor(isIconFocused ? TVColors.pureWhite : TVColors.textSecondary)
 
                                         if isIconFocused {
                                             Circle()
-                                                .stroke(TVColors.white, lineWidth: 2.5)
+                                                .stroke(TVColors.focusedBorderColor, lineWidth: 2.5)
                                                 .frame(width: 34, height: 34)
                                         }
                                     }
@@ -207,7 +207,7 @@ public struct SearchRootView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             Text(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "猜你想搜" : "搜索联想")
                                 .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(TVColors.white.opacity(0.75))
+                                .foregroundColor(TVColors.textSecondary)
                                 .padding(.horizontal, 48)
 
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -245,7 +245,7 @@ public struct SearchRootView: View {
                             HStack {
                                 Text("历史搜索")
                                     .font(.system(size: 20, weight: .bold))
-                                    .foregroundColor(TVColors.white.opacity(0.75))
+                                    .foregroundColor(TVColors.textSecondary)
                                 Spacer()
                                 TVButton(
                                     title: "清空历史",
@@ -293,7 +293,7 @@ public struct SearchRootView: View {
                         Spacer()
                         ProgressView("正在搜索中...")
                             .font(.system(size: 22))
-                            .foregroundColor(TVColors.white.opacity(0.8))
+                            .foregroundColor(TVColors.textPrimary)
                         Spacer()
                     } else if viewModel.hasSearched && viewModel.searchResults.isEmpty {
                         Spacer()
@@ -364,7 +364,7 @@ public struct SearchRootView: View {
                                         ProgressView()
                                         Text("正在加载更多短剧...")
                                             .font(.system(size: 16, weight: .medium))
-                                            .foregroundColor(TVColors.white.opacity(0.6))
+                                            .foregroundColor(TVColors.textSecondary)
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 28)

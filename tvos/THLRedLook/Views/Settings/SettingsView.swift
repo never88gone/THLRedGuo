@@ -57,6 +57,11 @@ public struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 24)
                     .fill(TVColors.settingsSidebarBg.opacity(0.95))
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(TVColors.borderSubtle, lineWidth: 1)
+            )
+            .shadow(color: TVColors.cardShadow, radius: 14, x: 0, y: 6)
             .focusSection()
             .onExitCommand {
                 onRequestFocusTopNav?()

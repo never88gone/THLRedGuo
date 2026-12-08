@@ -112,6 +112,7 @@ class DramaTile extends StatelessWidget {
     this.onFocus,
     this.actions,
     this.badge,
+    this.progressBadge,
     this.selected,
     this.onMore,
     this.onLongPress,
@@ -127,6 +128,7 @@ class DramaTile extends StatelessWidget {
   final VoidCallback? onFocus;
   final Widget? actions;
   final String? badge;
+  final String? progressBadge;
   final bool? selected;
   final VoidCallback? onMore;
   final VoidCallback? onLongPress;
@@ -169,11 +171,13 @@ class DramaTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final television = AppLayout.isTelevision(context);
     final useCompact = compact && !television;
+    final hasBadge = badge != null && badge!.isNotEmpty;
+    final hasProgressBadge = progressBadge != null && progressBadge!.isNotEmpty;
     final cover = DramaCover(
       drama: drama,
       repository: repository,
       radius: useCompact ? 10 : 14,
-      showEpisodeCount: badge == null || badge!.isEmpty,
+      showEpisodeCount: !hasBadge && !hasProgressBadge,
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,33 +193,74 @@ class DramaTile extends StatelessWidget {
                       tag: heroTag ?? 'drama-cover-${drama.id}',
                       child: cover,
                     ),
-              if (badge != null && badge!.isNotEmpty)
+              if (hasProgressBadge || hasBadge)
                 Positioned(
                   left: 6,
                   right: 6,
                   bottom: 6,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: AppColors.blackWithAlpha(0.72),
+                      color: AppColors.blackWithAlpha(0.76),
                       borderRadius: BorderRadius.circular(8),
+                      border: hasProgressBadge
+                          ? Border.all(
+                              color: AppColors.whiteWithAlpha(0.18),
+                              width: 0.6,
+                            )
+                          : null,
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 4,
                       ),
-                      child: Text(
-                        [
-                          badge!,
-                          if (drama.episodes > 0) '共 ${drama.episodes} 集',
-                        ].join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: 12,
-                          decoration: TextDecoration.none,
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (hasProgressBadge)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: useCompact ? 13 : 14,
+                                  color: AppColors.hongguoRedLight,
+                                ),
+                                const SizedBox(width: 2),
+                                Flexible(
+                                  child: Text(
+                                    progressBadge!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppColors.white,
+                                      fontSize: useCompact ? 11 : 12,
+                                      fontWeight: FontWeight.w600,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (hasBadge)
+                            Text(
+                              [
+                                badge!,
+                                if (!hasProgressBadge && drama.episodes > 0)
+                                  '共 ${drama.episodes} 集',
+                              ].join(' · '),
+                              maxLines: hasProgressBadge ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: hasProgressBadge
+                                    ? AppColors.white70
+                                    : AppColors.white,
+                                fontSize: hasProgressBadge ? 10.5 : 12,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -403,4 +448,24 @@ SliverGridDelegate compactDramaGridDelegate(
 String formatPosition(double seconds) {
   final value = seconds.isFinite ? seconds.toInt().clamp(0, 999999) : 0;
   return '${value ~/ 60}:${(value % 60).toString().padLeft(2, '0')}';
+}
+
+String formatWatchProgressBadge(WatchEntry entry, {Drama? drama}) {
+  final target = drama ?? entry.drama;
+  if (entry.episode <= 0) return '已看';
+  if (target.episodes > 0) {
+    return '看到第 ${entry.episode}/${target.episodes} 集';
+  }
+  return '看到第 ${entry.episode} 集';
+}
+
+String formatWatchSubtitle(WatchEntry entry, {Drama? drama}) {
+  final target = drama ?? entry.drama;
+  final pos = formatPosition(entry.position);
+  if (entry.episode <= 0) {
+    return target.episodes > 0
+        ? '最近观看 · 共 ${target.episodes} 集 · $pos'
+        : '最近观看 · $pos';
+  }
+  return '看到第 ${entry.episode} 集 · $pos';
 }

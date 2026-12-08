@@ -12,7 +12,7 @@ struct DramaDetailInfoCard: View {
                 .frame(width: 220, height: 320)
                 .clipped()
                 .shadow(
-                    color: TVColors.black.opacity(appearAnimation ? 0.75 : 0.2),
+                    color: TVColors.cardShadow,
                     radius: appearAnimation ? 24 : 6,
                     x: 0,
                     y: appearAnimation ? 12 : 3
@@ -25,15 +25,16 @@ struct DramaDetailInfoCard: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(drama.title)
                     .font(.system(size: 40, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
 
                 HStack(spacing: 12) {
                     if !drama.releaseLabel.isEmpty {
                         Text(drama.releaseLabel)
-                            .font(.subheadline)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(TVColors.pureWhite)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(TVColors.red.opacity(0.8))
+                            .background(TVColors.primary)
                             .clipShape(Capsule())
                     }
 
@@ -54,7 +55,7 @@ struct DramaDetailInfoCard: View {
                 if !drama.description.isEmpty {
                     Text(drama.description)
                         .font(.body)
-                        .foregroundColor(TVColors.white.opacity(0.85))
+                        .foregroundColor(TVColors.textSecondary)
                         .lineLimit(isDescriptionExpanded ? nil : 3)
                         .onTapGesture {
                             withAnimation {
