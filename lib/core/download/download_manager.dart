@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:THLRedLook/core/download/download_active_task.dart';
@@ -26,9 +27,24 @@ class DownloadManager {
   _resolvePlayback;
   bool _isSaving = false;
   bool _hasPendingSave = false;
+  bool _pendingSaveFlush = false;
   bool _initialized = false;
+  HttpClient? _sharedIoClient;
+  IOClient? _sharedClient;
 
-  static const int maxConcurrentDownloads = 2;
+  static const int maxConcurrentDownloads = 3;
+
+  HttpClient _ensureSharedIoClient() {
+    return _sharedIoClient ??= HttpClient()
+      ..maxConnectionsPerHost = 18
+      ..idleTimeout = const Duration(seconds: 25)
+      ..connectionTimeout = const Duration(seconds: 15);
+  }
+
+  http.Client _createTaskClient() {
+    _sharedClient ??= IOClient(_ensureSharedIoClient());
+    return _ScopedTaskHttpClient(_sharedClient!);
+  }
 
   Future<void> init(
     String directory, {
@@ -45,6 +61,10 @@ class DownloadManager {
     }
     _activeTasks.clear();
     _runningJobIds.clear();
+    _sharedClient?.close();
+    _sharedClient = null;
+    _sharedIoClient?.close(force: true);
+    _sharedIoClient = null;
 
     _directory = directory;
     await Directory(_directory).create(recursive: true);
@@ -75,19 +95,24 @@ class DownloadManager {
     } catch (_) {}
   }
 
-  Future<void> _saveJobs() async {
+  Future<void> _saveJobs({bool flush = true}) async {
     if (_isSaving) {
       _hasPendingSave = true;
+      _pendingSaveFlush = _pendingSaveFlush || flush;
       return;
     }
     _isSaving = true;
+    var shouldFlush = flush;
     try {
       do {
         _hasPendingSave = false;
+        final currentFlush = shouldFlush || _pendingSaveFlush;
+        _pendingSaveFlush = false;
+        shouldFlush = false;
         final list = _jobs.values.toList();
         final content = jsonEncode(list);
         final tmpFile = File(p.join(_directory, 'jobs.json.tmp'));
-        await tmpFile.writeAsString(content, flush: true);
+        await tmpFile.writeAsString(content, flush: currentFlush);
         if (await _jobsFile.exists()) {
           await _jobsFile.delete();
         }
@@ -214,8 +239,7 @@ class DownloadManager {
     job['revision'] = ((job['revision'] as num?)?.toInt() ?? 0) + 1;
     await _saveJobs();
 
-    final httpClient = http.Client();
-    final activeTask = DownloadActiveTask(httpClient);
+    final activeTask = DownloadActiveTask(_createTaskClient());
     _activeTasks[jobId] = activeTask;
 
     try {
@@ -225,7 +249,7 @@ class DownloadManager {
         directory: _directory,
         activeTask: activeTask,
         resolvePlayback: _resolvePlayback,
-        onSave: _saveJobs,
+        onSave: () => _saveJobs(flush: job['state'] != 'downloading'),
       );
     } catch (e) {
       if (!activeTask.isCancelled) {
@@ -319,9 +343,15 @@ class DownloadManager {
       final index = job['index'] ?? 1;
       final mp4File = File(p.join(_directory, cleanId, 'ep_$index.mp4'));
       final partFile = File(p.join(_directory, cleanId, 'ep_$index.mp4.part'));
+      final partsDir = Directory(
+        p.join(_directory, cleanId, 'ep_${index}_parts'),
+      );
+      final hlsDir = Directory(p.join(_directory, cleanId, 'ep_${index}_hls'));
       try {
         if (await mp4File.exists()) await mp4File.delete();
         if (await partFile.exists()) await partFile.delete();
+        if (await partsDir.exists()) await partsDir.delete(recursive: true);
+        if (await hlsDir.exists()) await hlsDir.delete(recursive: true);
       } catch (_) {}
     }
   }
@@ -451,5 +481,26 @@ class DownloadManager {
 
   String _cleanDramaDir(String id) {
     return id.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+  }
+}
+
+/// 代理共享底层连接池的轻量客户端，单任务取消时仅标记关闭本身而不破坏公共连接池
+class _ScopedTaskHttpClient extends http.BaseClient {
+  _ScopedTaskHttpClient(this._inner);
+
+  final http.Client _inner;
+  bool _closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (_closed) {
+      throw http.ClientException('下载任务已取消', request.url);
+    }
+    return _inner.send(request);
+  }
+
+  @override
+  void close() {
+    _closed = true;
   }
 }

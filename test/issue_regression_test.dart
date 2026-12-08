@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
+import 'package:THLRedLook/core/download/download_active_task.dart';
+import 'package:THLRedLook/core/download/download_job_executor.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement_preferences.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
@@ -634,6 +639,140 @@ void main() {
       expect(find.text('当前第 12/80 集 · 1:35'), findsOneWidget);
       expect(find.text('看到第 4 集'), findsOneWidget);
       expect(find.text('看到第 4 集 · 0:30'), findsOneWidget);
+    });
+  });
+
+  group('下载并发分段、断点续传与兼容降级', () {
+    test('HTTP Range 并发分片下载、部分分片中断续传以及 200 无 Range 降级均完整准确', () async {
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+
+      final tmpDir = await Directory.systemTemp.createTemp('thl_dl_reg_');
+      addTearDown(() async {
+        try {
+          if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+        } catch (_) {}
+      });
+
+      const totalSize = 1024 * 1024; // 1 MB > 512 KB threshold
+      final payload = Uint8List.fromList(
+        List.generate(totalSize, (i) => (i * 31 + 7) & 0xff),
+      );
+
+      var supportRange = true;
+      var requestsCount = 0;
+      var cancelAfterRequests = 0;
+      DownloadActiveTask? currentTask;
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        requestsCount++;
+        final rangeHeader = req.headers.value('range');
+        if (supportRange &&
+            rangeHeader != null &&
+            rangeHeader.startsWith('bytes=')) {
+          final parts = rangeHeader.substring(6).split('-');
+          final start = int.tryParse(parts[0]) ?? 0;
+          final end = (parts.length > 1 && parts[1].isNotEmpty)
+              ? (int.tryParse(parts[1]) ?? (totalSize - 1))
+              : (totalSize - 1);
+          req.response.statusCode = 206;
+          req.response.headers.set('Accept-Ranges', 'bytes');
+          req.response.headers.set(
+            'Content-Range',
+            'bytes $start-$end/$totalSize',
+          );
+          req.response.headers.contentLength = end - start + 1;
+          req.response.add(payload.sublist(start, end + 1));
+        } else {
+          req.response.statusCode = 200;
+          req.response.headers.contentLength = totalSize;
+          req.response.add(payload);
+        }
+        await req.response.close();
+        if (cancelAfterRequests > 0 &&
+            requestsCount >= cancelAfterRequests &&
+            currentTask != null) {
+          currentTask.cancel();
+        }
+      });
+
+      // 1. 支持 Range 时：先触发一次中途取消，验证多片断点续传恢复且结果字节完全一致
+      cancelAfterRequests = 3;
+      final job1 = <String, dynamic>{
+        'id': 'dl_multi_1',
+        'drama': {'id': 'hongguo:dl1', 'title': 'Multi'},
+        'index': 1,
+        'state': 'downloading',
+      };
+      final task1 = DownloadActiveTask(http.Client());
+      currentTask = task1;
+      await DownloadJobExecutor.execute(
+        jobId: 'dl_multi_1',
+        job: job1,
+        directory: tmpDir.path,
+        activeTask: task1,
+        resolvePlayback: (_) async => {
+          'url': 'http://127.0.0.1:${server.port}/multi.mp4',
+          'headers': <String, String>{},
+        },
+        onSave: () async {},
+      );
+      expect(job1['state'], isNot('completed'));
+
+      // 恢复继续下载（仅补齐剩余分片）
+      cancelAfterRequests = 0;
+      final prevRequests = requestsCount;
+      final resumeTask = DownloadActiveTask(http.Client());
+      currentTask = resumeTask;
+      await DownloadJobExecutor.execute(
+        jobId: 'dl_multi_1',
+        job: job1,
+        directory: tmpDir.path,
+        activeTask: resumeTask,
+        resolvePlayback: (_) async => {
+          'url': 'http://127.0.0.1:${server.port}/multi.mp4',
+          'headers': <String, String>{},
+        },
+        onSave: () async {},
+      );
+      resumeTask.cancel();
+      expect(job1['state'], 'completed');
+      expect(job1['bytes'], totalSize);
+      expect(requestsCount - prevRequests, greaterThan(1));
+      final multiOut =
+          await File('${tmpDir.path}/hongguo_dl1/ep_1.mp4').readAsBytes();
+      expect(multiOut, orderedEquals(payload));
+
+      // 2. 不支持 Range（直接返回 200）时：无缝单流写完并字节一致
+      supportRange = false;
+      final job2 = <String, dynamic>{
+        'id': 'dl_single_2',
+        'drama': {'id': 'hongguo:dl2', 'title': 'Single'},
+        'index': 2,
+        'state': 'downloading',
+      };
+      final task2 = DownloadActiveTask(http.Client());
+      await DownloadJobExecutor.execute(
+        jobId: 'dl_single_2',
+        job: job2,
+        directory: tmpDir.path,
+        activeTask: task2,
+        resolvePlayback: (_) async => {
+          'url': 'http://127.0.0.1:${server.port}/single.mp4',
+          'headers': <String, String>{},
+        },
+        onSave: () async {},
+      );
+      task2.cancel();
+      expect(job2['state'], 'completed');
+      expect(job2['bytes'], totalSize);
+      final singleOut =
+          await File('${tmpDir.path}/hongguo_dl2/ep_2.mp4').readAsBytes();
+      expect(singleOut, orderedEquals(payload));
     });
   });
 }

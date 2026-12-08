@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -10,8 +11,14 @@ import 'package:path/path.dart' as p;
 import 'package:THLRedLook/core/download/download_active_task.dart';
 import 'package:THLRedLook/core/media/media_pipeline.dart';
 
-/// 负责单个离线分集下载任务的网络请求、断点续传、HLS 分片拉取合并与文件写入执行器
+/// 负责单个离线分集下载任务的网络请求、HTTP Range 并发分片、断点续传、HLS 分片拉取合并与文件写入执行器
 abstract final class DownloadJobExecutor {
+  static const int _rangeProbeSize = 65536;
+  static const int _minMultiRangeBytes = 512 * 1024;
+  static const int _maxRangeConcurrency = 6;
+  static const int _hlsConcurrency = 6;
+  static const int _saveThrottleMs = 800;
+
   static Future<void> execute({
     required String jobId,
     required Map<String, dynamic> job,
@@ -30,6 +37,7 @@ abstract final class DownloadJobExecutor {
     final index = (job['index'] as num?)?.toInt() ?? 1;
     final mp4File = File(p.join(dramaDir.path, 'ep_$index.mp4'));
     final partFile = File(p.join(dramaDir.path, 'ep_$index.mp4.part'));
+    final partsDir = Directory(p.join(dramaDir.path, 'ep_${index}_parts'));
 
     if (await mp4File.exists() && await mp4File.length() > 0) {
       final length = await mp4File.length();
@@ -100,6 +108,143 @@ abstract final class DownloadJobExecutor {
       downloadedBytes = await partFile.length();
     }
 
+    // 若已存在之前分段并发下载的断点目录且未产生单文件残片，优先走分段续传
+    if (downloadedBytes == 0 && await partsDir.exists()) {
+      final resumed = await _tryResumeMultiRange(
+        uri: uri,
+        headers: headers,
+        partsDir: partsDir,
+        partFile: partFile,
+        mp4File: mp4File,
+        job: job,
+        activeTask: activeTask,
+        onSave: onSave,
+      );
+      if (resumed || activeTask.isCancelled) return;
+    }
+
+    // 全新直链下载：先请求首片 Range(0..64KB) 以探明总大小与 Range 支持情况，零额外 RTT 损耗
+    if (downloadedBytes == 0) {
+      final probeReq = http.Request('GET', uri)..headers.addAll(headers);
+      probeReq.headers['Range'] = 'bytes=0-${_rangeProbeSize - 1}';
+
+      final probeResp = await activeTask.client.send(probeReq);
+      if (activeTask.isCancelled) return;
+
+      final probeType =
+          (probeResp.headers['content-type'] ?? '').toLowerCase();
+      if (probeType.contains('mpegurl') || probeType.contains('x-mpegurl')) {
+        final range = _parseContentRange(probeResp.headers);
+        if (probeResp.statusCode == 200 ||
+            (range.total > 0 && range.total <= _rangeProbeSize)) {
+          final playlistBytes = await _readStreamBytes(
+            probeResp.stream,
+            activeTask,
+          );
+          if (activeTask.isCancelled) return;
+          final playlistText = utf8.decode(playlistBytes, allowMalformed: true);
+          if (playlistText.trimLeft().startsWith('#EXTM3U')) {
+            await _executeHls(
+              uri: uri,
+              headers: headers,
+              dramaDir: dramaDir,
+              index: index,
+              partFile: partFile,
+              mp4File: mp4File,
+              job: job,
+              activeTask: activeTask,
+              onSave: onSave,
+              initialPlaylistText: playlistText,
+            );
+            return;
+          }
+        }
+        await _executeHls(
+          uri: uri,
+          headers: headers,
+          dramaDir: dramaDir,
+          index: index,
+          partFile: partFile,
+          mp4File: mp4File,
+          job: job,
+          activeTask: activeTask,
+          onSave: onSave,
+        );
+        return;
+      }
+
+      if (probeResp.statusCode == 206) {
+        final range = _parseContentRange(probeResp.headers);
+        final totalBytes = range.total;
+        // 若服务器忽略结束边界并返回过大 206 流，直接退化为单流写入防内存堆积
+        if (range.end > _rangeProbeSize * 2) {
+          await _writeSingleStreamResponse(
+            response: probeResp,
+            partFile: partFile,
+            mp4File: mp4File,
+            initialBytes: 0,
+            totalBytes: totalBytes > 0
+                ? totalBytes
+                : (probeResp.contentLength ?? 0),
+            mode: FileMode.write,
+            job: job,
+            activeTask: activeTask,
+            onSave: onSave,
+          );
+          return;
+        }
+        if (totalBytes > _minMultiRangeBytes) {
+          final firstChunk = await _readStreamBytes(
+            probeResp.stream,
+            activeTask,
+          );
+          if (activeTask.isCancelled) return;
+          if (firstChunk.length >= totalBytes) {
+            await partFile.writeAsBytes(firstChunk);
+            await _finalizeFile(partFile, mp4File, job, onSave);
+            return;
+          }
+          await _downloadMultiRange(
+            uri: uri,
+            headers: headers,
+            totalBytes: totalBytes,
+            firstChunk: firstChunk,
+            partsDir: partsDir,
+            partFile: partFile,
+            mp4File: mp4File,
+            job: job,
+            activeTask: activeTask,
+            onSave: onSave,
+          );
+          return;
+        }
+        // 文件较小或总大小未知：写入已拉首片，若有剩余则继续流式追加完
+        final firstChunk = await _readStreamBytes(probeResp.stream, activeTask);
+        if (activeTask.isCancelled) return;
+        await partFile.writeAsBytes(firstChunk);
+        downloadedBytes = firstChunk.length;
+        if (totalBytes > 0 && downloadedBytes >= totalBytes) {
+          await _finalizeFile(partFile, mp4File, job, onSave);
+          return;
+        }
+      } else if (probeResp.statusCode == 200) {
+        await _writeSingleStreamResponse(
+          response: probeResp,
+          partFile: partFile,
+          mp4File: mp4File,
+          initialBytes: 0,
+          totalBytes: probeResp.contentLength ?? 0,
+          mode: FileMode.write,
+          job: job,
+          activeTask: activeTask,
+          onSave: onSave,
+        );
+        return;
+      } else if (probeResp.statusCode != 416) {
+        throw StateError('下载请求失败: HTTP ${probeResp.statusCode}');
+      }
+    }
+
     final request = http.Request('GET', uri)..headers.addAll(headers);
     if (downloadedBytes > 0) {
       request.headers['Range'] = 'bytes=$downloadedBytes-';
@@ -149,8 +294,8 @@ abstract final class DownloadJobExecutor {
       mode = FileMode.write;
     } else if (streamedResponse.statusCode == 416) {
       if (downloadedBytes > 0) {
-        totalBytes = downloadedBytes;
-        mode = FileMode.append;
+        await _finalizeFile(partFile, mp4File, job, onSave);
+        return;
       } else {
         throw StateError('服务器返回 HTTP 416 Range Not Satisfiable');
       }
@@ -158,6 +303,31 @@ abstract final class DownloadJobExecutor {
       throw StateError('下载请求失败: HTTP ${streamedResponse.statusCode}');
     }
 
+    await _writeSingleStreamResponse(
+      response: streamedResponse,
+      partFile: partFile,
+      mp4File: mp4File,
+      initialBytes: downloadedBytes,
+      totalBytes: totalBytes,
+      mode: mode,
+      job: job,
+      activeTask: activeTask,
+      onSave: onSave,
+    );
+  }
+
+  static Future<void> _writeSingleStreamResponse({
+    required http.StreamedResponse response,
+    required File partFile,
+    required File mp4File,
+    required int initialBytes,
+    required int totalBytes,
+    required FileMode mode,
+    required Map<String, dynamic> job,
+    required DownloadActiveTask activeTask,
+    required Future<void> Function() onSave,
+  }) async {
+    var downloadedBytes = initialBytes;
     job['total'] = totalBytes;
     job['bytes'] = downloadedBytes;
     if (totalBytes > 0) {
@@ -169,7 +339,7 @@ abstract final class DownloadJobExecutor {
 
     var lastUpdate = DateTime.now();
 
-    await for (final chunk in streamedResponse.stream) {
+    await for (final chunk in response.stream) {
       if (activeTask.isCancelled) break;
       sink.add(chunk);
       downloadedBytes += chunk.length;
@@ -179,9 +349,9 @@ abstract final class DownloadJobExecutor {
       }
 
       final now = DateTime.now();
-      if (now.difference(lastUpdate).inMilliseconds >= 500) {
+      if (now.difference(lastUpdate).inMilliseconds >= _saveThrottleMs) {
         lastUpdate = now;
-        onSave();
+        unawaited(onSave());
       }
     }
 
@@ -193,6 +363,15 @@ abstract final class DownloadJobExecutor {
       return;
     }
 
+    await _finalizeFile(partFile, mp4File, job, onSave);
+  }
+
+  static Future<void> _finalizeFile(
+    File partFile,
+    File mp4File,
+    Map<String, dynamic> job,
+    Future<void> Function() onSave,
+  ) async {
     if (await partFile.exists()) {
       if (await mp4File.exists()) {
         await mp4File.delete();
@@ -208,6 +387,281 @@ abstract final class DownloadJobExecutor {
     job['error'] = '';
     job['revision'] = ((job['revision'] as num?)?.toInt() ?? 0) + 1;
     await onSave();
+  }
+
+  static ({int end, int total}) _parseContentRange(Map<String, String> headers) {
+    final raw = headers['content-range'];
+    if (raw == null || raw.isEmpty) return (end: 0, total: 0);
+    final match = RegExp(
+      r'bytes\s+\d+-(\d+)/(\d+|\*)',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    if (match == null) return (end: 0, total: 0);
+    final end = int.tryParse(match.group(1)!) ?? 0;
+    final total = match.group(2) == '*' ? 0 : (int.tryParse(match.group(2)!) ?? 0);
+    return (end: end, total: total);
+  }
+
+  static Future<bool> _tryResumeMultiRange({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Directory partsDir,
+    required File partFile,
+    required File mp4File,
+    required Map<String, dynamic> job,
+    required DownloadActiveTask activeTask,
+    required Future<void> Function() onSave,
+  }) async {
+    final metaFile = File(p.join(partsDir.path, 'meta.json'));
+    if (!await metaFile.exists()) return false;
+    try {
+      final meta = jsonDecode(await metaFile.readAsString());
+      if (meta is! Map) return false;
+      final totalBytes = (meta['total'] as num?)?.toInt() ?? 0;
+      final rawRanges = meta['chunks'] as List?;
+      if (totalBytes <= 0 || rawRanges == null || rawRanges.isEmpty) {
+        return false;
+      }
+      final chunks = <(int, int)>[];
+      for (final item in rawRanges) {
+        if (item is List && item.length == 2) {
+          chunks.add(((item[0] as num).toInt(), (item[1] as num).toInt()));
+        }
+      }
+      if (chunks.isEmpty) return false;
+      await _runRangeWorkers(
+        uri: uri,
+        headers: headers,
+        totalBytes: totalBytes,
+        chunks: chunks,
+        partsDir: partsDir,
+        partFile: partFile,
+        mp4File: mp4File,
+        job: job,
+        activeTask: activeTask,
+        onSave: onSave,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _downloadMultiRange({
+    required Uri uri,
+    required Map<String, String> headers,
+    required int totalBytes,
+    required Uint8List firstChunk,
+    required Directory partsDir,
+    required File partFile,
+    required File mp4File,
+    required Map<String, dynamic> job,
+    required DownloadActiveTask activeTask,
+    required Future<void> Function() onSave,
+  }) async {
+    if (await partsDir.exists()) {
+      await partsDir.delete(recursive: true);
+    }
+    await partsDir.create(recursive: true);
+
+    final firstLen = firstChunk.length;
+    await File(p.join(partsDir.path, 'part_00000.bin')).writeAsBytes(firstChunk);
+
+    final remaining = totalBytes - firstLen;
+    final targetChunks = math.max(_maxRangeConcurrency, 12);
+    final chunkSize = math.max(
+      256 * 1024,
+      (remaining / targetChunks).ceil(),
+    );
+
+    final chunks = <(int, int)>[(0, firstLen - 1)];
+    var offset = firstLen;
+    while (offset < totalBytes) {
+      final end = math.min(totalBytes - 1, offset + chunkSize - 1);
+      chunks.add((offset, end));
+      offset = end + 1;
+    }
+
+    final metaFile = File(p.join(partsDir.path, 'meta.json'));
+    await metaFile.writeAsString(
+      jsonEncode({
+        'total': totalBytes,
+        'chunks': [for (final c in chunks) [c.$1, c.$2]],
+      }),
+    );
+
+    await _runRangeWorkers(
+      uri: uri,
+      headers: headers,
+      totalBytes: totalBytes,
+      chunks: chunks,
+      partsDir: partsDir,
+      partFile: partFile,
+      mp4File: mp4File,
+      job: job,
+      activeTask: activeTask,
+      onSave: onSave,
+    );
+  }
+
+  static Future<void> _runRangeWorkers({
+    required Uri uri,
+    required Map<String, String> headers,
+    required int totalBytes,
+    required List<(int, int)> chunks,
+    required Directory partsDir,
+    required File partFile,
+    required File mp4File,
+    required Map<String, dynamic> job,
+    required DownloadActiveTask activeTask,
+    required Future<void> Function() onSave,
+  }) async {
+    final chunkProgress = List<int>.filled(chunks.length, 0);
+    final pendingIndices = <int>[];
+    for (var i = 0; i < chunks.length; i++) {
+      final expectedLen = chunks[i].$2 - chunks[i].$1 + 1;
+      final file = File(p.join(partsDir.path, 'part_${i.toString().padLeft(5, '0')}.bin'));
+      if (await file.exists() && await file.length() == expectedLen) {
+        chunkProgress[i] = expectedLen;
+      } else {
+        pendingIndices.add(i);
+      }
+    }
+
+    var totalDownloaded = chunkProgress.fold<int>(0, (a, b) => a + b);
+    job['total'] = totalBytes;
+    job['bytes'] = totalDownloaded;
+    job['progress'] = (totalDownloaded / totalBytes).clamp(0.0, 0.99);
+
+    var cursor = 0;
+    var lastUpdate = DateTime.now();
+
+    void reportProgress(int idx, int delta) {
+      chunkProgress[idx] += delta;
+      totalDownloaded += delta;
+      job['bytes'] = totalDownloaded;
+      job['progress'] = (totalDownloaded / totalBytes).clamp(0.0, 0.99);
+      final now = DateTime.now();
+      if (now.difference(lastUpdate).inMilliseconds >= _saveThrottleMs) {
+        lastUpdate = now;
+        unawaited(onSave());
+      }
+    }
+
+    Future<void> worker() async {
+      while (!activeTask.isCancelled) {
+        if (cursor >= pendingIndices.length) break;
+        final chunkIdx = pendingIndices[cursor++];
+        final (start, end) = chunks[chunkIdx];
+        final expectedLen = end - start + 1;
+        final partTarget = File(
+          p.join(partsDir.path, 'part_${chunkIdx.toString().padLeft(5, '0')}.bin'),
+        );
+        final partTmp = File('${partTarget.path}.tmp');
+
+        Object? lastError;
+        var succeeded = false;
+        for (var attempt = 0; attempt <= 2; attempt++) {
+          if (activeTask.isCancelled) return;
+          var chunkWritten = 0;
+          try {
+            var resumeOffset = 0;
+            if (await partTmp.exists()) {
+              final existingLen = await partTmp.length();
+              if (existingLen > 0 && existingLen < expectedLen) {
+                resumeOffset = existingLen;
+              } else {
+                await partTmp.delete();
+              }
+            }
+            if (resumeOffset > chunkProgress[chunkIdx]) {
+              reportProgress(chunkIdx, resumeOffset - chunkProgress[chunkIdx]);
+            }
+            chunkWritten = resumeOffset;
+
+            final reqStart = start + resumeOffset;
+            final req = http.Request('GET', uri)..headers.addAll(headers);
+            req.headers['Range'] = 'bytes=$reqStart-$end';
+            final resp = await activeTask.client
+                .send(req)
+                .timeout(const Duration(seconds: 30));
+            if (resp.statusCode != 206 && !(reqStart == 0 && resp.statusCode == 200)) {
+              throw StateError('分片响应异常 HTTP ${resp.statusCode}');
+            }
+            final sink = partTmp.openWrite(
+              mode: resumeOffset > 0 ? FileMode.append : FileMode.write,
+            );
+            try {
+              await for (final data in resp.stream) {
+                if (activeTask.isCancelled) break;
+                final remain = expectedLen - chunkWritten;
+                if (remain <= 0) break;
+                final slice = data.length <= remain
+                    ? data
+                    : data.sublist(0, remain);
+                sink.add(slice);
+                chunkWritten += slice.length;
+                reportProgress(chunkIdx, slice.length);
+              }
+              await sink.flush();
+            } finally {
+              await sink.close();
+            }
+            if (activeTask.isCancelled) return;
+            if (chunkWritten != expectedLen) {
+              throw StateError(
+                '分片大小不完整 ($chunkWritten/$expectedLen)',
+              );
+            }
+            if (await partTarget.exists()) await partTarget.delete();
+            await partTmp.rename(partTarget.path);
+            succeeded = true;
+            break;
+          } catch (e) {
+            lastError = e;
+            if (activeTask.isCancelled || attempt >= 2) break;
+            await Future<void>.delayed(
+              Duration(milliseconds: 250 * (attempt + 1)),
+            );
+          }
+        }
+        if (!succeeded && !activeTask.isCancelled) {
+          throw lastError ?? StateError('分片 $chunkIdx 下载失败');
+        }
+      }
+    }
+
+    if (pendingIndices.isNotEmpty) {
+      final concurrency = math.min(_maxRangeConcurrency, pendingIndices.length);
+      await Future.wait(List.generate(concurrency, (_) => worker()));
+    }
+    if (activeTask.isCancelled) return;
+
+    // 顺序合并所有分片文件至 partFile
+    final outSink = partFile.openWrite(mode: FileMode.write);
+    activeTask.sink = outSink;
+    try {
+      for (var i = 0; i < chunks.length; i++) {
+        if (activeTask.isCancelled) return;
+        final seg = File(
+          p.join(partsDir.path, 'part_${i.toString().padLeft(5, '0')}.bin'),
+        );
+        await outSink.addStream(seg.openRead());
+      }
+      await outSink.flush();
+    } finally {
+      await outSink.close();
+      activeTask.sink = null;
+    }
+
+    if (activeTask.isCancelled) return;
+
+    await _finalizeFile(partFile, mp4File, job, onSave);
+    try {
+      if (await partsDir.exists()) {
+        await partsDir.delete(recursive: true);
+      }
+    } catch (_) {}
   }
 
   static bool _looksLikeHlsUrl(Uri uri, String mimeHint) {
@@ -378,7 +832,7 @@ abstract final class DownloadJobExecutor {
                 iv,
               );
             }
-            await segFile.writeAsBytes(segBytes, flush: true);
+            await segFile.writeAsBytes(segBytes);
             downloadedBytes += segBytes.length;
             localNames[segIdx] = segName;
             completedSegments++;
@@ -391,14 +845,15 @@ abstract final class DownloadJobExecutor {
               .clamp(0.05, 0.90);
 
           final now = DateTime.now();
-          if (now.difference(lastSave).inMilliseconds >= 500) {
+          if (now.difference(lastSave).inMilliseconds >= _saveThrottleMs) {
             lastSave = now;
             unawaited(onSave());
           }
         }
       }
 
-      final concurrency = totalSegments < 4 ? totalSegments : 4;
+      final concurrency =
+          totalSegments < _hlsConcurrency ? totalSegments : _hlsConcurrency;
       await Future.wait(List.generate(concurrency, (_) => worker()));
       if (activeTask.isCancelled) return;
 
