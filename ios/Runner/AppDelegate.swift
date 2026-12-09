@@ -4,6 +4,7 @@ import CFNetwork
 import AVKit
 import AVFoundation
 import CoreMedia
+import CarPlay
 import MediaPlayer
 import UniformTypeIdentifiers
 
@@ -102,6 +103,32 @@ import UniformTypeIdentifiers
     supportedInterfaceOrientationsFor window: UIWindow?
   ) -> UIInterfaceOrientationMask {
     return .all
+  }
+
+  override func application(
+    _ application: UIApplication,
+    configurationForConnecting connectingSceneSession: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    if connectingSceneSession.role == .carTemplateApplication {
+      let config = UISceneConfiguration(
+        name: "CarPlay",
+        sessionRole: connectingSceneSession.role
+      )
+      config.sceneClass = CPTemplateApplicationScene.self
+      config.delegateClass = CarPlaySceneDelegate.self
+      return config
+    }
+    if connectingSceneSession.role == .windowApplication {
+      return UISceneConfiguration(
+        name: "flutter",
+        sessionRole: connectingSceneSession.role
+      )
+    }
+    return UISceneConfiguration(
+      name: nil,
+      sessionRole: connectingSceneSession.role
+    )
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {

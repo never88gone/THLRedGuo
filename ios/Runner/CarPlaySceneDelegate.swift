@@ -2,7 +2,6 @@ import CarPlay
 import UIKit
 
 @MainActor
-@objc(CarPlaySceneDelegate)
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPSessionConfigurationDelegate {
   private var sessionConfiguration: CPSessionConfiguration?
 
