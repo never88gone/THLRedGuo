@@ -10,6 +10,7 @@ import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
+import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
 
 class CarPlayBridgeService {
@@ -643,6 +644,7 @@ class CarPlayBridgeService {
 
   static Map<String, dynamic> _encodeDrama(Drama drama) => {
     ...drama.toJson(),
+    'cover': normalizeCoverUrl(drama.cover),
     'category': drama.displayCategory,
     'rawCategory': drama.category,
   };

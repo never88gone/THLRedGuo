@@ -321,6 +321,15 @@ final class RunnerTests: XCTestCase {
 
     let badge = CarPlayArtworkFactory.makeBadgeImage(symbolName: "play.tv.fill")
     XCTAssertGreaterThan(badge.size.width, 0)
+    let poster = CarPlayArtworkFactory.makePosterCardImage(
+      cover: nil,
+      title: "车载卡片短剧",
+      badgeText: "漫剧",
+      footerText: "共 40 集",
+      size: CGSize(width: 180, height: 240)
+    )
+    XCTAssertEqual(poster.size.width, 180)
+    XCTAssertEqual(poster.size.height, 240)
 
     let moduleName = Bundle.main.infoDictionary?["CFBundleExecutable"] as? String ?? "Runner"
     XCTAssertNotNil(NSClassFromString("\(moduleName).CarPlaySceneDelegate"))

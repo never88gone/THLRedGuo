@@ -10,6 +10,7 @@ struct CarPlayDramaItem: Equatable {
   let id: String
   let source: String
   let title: String
+  let cover: String
   let category: String
   let episodes: Int
   let summary: String
@@ -19,6 +20,7 @@ struct CarPlayDramaItem: Equatable {
     lhs.id == rhs.id &&
       lhs.source == rhs.source &&
       lhs.title == rhs.title &&
+      lhs.cover == rhs.cover &&
       lhs.category == rhs.category &&
       lhs.episodes == rhs.episodes
   }
@@ -31,6 +33,7 @@ struct CarPlayDramaItem: Equatable {
     self.id = id
     self.source = dict["source"] as? String ?? "hongguo"
     self.title = title
+    self.cover = (dict["cover"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     self.category = dict["category"] as? String ?? ""
     self.episodes = (dict["episodes"] as? NSNumber)?.intValue ?? 0
     self.summary = dict["description"] as? String ?? ""
@@ -251,19 +254,270 @@ enum CarPlayEpisodeChunker {
   }
 }
 
+@MainActor
+final class CarPlayCoverLoader {
+  static let shared = CarPlayCoverLoader()
+
+  private let cache = NSCache<NSString, UIImage>()
+  private var inFlight = Set<String>()
+  private var failed = Set<String>()
+  private var notifyTask: Task<Void, Never>?
+  private let session: URLSession = {
+    let config = URLSessionConfiguration.default
+    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForResource = 15
+    config.httpMaximumConnectionsPerHost = 4
+    return URLSession(configuration: config)
+  }()
+
+  private init() {
+    cache.countLimit = 96
+  }
+
+  func cachedImage(for rawCover: String, requestIfMissing: Bool = true) -> UIImage? {
+    let key = rawCover.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !key.isEmpty else { return nil }
+    if let hit = cache.object(forKey: key as NSString) {
+      return hit
+    }
+    if key.hasPrefix("/") {
+      if let local = UIImage(contentsOfFile: key) {
+        cache.setObject(local, forKey: key as NSString)
+        return local
+      }
+      return nil
+    }
+    if key.hasPrefix("file://"), let fileUrl = URL(string: key), fileUrl.isFileURL {
+      if let local = UIImage(contentsOfFile: fileUrl.path) {
+        cache.setObject(local, forKey: key as NSString)
+        return local
+      }
+      return nil
+    }
+    guard requestIfMissing, !failed.contains(key), !inFlight.contains(key),
+          let url = URL(string: key),
+          let scheme = url.scheme?.lowercased(),
+          scheme == "http" || scheme == "https" else {
+      return nil
+    }
+    inFlight.insert(key)
+    var request = URLRequest(url: url)
+    request.setValue(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+      forHTTPHeaderField: "User-Agent"
+    )
+    let sessionRef = session
+    Task.detached(priority: .utility) {
+      var decoded: UIImage?
+      if let (data, resp) = try? await sessionRef.data(for: request),
+         (resp as? HTTPURLResponse)?.statusCode ?? 200 < 400,
+         !data.isEmpty {
+        decoded = UIImage(data: data)
+      }
+      await MainActor.run {
+        CarPlayCoverLoader.shared.completeFetch(key: key, image: decoded)
+      }
+    }
+    return nil
+  }
+
+  private func completeFetch(key: String, image: UIImage?) {
+    inFlight.remove(key)
+    guard let image else {
+      failed.insert(key)
+      return
+    }
+    cache.setObject(image, forKey: key as NSString)
+    notifyTask?.cancel()
+    notifyTask = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 220_000_000)
+      guard !Task.isCancelled else { return }
+      CarPlayCoordinator.shared.handleCoverArtworkLoaded(for: key, image: image)
+    }
+  }
+}
+
 enum CarPlayArtworkFactory {
+  private static let palettes: [(UIColor, UIColor)] = [
+    (UIColor(red: 0.82, green: 0.14, blue: 0.20, alpha: 1.0), UIColor(red: 0.34, green: 0.05, blue: 0.10, alpha: 1.0)),
+    (UIColor(red: 0.86, green: 0.34, blue: 0.12, alpha: 1.0), UIColor(red: 0.38, green: 0.10, blue: 0.08, alpha: 1.0)),
+    (UIColor(red: 0.18, green: 0.44, blue: 0.84, alpha: 1.0), UIColor(red: 0.08, green: 0.16, blue: 0.38, alpha: 1.0)),
+    (UIColor(red: 0.14, green: 0.58, blue: 0.44, alpha: 1.0), UIColor(red: 0.06, green: 0.24, blue: 0.20, alpha: 1.0)),
+    (UIColor(red: 0.56, green: 0.24, blue: 0.78, alpha: 1.0), UIColor(red: 0.22, green: 0.08, blue: 0.36, alpha: 1.0)),
+  ]
+
+  static func cardTintColor(accentIndex: Int) -> UIColor {
+    let pair = palettes[abs(accentIndex) % palettes.count]
+    return pair.1.withAlphaComponent(0.94)
+  }
+
+  static func makePosterCardImage(
+    cover: UIImage?,
+    title: String,
+    badgeText: String,
+    footerText: String?,
+    size: CGSize,
+    scale: CGFloat = 2.0,
+    accentIndex: Int = 0
+  ) -> UIImage {
+    let safeWidth = max(72, size.width.isFinite && size.width > 0 ? size.width : 160)
+    let safeHeight = max(72, size.height.isFinite && size.height > 0 ? size.height : 160)
+    let targetSize = CGSize(width: safeWidth, height: safeHeight)
+    let pair = palettes[abs(accentIndex) % palettes.count]
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = max(1.0, scale)
+    format.opaque = false
+    let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+
+    return renderer.image { ctx in
+      let rect = CGRect(origin: .zero, size: targetSize)
+      let radius = min(targetSize.width, targetSize.height) * 0.12
+      let clipPath = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+      clipPath.addClip()
+
+      if let cover, cover.size.width > 1, cover.size.height > 1 {
+        let imgRatio = cover.size.width / cover.size.height
+        let boxRatio = targetSize.width / targetSize.height
+        var drawRect = rect
+        if imgRatio > boxRatio {
+          let scaledWidth = targetSize.height * imgRatio
+          drawRect = CGRect(
+            x: (targetSize.width - scaledWidth) * 0.5,
+            y: 0,
+            width: scaledWidth,
+            height: targetSize.height
+          )
+        } else {
+          let scaledHeight = targetSize.width / imgRatio
+          drawRect = CGRect(
+            x: 0,
+            y: (targetSize.height - scaledHeight) * 0.25,
+            width: targetSize.width,
+            height: scaledHeight
+          )
+        }
+        cover.draw(in: drawRect)
+
+        if let overlay = CGGradient(
+          colorsSpace: CGColorSpaceCreateDeviceRGB(),
+          colors: [
+            UIColor.black.withAlphaComponent(0.18).cgColor,
+            UIColor.clear.cgColor,
+            UIColor.black.withAlphaComponent(footerText == nil ? 0.35 : 0.78).cgColor,
+          ] as CFArray,
+          locations: [0.0, 0.45, 1.0]
+        ) {
+          ctx.cgContext.drawLinearGradient(
+            overlay,
+            start: CGPoint(x: 0, y: 0),
+            end: CGPoint(x: 0, y: targetSize.height),
+            options: []
+          )
+        }
+      } else {
+        if let gradient = CGGradient(
+          colorsSpace: CGColorSpaceCreateDeviceRGB(),
+          colors: [pair.0.cgColor, pair.1.cgColor] as CFArray,
+          locations: [0.0, 1.0]
+        ) {
+          ctx.cgContext.drawLinearGradient(
+            gradient,
+            start: CGPoint.zero,
+            end: CGPoint(x: targetSize.width, y: targetSize.height),
+            options: []
+          )
+        } else {
+          pair.0.setFill()
+          ctx.fill(rect)
+        }
+
+        let glowRect = CGRect(
+          x: targetSize.width * 0.35,
+          y: -targetSize.height * 0.2,
+          width: targetSize.width * 0.9,
+          height: targetSize.height * 0.7
+        )
+        UIColor.white.withAlphaComponent(0.10).setFill()
+        UIBezierPath(ovalIn: glowRect).fill()
+
+        let padding = max(8, targetSize.width * 0.08)
+        let titleFontSize = max(12, min(18, targetSize.width * 0.115))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .left
+        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineSpacing = 2
+
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+          .font: UIFont.systemFont(ofSize: titleFontSize, weight: .bold),
+          .foregroundColor: UIColor.white,
+          .paragraphStyle: paragraph,
+        ]
+        let topOffset = badgeText.isEmpty ? padding : min(targetSize.height * 0.28, 30)
+        let bottomReserve: CGFloat = (footerText != nil) ? 24 : padding
+        let textBox = CGRect(
+          x: padding,
+          y: topOffset,
+          width: max(20, targetSize.width - padding * 2),
+          height: max(20, targetSize.height - topOffset - bottomReserve)
+        )
+        (title as NSString).draw(
+          with: textBox,
+          options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+          attributes: titleAttrs,
+          context: nil
+        )
+      }
+
+      let pad = max(6, targetSize.width * 0.06)
+      if !badgeText.isEmpty {
+        let badgeFont = UIFont.systemFont(ofSize: max(9, min(12, targetSize.width * 0.075)), weight: .semibold)
+        let badgeAttrs: [NSAttributedString.Key: Any] = [
+          .font: badgeFont,
+          .foregroundColor: UIColor.white,
+        ]
+        let textSize = (badgeText as NSString).size(withAttributes: badgeAttrs)
+        let pillW = min(targetSize.width - pad * 2, textSize.width + 12)
+        let pillH = textSize.height + 5
+        let pillRect = CGRect(x: pad, y: pad, width: pillW, height: pillH)
+        UIColor.black.withAlphaComponent(0.56).setFill()
+        UIBezierPath(roundedRect: pillRect, cornerRadius: pillH * 0.5).fill()
+        (badgeText as NSString).draw(
+          in: CGRect(x: pillRect.minX + 6, y: pillRect.minY + 2.5, width: pillW - 12, height: textSize.height + 1),
+          withAttributes: badgeAttrs
+        )
+      }
+
+      if let footerText, !footerText.isEmpty {
+        let footerFont = UIFont.systemFont(ofSize: max(9, min(11.5, targetSize.width * 0.072)), weight: .medium)
+        let pStyle = NSMutableParagraphStyle()
+        pStyle.lineBreakMode = .byTruncatingTail
+        let footerAttrs: [NSAttributedString.Key: Any] = [
+          .font: footerFont,
+          .foregroundColor: UIColor(white: 0.95, alpha: 1.0),
+          .paragraphStyle: pStyle,
+        ]
+        let textH = footerFont.lineHeight
+        let footerRect = CGRect(
+          x: pad,
+          y: targetSize.height - textH - pad * 0.85,
+          width: max(16, targetSize.width - pad * 2),
+          height: textH + 2
+        )
+        (footerText as NSString).draw(in: footerRect, withAttributes: footerAttrs)
+      }
+
+      UIColor.white.withAlphaComponent(0.14).setStroke()
+      clipPath.lineWidth = 1.0
+      clipPath.stroke()
+    }
+  }
+
   static func makeBadgeImage(
     symbolName: String,
     size: CGSize = CGSize(width: 90, height: 90),
     scale: CGFloat = 2.0,
     accentIndex: Int = 0
   ) -> UIImage {
-    let palettes: [(UIColor, UIColor)] = [
-      (UIColor(red: 0.85, green: 0.16, blue: 0.20, alpha: 1.0), UIColor(red: 0.56, green: 0.07, blue: 0.13, alpha: 1.0)),
-      (UIColor(red: 0.90, green: 0.36, blue: 0.14, alpha: 1.0), UIColor(red: 0.62, green: 0.14, blue: 0.12, alpha: 1.0)),
-      (UIColor(red: 0.20, green: 0.48, blue: 0.86, alpha: 1.0), UIColor(red: 0.11, green: 0.24, blue: 0.54, alpha: 1.0)),
-      (UIColor(red: 0.16, green: 0.62, blue: 0.46, alpha: 1.0), UIColor(red: 0.08, green: 0.36, blue: 0.28, alpha: 1.0)),
-    ]
     let pair = palettes[abs(accentIndex) % palettes.count]
     let format = UIGraphicsImageRendererFormat()
     format.scale = max(1.0, scale)
@@ -328,6 +582,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var dashboardRetryCount = 0
 
   private var player: AVPlayer?
+  private let videoHostLayer = AVPlayerLayer()
+  private var externalPlaybackObservation: NSKeyValueObservation?
   private var timeObserverToken: Any?
   private var timeControlObservation: NSKeyValueObservation?
   private var itemStatusObservation: NSKeyValueObservation?
@@ -630,108 +886,274 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
 
     let maxItems = max(6, Int(CPListTemplate.maximumItemCount))
-    let videoBadge = supportsVideoPlayback ? "支持驻车视频播放" : "当前车机以音频模式播放"
+    let videoBadge = supportsVideoPlayback ? "驻车视频模式" : "兼容车载播放"
 
-    // 1. 继续观看
+    // 1. 继续观看（海报卡片网格）
     if dashboard.history.isEmpty {
-      let empty = makePlaceholderItem(title: "暂无观看记录", subtitle: "可在「推荐」或「片库」选择短剧开始观看（\(videoBadge)）")
+      let empty = makePlaceholderItem(title: "暂无观看记录", subtitle: "可在「推荐」或「片库」点选短剧卡片开始观看（\(videoBadge)）")
       historyTemplate?.updateSections([CPListSection(items: [empty])])
     } else {
-      let historyItems = dashboard.history.prefix(maxItems).enumerated().map { idx, entry -> CPListItem in
+      let entries = dashboard.history.prefix(12).enumerated().map { idx, entry -> CarPlayCardEntry in
         let isCurrent = currentDrama?.id == entry.drama.id && currentEpisodeNumber == entry.episode
-        let badge = CarPlayArtworkFactory.makeBadgeImage(
-          symbolName: supportsVideoPlayback ? "play.rectangle.fill" : "waveform",
-          size: CPListItem.maximumImageSize,
-          scale: carDisplayScale,
-          accentIndex: idx
-        )
-        let item = CPListItem(
-          text: entry.drama.title,
-          detailText: entry.progressText,
-          image: badge,
-          accessoryImage: nil,
-          accessoryType: .none
-        )
-        item.isPlaying = isCurrent && (player?.timeControlStatus == .playing)
-        applyPlaybackConfiguration(
-          to: item,
-          isCurrentItem: isCurrent,
+        let badge = isCurrent && (player?.timeControlStatus == .playing)
+          ? "播放中"
+          : "第 \(entry.episode) 集"
+        return CarPlayCardEntry(
+          drama: entry.drama,
+          title: entry.drama.title,
+          subtitle: entry.progressText,
+          badge: badge,
+          accentIndex: idx,
+          directVideoPlay: true,
+          isCurrentPlaying: isCurrent,
           position: entry.position,
           duration: entry.duration
-        )
-        item.handler = { [weak self] _, completion in
-          Task { @MainActor in
-            self?.startPlayback(
-              drama: entry.drama,
-              episodeNumber: entry.episode,
-              preferOffline: false,
-              completion: completion
-            )
-          }
+        ) { [weak self] completion in
+          self?.startPlayback(
+            drama: entry.drama,
+            episodeNumber: entry.episode,
+            preferOffline: false,
+            completion: completion
+          )
         }
-        return item
       }
       historyTemplate?.updateSections([
-        CPListSection(items: historyItems, header: "最近播放 · \(videoBadge)", sectionIndexTitle: nil)
+        makePosterCardSection(
+          sectionHeader: "继续观看 · \(videoBadge)",
+          entries: entries,
+          maxRowsBudget: maxItems
+        )
       ])
     }
 
-    // 2. 推荐短剧
+    // 2. 推荐短剧（海报卡片网格）
     if dashboard.recommendations.isEmpty {
       let empty = makePlaceholderItem(title: "暂无推荐内容", subtitle: "点击右上角刷新按钮重试")
       recommendTemplate?.updateSections([CPListSection(items: [empty])])
     } else {
-      let recItems = dashboard.recommendations.prefix(maxItems).enumerated().map { idx, drama in
-        makeDramaNavigationItem(drama: drama, accentIndex: idx, offlineOnly: false)
+      let entries = dashboard.recommendations.prefix(16).enumerated().map { idx, drama -> CarPlayCardEntry in
+        let isCurrent = (currentDrama?.id == drama.id) && (player?.timeControlStatus == .playing)
+        let badge = isCurrent ? "播放中" : (drama.category.isEmpty ? "热播" : drama.category)
+        return CarPlayCardEntry(
+          drama: drama,
+          title: drama.title,
+          subtitle: drama.subtitleText,
+          badge: badge,
+          accentIndex: idx,
+          directVideoPlay: false,
+          isCurrentPlaying: isCurrent,
+          position: 0,
+          duration: 0
+        ) { [weak self] completion in
+          self?.openDramaDetail(drama: drama, offlineOnly: false, completion: completion)
+        }
       }
       recommendTemplate?.updateSections([
-        CPListSection(items: recItems, header: "\(dashboard.sourceName) · 热门短剧", sectionIndexTitle: nil)
+        makePosterCardSection(
+          sectionHeader: "\(dashboard.sourceName) · 热门短剧卡片",
+          entries: entries,
+          maxRowsBudget: maxItems
+        )
       ])
     }
 
-    // 3. 收藏与离线
+    // 3. 收藏与离线（双卡片分区）
     var librarySections: [CPListSection] = []
-    var remainingBudget = maxItems
+    var remainingRows = maxItems
     if !dashboard.offlineDramas.isEmpty {
-      let offlineTake = min(dashboard.offlineDramas.count, max(1, remainingBudget / 2))
-      let offlineItems = dashboard.offlineDramas.prefix(offlineTake).enumerated().map { idx, off -> CPListItem in
-        let badge = CarPlayArtworkFactory.makeBadgeImage(
-          symbolName: "arrow.down.circle.fill",
-          size: CPListItem.maximumImageSize,
-          scale: carDisplayScale,
-          accentIndex: idx + 3
-        )
-        let item = CPListItem(
-          text: off.drama.title,
-          detailText: "离线已下载 \(off.downloadedCount) 集 · 无网可驻车播放",
-          image: badge,
-          accessoryImage: nil,
-          accessoryType: .disclosureIndicator
-        )
-        item.handler = { [weak self] _, completion in
-          Task { @MainActor in
-            self?.openDramaDetail(drama: off.drama, offlineOnly: true, completion: completion)
-          }
+      let offlineEntries = dashboard.offlineDramas.prefix(12).enumerated().map { idx, off -> CarPlayCardEntry in
+        CarPlayCardEntry(
+          drama: off.drama,
+          title: off.drama.title,
+          subtitle: "已缓存 \(off.downloadedCount) 集 · 免流视频",
+          badge: "离线 \(off.downloadedCount) 集",
+          accentIndex: idx + 3,
+          directVideoPlay: false,
+          isCurrentPlaying: (currentDrama?.id == off.drama.id) && (player?.timeControlStatus == .playing),
+          position: 0,
+          duration: 0
+        ) { [weak self] completion in
+          self?.openDramaDetail(drama: off.drama, offlineOnly: true, completion: completion)
         }
-        return item
       }
-      remainingBudget -= offlineItems.count
-      librarySections.append(CPListSection(items: offlineItems, header: "已下载离线视频", sectionIndexTitle: nil))
+      let rowBudget = max(1, dashboard.favorites.isEmpty ? remainingRows : remainingRows / 2)
+      let section = makePosterCardSection(
+        sectionHeader: "已下载离线视频",
+        entries: offlineEntries,
+        maxRowsBudget: rowBudget
+      )
+      remainingRows -= section.items.count
+      librarySections.append(section)
     }
 
-    if !dashboard.favorites.isEmpty && remainingBudget > 0 {
-      let favItems = dashboard.favorites.prefix(remainingBudget).enumerated().map { idx, drama in
-        makeDramaNavigationItem(drama: drama, accentIndex: idx + 1, offlineOnly: false)
+    if !dashboard.favorites.isEmpty && remainingRows > 0 {
+      let favEntries = dashboard.favorites.prefix(12).enumerated().map { idx, drama -> CarPlayCardEntry in
+        CarPlayCardEntry(
+          drama: drama,
+          title: drama.title,
+          subtitle: drama.subtitleText,
+          badge: drama.category.isEmpty ? "收藏" : drama.category,
+          accentIndex: idx + 1,
+          directVideoPlay: false,
+          isCurrentPlaying: (currentDrama?.id == drama.id) && (player?.timeControlStatus == .playing),
+          position: 0,
+          duration: 0
+        ) { [weak self] completion in
+          self?.openDramaDetail(drama: drama, offlineOnly: false, completion: completion)
+        }
       }
-      librarySections.append(CPListSection(items: favItems, header: "我的收藏", sectionIndexTitle: nil))
+      librarySections.append(
+        makePosterCardSection(
+          sectionHeader: "我的收藏",
+          entries: favEntries,
+          maxRowsBudget: max(1, remainingRows)
+        )
+      )
     }
 
     if librarySections.isEmpty {
       librarySections.append(CPListSection(items: [
-        makePlaceholderItem(title: "暂无离线或收藏剧集", subtitle: "在手机端收藏或下载的短剧会自动同步到此处")
+        makePlaceholderItem(title: "暂无离线或收藏剧集", subtitle: "在手机端收藏或下载的短剧会自动以海报卡片同步到此处")
       ]))
     }
     libraryTemplate?.updateSections(librarySections)
+  }
+
+  private struct CarPlayCardEntry {
+    let drama: CarPlayDramaItem
+    let title: String
+    let subtitle: String
+    let badge: String
+    let accentIndex: Int
+    let directVideoPlay: Bool
+    let isCurrentPlaying: Bool
+    let position: Double
+    let duration: Double
+    let onSelect: (@escaping () -> Void) -> Void
+  }
+
+  func handleCoverArtworkLoaded(for coverKey: String, image: UIImage) {
+    if let current = currentDrama, current.cover == coverKey {
+      nowPlayingArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+      updateNowPlayingInfo()
+    }
+    guard isConnected, dashboard.ready, !dashboard.locked else { return }
+    applyDashboardToTemplates()
+  }
+
+  private func makePosterCardSection(
+    sectionHeader: String,
+    entries: [CarPlayCardEntry],
+    maxRowsBudget: Int
+  ) -> CPListSection {
+    if #available(iOS 26.0, *) {
+      let cardSize = CPListImageRowItemCardElement.maximumFullHeightImageSize
+      let cardElements = entries.map { entry -> CPListImageRowItemCardElement in
+        let cover = CarPlayCoverLoader.shared.cachedImage(for: entry.drama.cover)
+        let poster = CarPlayArtworkFactory.makePosterCardImage(
+          cover: cover,
+          title: entry.title,
+          badgeText: entry.badge,
+          footerText: nil,
+          size: cardSize,
+          scale: carDisplayScale,
+          accentIndex: entry.accentIndex
+        )
+        let card = CPListImageRowItemCardElement(
+          image: poster,
+          showsImageFullHeight: true,
+          title: entry.title,
+          subtitle: entry.subtitle,
+          tintColor: CarPlayArtworkFactory.cardTintColor(accentIndex: entry.accentIndex)
+        )
+        if #available(iOS 26.4, *), entry.directVideoPlay {
+          let isPlayingNow = entry.isCurrentPlaying && (player?.timeControlStatus == .playing)
+          let isFinished = entry.duration > 1 && entry.position >= entry.duration - 1
+          let action: CPPlaybackConfiguration.Action = isPlayingNow ? .pause : (isFinished ? .replay : .play)
+          card.playbackConfiguration = CPPlaybackConfiguration(
+            preferredPresentation: .video,
+            playbackAction: action,
+            elapsedTime: CMTime(seconds: max(0, entry.position), preferredTimescale: 600),
+            duration: CMTime(seconds: max(0, entry.duration), preferredTimescale: 600)
+          )
+        }
+        return card
+      }
+      let rowItem = CPListImageRowItem(
+        text: sectionHeader,
+        cardElements: cardElements,
+        allowsMultipleLines: true
+      )
+      rowItem.listImageRowHandler = { _, index, completion in
+        Task { @MainActor in
+          guard index >= 0 && index < entries.count else {
+            completion()
+            return
+          }
+          entries[index].onSelect(completion)
+        }
+      }
+      rowItem.handler = { _, completion in
+        Task { @MainActor in
+          guard let first = entries.first else {
+            completion()
+            return
+          }
+          first.onSelect(completion)
+        }
+      }
+      return CPListSection(items: [rowItem], header: nil, sectionIndexTitle: nil)
+    }
+
+    let perRow = max(2, min(4, Int(CPMaximumNumberOfGridImages)))
+    let gridSize = CPListImageRowItem.maximumImageSize
+    var rowItems: [CPListImageRowItem] = []
+    var start = 0
+    while start < entries.count && rowItems.count < max(1, maxRowsBudget) {
+      let end = min(start + perRow, entries.count)
+      let slice = Array(entries[start..<end])
+      let images = slice.map { entry -> UIImage in
+        let cover = CarPlayCoverLoader.shared.cachedImage(for: entry.drama.cover)
+        return CarPlayArtworkFactory.makePosterCardImage(
+          cover: cover,
+          title: entry.title,
+          badgeText: entry.badge,
+          footerText: entry.subtitle,
+          size: gridSize,
+          scale: carDisplayScale,
+          accentIndex: entry.accentIndex
+        )
+      }
+      let titles = slice.map(\.title)
+      let rowTitle = start == 0 ? sectionHeader : ""
+      let row: CPListImageRowItem
+      if #available(iOS 17.4, *) {
+        row = CPListImageRowItem(text: rowTitle, images: images, imageTitles: titles)
+      } else {
+        row = CPListImageRowItem(text: rowTitle, images: images)
+      }
+      row.listImageRowHandler = { _, index, completion in
+        Task { @MainActor in
+          guard index >= 0 && index < slice.count else {
+            completion()
+            return
+          }
+          slice[index].onSelect(completion)
+        }
+      }
+      row.handler = { _, completion in
+        Task { @MainActor in
+          guard let first = slice.first else {
+            completion()
+            return
+          }
+          first.onSelect(completion)
+        }
+      }
+      rowItems.append(row)
+      start = end
+    }
+    return CPListSection(items: rowItems, header: nil, sectionIndexTitle: nil)
   }
 
   private func makeDramaNavigationItem(
@@ -780,7 +1202,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     duration: Double
   ) {
     guard #available(iOS 26.4, *) else { return }
-    let presentation: CPPlaybackConfiguration.Presentation = supportsVideoPlayback ? .video : .audio
     let isPlayingNow = isCurrentItem && (player?.timeControlStatus == .playing)
     let isFinished = duration > 1 && position >= duration - 1
     let action: CPPlaybackConfiguration.Action
@@ -794,7 +1215,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let elapsedCm = CMTime(seconds: max(0, position), preferredTimescale: 600)
     let durationCm = CMTime(seconds: max(0, duration), preferredTimescale: 600)
     item.playbackConfiguration = CPPlaybackConfiguration(
-      preferredPresentation: presentation,
+      preferredPresentation: .video,
       playbackAction: action,
       elapsedTime: elapsedCm,
       duration: durationCm
@@ -1031,8 +1452,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
 
     let listTemplate = CPListTemplate(title: detail.drama.title, sections: sections)
     if #available(iOS 26.4, *) {
-      let thumbImage = CarPlayArtworkFactory.makeBadgeImage(
-        symbolName: "play.tv.fill",
+      let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: detail.drama.cover)
+      let thumbImage = CarPlayArtworkFactory.makePosterCardImage(
+        cover: cachedCover,
+        title: detail.drama.title,
+        badgeText: detail.drama.category,
+        footerText: nil,
         size: CGSize(width: 160, height: 160),
         scale: carDisplayScale,
         accentIndex: 0
@@ -1053,12 +1478,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       let header = CPListTemplateDetailsHeader(
         thumbnail: thumbnail,
         title: detail.drama.title,
-        subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "车载视频" : "车载音频")",
+        subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
         actionButtons: [playBtn]
       )
-      let presentation: CPPlaybackConfiguration.Presentation = supportsVideoPlayback ? .video : .audio
+      header.wantsAdaptiveBackgroundStyle = true
       header.playbackConfiguration = CPPlaybackConfiguration(
-        preferredPresentation: presentation,
+        preferredPresentation: .video,
         playbackAction: .play,
         elapsedTime: CMTime(
           seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
@@ -1224,8 +1649,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     preferOfflineForCurrentDrama = preferOffline
     lastProgressReportTime = 0
 
-    let artworkImg = CarPlayArtworkFactory.makeBadgeImage(
-      symbolName: "play.tv.fill",
+    let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: resolved.drama.cover)
+    let artworkImg = cachedCover ?? CarPlayArtworkFactory.makePosterCardImage(
+      cover: nil,
+      title: resolved.drama.title,
+      badgeText: "第 \(resolved.episodeNumber) 集",
+      footerText: resolved.episodeTitle,
       size: CGSize(width: 512, height: 512),
       scale: 2.0,
       accentIndex: resolved.episodeNumber
@@ -1246,7 +1675,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
 
     let avPlayer: AVPlayer
     if let existing = player {
-      existing.pause()
       existing.replaceCurrentItem(with: item)
       avPlayer = existing
     } else {
@@ -1254,11 +1682,19 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       player = avPlayer
     }
 
+    avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
     avPlayer.allowsExternalPlayback = true
     avPlayer.usesExternalPlaybackWhileExternalScreenIsActive = true
     avPlayer.preventsDisplaySleepDuringVideoPlayback = true
     if #available(iOS 16.0, *) {
       avPlayer.defaultRate = currentPlaybackRate
+    }
+    videoHostLayer.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
+    videoHostLayer.player = avPlayer
+    externalPlaybackObservation = avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
+      Task { @MainActor in
+        self?.updateNowPlayingInfo()
+      }
     }
 
     itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
@@ -1511,6 +1947,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
     playbackTicket &+= 1
     tearDownPlayerObservers()
+    videoHostLayer.player = nil
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     player = nil
@@ -1535,6 +1972,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     timeObserverToken = nil
     timeControlObservation?.invalidate()
     timeControlObservation = nil
+    externalPlaybackObservation?.invalidate()
+    externalPlaybackObservation = nil
     itemStatusObservation?.invalidate()
     itemStatusObservation = nil
     if let endObs = itemEndObserver {
