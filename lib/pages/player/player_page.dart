@@ -22,6 +22,7 @@ import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
+import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
 import 'package:THLRedLook/views/download/download_picker.dart';
@@ -297,6 +298,11 @@ class PlayerScreenState extends State<PlayerScreen>
     castService.onExternalCastActivated = _handleExternalCastActivated;
     castService.onExternalCastStopped = _handleExternalCastStopped;
     castService.onExternalCastEnded = _handleExternalCastEnded;
+    CarPlayBridgeService.instance.registerInAppPauseCallback(
+      this,
+      _pauseForCarPlayHandoff,
+    );
+    unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
     _player =
         widget.playerFactory?.call() ??
         ((Platform.isAndroid || Platform.isIOS)
@@ -1703,7 +1709,10 @@ class PlayerScreenState extends State<PlayerScreen>
     widget.handoff?.fail('接收端已操作播放');
     _interactions.cancel();
     setState(() => _playIntent = !_playIntent);
-    if (_playIntent) _enhancement.mediaReady();
+    if (_playIntent) {
+      _enhancement.mediaReady();
+      unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
+    }
     _health.reset();
     if (_playIntent && _player.state.completed) {
       unawaited(_play(_index));
@@ -3013,8 +3022,18 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _pauseForCarPlayHandoff() {
+    if (_closed || !mounted || !_playIntent) return;
+    setState(() => _playIntent = false);
+    unawaited(_player.pause());
+    unawaited(_saveProgress(flush: true));
+    _syncDanmaku();
+    _syncNativePictureInPictureConfig();
+  }
+
   @override
   void dispose() {
+    CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
     final retainStream =
         Platform.isIOS &&
         _pictureInPictureVisible &&

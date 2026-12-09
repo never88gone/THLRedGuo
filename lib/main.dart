@@ -22,6 +22,7 @@ import 'package:THLRedLook/core/media/media_library.dart';
 import 'package:THLRedLook/utils/smoke/package_smoke.dart';
 import 'package:THLRedLook/core/lan/lan_controller.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
+import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement_assets.dart';
@@ -125,6 +126,7 @@ class _AppBootstrapState extends State<AppBootstrap>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    CarPlayBridgeService.instance.detach();
     privacyController?.dispose();
     LanController.current?.dispose();
     LanController.current = null;
@@ -231,6 +233,11 @@ class _AppBootstrapState extends State<AppBootstrap>
             navigatorKey: navigator,
             repository: repository,
             store: store,
+          );
+          CarPlayBridgeService.instance.attach(
+            repository: repository,
+            store: localStore,
+            privacyController: privacy,
           );
           MediaLibrary.attach(repository, store!);
           LanController.current?.dispose();

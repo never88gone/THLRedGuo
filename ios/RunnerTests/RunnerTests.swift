@@ -250,4 +250,76 @@ final class RunnerTests: XCTestCase {
     THLMpvLifecycleGuard.shutdownAllHandles()
     XCTAssertEqual(THLMpvLifecycleGuard.activeHandleCount(), 0)
   }
+
+  func testCarPlayModelsAndEpisodeChunking() {
+    let dashboardDict: [String: Any] = [
+      "ready": true,
+      "locked": false,
+      "sourceName": "红果短剧",
+      "history": [
+        [
+          "drama": [
+            "id": "hongguo:1001",
+            "source": "hongguo",
+            "title": "驻车追剧测试",
+            "category": "真人剧",
+            "episodes": 85,
+          ],
+          "episode": 5,
+          "position": 65.0,
+          "duration": 130.0,
+        ],
+      ],
+      "recommendations": [
+        [
+          "id": "hongguo:1002",
+          "source": "hongguo",
+          "title": "推荐热剧",
+          "category": "漫剧",
+          "episodes": 40,
+        ],
+      ],
+    ]
+    let payload = CarPlayDashboardPayload(dict: dashboardDict)
+    XCTAssertTrue(payload.ready)
+    XCTAssertFalse(payload.locked)
+    XCTAssertEqual(payload.sourceName, "红果短剧")
+    XCTAssertEqual(payload.history.count, 1)
+    XCTAssertEqual(payload.history.first?.progressText, "看到第 5 集 · 01:05 / 02:10")
+    XCTAssertEqual(payload.recommendations.first?.subtitleText, "漫剧 · 共 40 集")
+
+    let episodes = (1...65).compactMap { idx in
+      CarPlayEpisodeItem(dict: ["number": idx, "title": "第 \(idx) 集", "downloaded": idx <= 2])
+    }
+    XCTAssertEqual(episodes.count, 65)
+    XCTAssertTrue(
+      CarPlayEpisodeChunker.requiresRangeBuckets(totalEpisodes: episodes.count, maxItemLimit: 12)
+    )
+    let buckets = CarPlayEpisodeChunker.buildBuckets(episodes: episodes, bucketSize: 20, maxBuckets: 10)
+    XCTAssertEqual(buckets.count, 4)
+    XCTAssertEqual(buckets.first?.title, "第 1 - 20 集")
+    XCTAssertEqual(buckets.last?.title, "第 61 - 65 集")
+
+    let fallbackDrama = payload.recommendations.first!
+    let resolved = CarPlayResolvedPlayback(
+      dict: [
+        "url": "https://example.com/stream/ep5.mp4",
+        "headers": ["Referer": "https://example.com"],
+        "local": false,
+        "episodeNumber": 5,
+        "episodeTitle": "第 5 集",
+        "resumePosition": 33.5,
+        "autoAdvance": true,
+        "speed": 1.25,
+      ],
+      fallbackDrama: fallbackDrama
+    )
+    XCTAssertNotNil(resolved)
+    XCTAssertEqual(resolved?.episodeNumber, 5)
+    XCTAssertEqual(resolved?.resumePosition, 33.5)
+    XCTAssertEqual(resolved?.speed, 1.25)
+
+    let badge = CarPlayArtworkFactory.makeBadgeImage(symbolName: "play.tv.fill")
+    XCTAssertGreaterThan(badge.size.width, 0)
+  }
 }

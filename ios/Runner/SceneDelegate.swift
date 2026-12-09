@@ -14,7 +14,9 @@ class SceneDelegate: FlutterSceneDelegate {
   }
 
   override func sceneDidDisconnect(_ scene: UIScene) {
-    let hasRemainingScenes = UIApplication.shared.connectedScenes.contains { $0 !== scene }
+    let hasRemainingScenes = UIApplication.shared.connectedScenes.contains {
+      $0 !== scene && $0.activationState != .unattached
+    }
     if !hasRemainingScenes {
       THLAppLifecycleGuard.markEngineStopping()
       (UIApplication.shared.delegate as? AppDelegate)?.handleSceneTeardown()
