@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
   private var pipContainerView: UIView?
   private var diagnosticsExportPending = false
   private var deviceChannel: FlutterMethodChannel?
+  private var carPlayChannel: FlutterMethodChannel?
   private var icloudChannel: FlutterMethodChannel?
   private var backgroundAudioChannel: FlutterMethodChannel?
   private var backgroundAudioCommandsRegistered = false
@@ -166,6 +167,7 @@ import UniformTypeIdentifiers
         name: "duanju/carplay",
         binaryMessenger: registrar.messenger()
       )
+      self.carPlayChannel = carPlayChannel
       if Thread.isMainThread {
         MainActor.assumeIsolated {
           CarPlayCoordinator.shared.bind(channel: carPlayChannel)

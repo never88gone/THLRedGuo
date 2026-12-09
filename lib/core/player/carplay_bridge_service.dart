@@ -38,10 +38,17 @@ class CarPlayBridgeService {
   final Map<String, DramaDetail> _detailCache = {};
   List<Drama> _cachedRecommendations = const [];
   String _cachedRecommendationSource = '';
+  Future<List<Drama>>? _pendingRecommendationsFuture;
   Timer? _notifyDebounce;
   bool _attached = false;
 
   bool get isSupported => _isIos;
+
+  void bindChannelEarly() {
+    if (!_isIos || _attached) return;
+    _channel.setMethodCallHandler(handleMethodCall);
+    _attached = true;
+  }
 
   void attach({
     required AppRepository repository,
@@ -86,6 +93,7 @@ class CarPlayBridgeService {
     _detailCache.clear();
     _cachedRecommendations = const [];
     _cachedRecommendationSource = '';
+    _pendingRecommendationsFuture = null;
   }
 
   void _detachListeners() {
@@ -303,10 +311,38 @@ class CarPlayBridgeService {
     } catch (_) {}
 
     try {
-      final page = await repository.catalog(sourceId, page: 1);
-      _cachedRecommendationSource = sourceId;
-      _cachedRecommendations = page.items;
-      return page.items;
+      final fetchFuture = _pendingRecommendationsFuture ??= () async {
+        try {
+          final page = await repository.catalog(sourceId, page: 1);
+          if (page.items.isNotEmpty) {
+            _cachedRecommendationSource = sourceId;
+            _cachedRecommendations = page.items;
+          }
+          return page.items;
+        } finally {
+          _pendingRecommendationsFuture = null;
+        }
+      }();
+
+      bool timedOut = false;
+      final items = await fetchFuture.timeout(
+        const Duration(milliseconds: 1800),
+        onTimeout: () {
+          timedOut = true;
+          unawaited(
+            fetchFuture.then((loaded) {
+              if (loaded.isNotEmpty) {
+                _scheduleNotifyLibraryChanged();
+              }
+            }).catchError((Object _) {}),
+          );
+          return _cachedRecommendations;
+        },
+      );
+      if (!timedOut) {
+        return items;
+      }
+      return _cachedRecommendations;
     } catch (e) {
       DiaryService.warn('CarPlay', '拉取推荐目录失败', e);
       return _cachedRecommendations;

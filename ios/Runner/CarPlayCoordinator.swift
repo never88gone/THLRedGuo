@@ -308,7 +308,7 @@ enum CarPlayArtworkFactory {
 final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate {
   static let shared = CarPlayCoordinator()
 
-  private weak var channel: FlutterMethodChannel?
+  private var channel: FlutterMethodChannel?
   private weak var scene: CPTemplateApplicationScene?
   private var interfaceController: CPInterfaceController?
   private var sessionConfiguration: CPSessionConfiguration?
@@ -324,6 +324,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var dashboard = CarPlayDashboardPayload()
   private var isFetchingDashboard = false
   private var pendingRefreshAfterBind = false
+  private var dashboardRetryTask: Task<Void, Never>?
+  private var dashboardRetryCount = 0
 
   private var player: AVPlayer?
   private var timeObserverToken: Any?
@@ -360,7 +362,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
 
   var supportsVideoPlayback: Bool {
     if #available(iOS 26.4, *) {
-      return sessionConfiguration?.supportsVideoPlayback ?? true
+      return sessionConfiguration?.supportsVideoPlayback ?? false
     }
     return false
   }
@@ -418,10 +420,15 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     configureNowPlayingTemplate()
     setupRootTemplates(on: interfaceController)
 
+    dashboardRetryTask?.cancel()
+    dashboardRetryTask = nil
+    dashboardRetryCount = 0
     if channel != nil {
       refreshDashboard()
     } else {
       pendingRefreshAfterBind = true
+      (UIApplication.shared.delegate as? AppDelegate)?.ensureEngineReadyForCarPlay()
+      scheduleDashboardRetry()
     }
   }
 
@@ -429,6 +436,9 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     guard self.interfaceController === interfaceController || self.interfaceController == nil else {
       return
     }
+    dashboardRetryTask?.cancel()
+    dashboardRetryTask = nil
+    dashboardRetryCount = 0
     reportCurrentProgress(force: true)
     if nowPlayingObserverAdded {
       CPNowPlayingTemplate.shared.remove(self)
@@ -471,24 +481,37 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   private func setupRootTemplates(on controller: CPInterfaceController) {
-    let loadingSection = CPListSection(items: [makePlaceholderItem(title: "正在加载短剧资料…", subtitle: "请稍候")])
-
-    let history = CPListTemplate(title: "继续观看", sections: [loadingSection])
+    let history = CPListTemplate(
+      title: "继续观看",
+      sections: [makeSingleItemSection(title: "正在加载短剧资料…", subtitle: "请稍候")]
+    )
     history.tabTitle = "继续观看"
     history.tabImage = UIImage(systemName: "play.tv.fill") ?? UIImage(systemName: "play.rectangle.fill")
     if #available(iOS 18.4, *) {
       history.showsSpinnerWhileEmpty = false
     }
 
-    let recommend = CPListTemplate(title: "推荐短剧", sections: [loadingSection])
+    let recommend = CPListTemplate(
+      title: "推荐短剧",
+      sections: [makeSingleItemSection(title: "正在加载推荐短剧…", subtitle: "请稍候")]
+    )
     recommend.tabTitle = "推荐"
     recommend.tabImage = UIImage(systemName: "sparkles.tv.fill") ?? UIImage(systemName: "tv.fill")
     recommend.trailingNavigationBarButtons = makeBrowseBarButtons()
+    if #available(iOS 18.4, *) {
+      recommend.showsSpinnerWhileEmpty = false
+    }
 
-    let library = CPListTemplate(title: "收藏与离线", sections: [loadingSection])
+    let library = CPListTemplate(
+      title: "收藏与离线",
+      sections: [makeSingleItemSection(title: "正在加载本地片库…", subtitle: "请稍候")]
+    )
     library.tabTitle = "片库"
     library.tabImage = UIImage(systemName: "arrow.down.circle.fill") ?? UIImage(systemName: "folder.fill")
     library.trailingNavigationBarButtons = [makeRefreshBarButton()]
+    if #available(iOS 18.4, *) {
+      library.showsSpinnerWhileEmpty = false
+    }
 
     self.historyTemplate = history
     self.recommendTemplate = recommend
@@ -538,7 +561,13 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   func refreshDashboard() {
-    guard let channel, !isFetchingDashboard else { return }
+    guard !isFetchingDashboard else { return }
+    guard let channel else {
+      pendingRefreshAfterBind = true
+      (UIApplication.shared.delegate as? AppDelegate)?.ensureEngineReadyForCarPlay()
+      scheduleDashboardRetry()
+      return
+    }
     isFetchingDashboard = true
     channel.invokeMethod("getDashboard", arguments: nil) { [weak self] response in
       Task { @MainActor in
@@ -547,40 +576,56 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         if let dict = response as? [String: Any] {
           self.dashboard = CarPlayDashboardPayload(dict: dict)
           self.applyDashboardToTemplates()
+          if !self.dashboard.ready && !self.dashboard.locked {
+            self.scheduleDashboardRetry()
+          } else {
+            self.dashboardRetryTask?.cancel()
+            self.dashboardRetryTask = nil
+            self.dashboardRetryCount = 0
+          }
         } else if let err = response as? FlutterError {
           self.applyErrorToTemplates(message: err.message ?? "获取数据失败")
+        } else {
+          self.scheduleDashboardRetry()
         }
       }
     }
   }
 
+  private func scheduleDashboardRetry() {
+    guard isConnected, dashboardRetryCount < 20 else { return }
+    dashboardRetryTask?.cancel()
+    dashboardRetryCount += 1
+    dashboardRetryTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 700_000_000)
+      guard !Task.isCancelled, let self, self.isConnected else { return }
+      self.refreshDashboard()
+    }
+  }
+
   private func applyErrorToTemplates(message: String) {
-    let item = makePlaceholderItem(title: "暂无法读取数据", subtitle: message)
-    let section = CPListSection(items: [item])
-    historyTemplate?.updateSections([section])
-    recommendTemplate?.updateSections([section])
-    libraryTemplate?.updateSections([section])
+    historyTemplate?.updateSections([makeSingleItemSection(title: "暂无法读取数据", subtitle: message)])
+    recommendTemplate?.updateSections([makeSingleItemSection(title: "暂无法读取数据", subtitle: message)])
+    libraryTemplate?.updateSections([makeSingleItemSection(title: "暂无法读取数据", subtitle: message)])
   }
 
   private func applyDashboardToTemplates() {
     guard isConnected else { return }
     if dashboard.locked {
-      let lockedSection = CPListSection(items: [
-        makePlaceholderItem(title: "应用隐私锁已开启", subtitle: "请先在 iPhone 上解锁糖葫芦Haw 后再在 CarPlay 浏览")
-      ])
-      historyTemplate?.updateSections([lockedSection])
-      recommendTemplate?.updateSections([lockedSection])
-      libraryTemplate?.updateSections([lockedSection])
+      let title = "应用隐私锁已开启"
+      let subtitle = "请先在 iPhone 上解锁糖葫芦Haw 后再在 CarPlay 浏览"
+      historyTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
+      recommendTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
+      libraryTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
       return
     }
 
     if !dashboard.ready {
-      let waitSection = CPListSection(items: [
-        makePlaceholderItem(title: "正在初始化数据源…", subtitle: "首次连接正在加载本地片库")
-      ])
-      historyTemplate?.updateSections([waitSection])
-      recommendTemplate?.updateSections([waitSection])
-      libraryTemplate?.updateSections([waitSection])
+      let title = "正在初始化数据源…"
+      let subtitle = "首次连接正在加载本地片库"
+      historyTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
+      recommendTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
+      libraryTemplate?.updateSections([makeSingleItemSection(title: title, subtitle: subtitle)])
       return
     }
 
@@ -714,6 +759,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       }
     }
     return item
+  }
+
+  private func makeSingleItemSection(title: String, subtitle: String) -> CPListSection {
+    CPListSection(items: [makePlaceholderItem(title: title, subtitle: subtitle)])
   }
 
   private func makePlaceholderItem(title: String, subtitle: String) -> CPListItem {

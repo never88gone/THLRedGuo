@@ -38,6 +38,7 @@ import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  CarPlayBridgeService.instance.bindChannelEarly();
   unawaited(CatPawJsRuntime.preloadDeviceSession());
   DiaryService.add(
     '[App] 应用启动，版本: $appVersion, 平台: ${Platform.operatingSystem}',
