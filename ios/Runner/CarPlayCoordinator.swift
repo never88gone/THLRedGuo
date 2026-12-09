@@ -290,8 +290,9 @@ enum CarPlayArtworkFactory {
       }
       let pointSize = min(size.width, size.height) * 0.42
       let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
-      if let symbol = UIImage(systemName: symbolName, withConfiguration: config)?
-        .withTintColor(.white, renderingMode: .alwaysOriginal) {
+      let baseSymbol = UIImage(systemName: symbolName, withConfiguration: config)
+        ?? UIImage(systemName: "play.rectangle.fill", withConfiguration: config)
+      if let symbol = baseSymbol?.withTintColor(.white, renderingMode: .alwaysOriginal) {
         let imgSize = symbol.size
         let origin = CGPoint(
           x: (size.width - imgSize.width) * 0.5,
@@ -650,7 +651,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       let offlineTake = min(dashboard.offlineDramas.count, max(1, remainingBudget / 2))
       let offlineItems = dashboard.offlineDramas.prefix(offlineTake).enumerated().map { idx, off -> CPListItem in
         let badge = CarPlayArtworkFactory.makeBadgeImage(
-          symbolName: "arrow.down.tv.fill",
+          symbolName: "arrow.down.circle.fill",
           size: CPListItem.maximumImageSize,
           scale: carDisplayScale,
           accentIndex: idx + 3
