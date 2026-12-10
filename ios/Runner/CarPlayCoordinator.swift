@@ -1926,19 +1926,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     activeResourceLoader = nil
 
     let asset: AVURLAsset
-    let hostLower = resolved.url.host?.lowercased() ?? ""
-    let isLocalLoopback = !resolved.url.isFileURL && (hostLower == "127.0.0.1" || hostLower == "localhost")
-    if isLocalLoopback {
-      let proxy = CarPlayLocalProxyResourceLoader(targetURL: resolved.url, headers: resolved.headers)
-      if let customURL = proxy.makeCustomAssetURL() {
-        activeResourceLoader = proxy
-        let customAsset = AVURLAsset(url: customURL)
-        customAsset.resourceLoader.setDelegate(proxy, queue: proxy.dispatchQueue)
-        asset = customAsset
-      } else {
-        asset = AVURLAsset(url: resolved.url)
-      }
-    } else if !resolved.url.isFileURL && !resolved.headers.isEmpty {
+    if !resolved.url.isFileURL && !resolved.headers.isEmpty {
       asset = AVURLAsset(
         url: resolved.url,
         options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers]
@@ -2055,15 +2043,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     updateNowPlayingInfo()
     fallbackNowPlayingTask?.cancel()
     fallbackNowPlayingTask = nil
-    if supportsVideoPlayback {
-      fallbackNowPlayingTask = Task { @MainActor [weak self] in
-        try? await Task.sleep(nanoseconds: 2_000_000_000)
-        guard !Task.isCancelled, let self, ticket == self.playbackTicket else { return }
-        if self.player?.isExternalPlaybackActive != true {
-          self.presentNowPlayingIfNeeded()
-        }
-      }
-    } else {
+    if !supportsVideoPlayback {
       presentNowPlayingIfNeeded()
     }
     applyDashboardToTemplates()
