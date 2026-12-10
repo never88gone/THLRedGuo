@@ -4,6 +4,7 @@ import CFNetwork
 import AVKit
 import AVFoundation
 import CoreMedia
+import CarPlay
 import MediaPlayer
 import UniformTypeIdentifiers
 
@@ -17,9 +18,13 @@ import UniformTypeIdentifiers
   private var pipContainerView: UIView?
   private var diagnosticsExportPending = false
   private var deviceChannel: FlutterMethodChannel?
+  private var carPlayChannel: FlutterMethodChannel?
   private var icloudChannel: FlutterMethodChannel?
   private var backgroundAudioChannel: FlutterMethodChannel?
   private var backgroundAudioCommandsRegistered = false
+  private var backgroundAudioCommandTokens: [(MPRemoteCommand, Any)] = []
+  private var headlessCarPlayEngine: FlutterEngine?
+  private var hasMainImplicitEngine = false
   private var pipObservation: NSKeyValueObservation?
   private var pipItemStatusObservation: NSKeyValueObservation?
   private var pipReadyForDisplayObservation: NSKeyValueObservation?
@@ -52,14 +57,19 @@ import UniformTypeIdentifiers
   func handleSceneTeardown() {
     THLAppLifecycleGuard.markEngineStopping()
     THLMpvLifecycleGuard.shutdownAllHandles()
-    if Thread.isMainThread {
-      cleanUpPip()
-      airPlayCastBridge.stop()
-    } else {
-      DispatchQueue.main.async { [weak self] in
-        self?.cleanUpPip()
-        self?.airPlayCastBridge.stop()
+    let tearDownMain = { [weak self] in
+      self?.cleanUpPip()
+      self?.airPlayCastBridge.stop()
+      self?.headlessCarPlayEngine?.destroyContext()
+      self?.headlessCarPlayEngine = nil
+      MainActor.assumeIsolated {
+        CarPlayCoordinator.shared.stopPlayback(reportFinalProgress: false)
       }
+    }
+    if Thread.isMainThread {
+      tearDownMain()
+    } else {
+      DispatchQueue.main.async(execute: tearDownMain)
     }
   }
 
@@ -96,13 +106,80 @@ import UniformTypeIdentifiers
     return .all
   }
 
+  override func application(
+    _ application: UIApplication,
+    configurationForConnecting connectingSceneSession: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    if connectingSceneSession.role == .carTemplateApplication {
+      let config = UISceneConfiguration(
+        name: "CarPlay",
+        sessionRole: connectingSceneSession.role
+      )
+      config.sceneClass = CPTemplateApplicationScene.self
+      config.delegateClass = CarPlaySceneDelegate.self
+      return config
+    }
+    if connectingSceneSession.role == .windowApplication {
+      return UISceneConfiguration(
+        name: "flutter",
+        sessionRole: connectingSceneSession.role
+      )
+    }
+    return UISceneConfiguration(
+      name: nil,
+      sessionRole: connectingSceneSession.role
+    )
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     THLAppLifecycleGuard.markEngineActive()
+    hasMainImplicitEngine = true
+    if let headless = headlessCarPlayEngine {
+      headlessCarPlayEngine = nil
+      headless.destroyContext()
+    }
+    registerEnginePluginsAndChannels(with: engineBridge.pluginRegistry)
+  }
+
+  func ensureEngineReadyForCarPlay() {
+    guard !hasMainImplicitEngine, headlessCarPlayEngine == nil else { return }
+    THLAppLifecycleGuard.markEngineActive()
+    let engine = FlutterEngine(
+      name: "thl_carplay_headless",
+      project: nil,
+      allowHeadlessExecution: true
+    )
+    if engine.run() {
+      headlessCarPlayEngine = engine
+      registerEnginePluginsAndChannels(with: engine)
+    }
+  }
+
+  private func registerEnginePluginsAndChannels(with targetPluginRegistry: FlutterPluginRegistry) {
     let registry = SafePluginRegistry(
-      target: engineBridge.pluginRegistry,
+      target: targetPluginRegistry,
       disabledLifecyclePlugins: ["FlutterForegroundTaskPlugin"]
     )
     GeneratedPluginRegistrant.register(with: registry)
+    if let registrar = registry.registrar(forPlugin: "CarPlayBridge") {
+      let carPlayChannel = FlutterMethodChannel(
+        name: "duanju/carplay",
+        binaryMessenger: registrar.messenger()
+      )
+      self.carPlayChannel = carPlayChannel
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          CarPlayCoordinator.shared.bind(channel: carPlayChannel)
+        }
+      } else {
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            CarPlayCoordinator.shared.bind(channel: carPlayChannel)
+          }
+        }
+      }
+    }
     if let registrar = registry.registrar(forPlugin: "EncryptedMediaStream") {
       let channel = FlutterMethodChannel(name: "duanju/encrypted_stream", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { [weak self] call, result in
@@ -487,37 +564,54 @@ import UniformTypeIdentifiers
     center.previousTrackCommand.isEnabled = true
     center.nextTrackCommand.isEnabled = true
 
-    center.playCommand.addTarget { [weak self] _ in
+    let isCarPlayActive: () -> Bool = {
+      if Thread.isMainThread {
+        return MainActor.assumeIsolated { CarPlayCoordinator.shared.isActivelyPlayingOrLoaded }
+      }
+      return false
+    }
+
+    let t1 = center.playCommand.addTarget { [weak self] _ in
+      if isCarPlayActive() { return .noActionableNowPlayingItem }
       self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "play"])
       return .success
     }
-    center.pauseCommand.addTarget { [weak self] _ in
+    let t2 = center.pauseCommand.addTarget { [weak self] _ in
+      if isCarPlayActive() { return .noActionableNowPlayingItem }
       self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "pause"])
       return .success
     }
-    center.togglePlayPauseCommand.addTarget { [weak self] _ in
+    let t3 = center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      if isCarPlayActive() { return .noActionableNowPlayingItem }
       self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "toggle"])
       return .success
     }
-    center.previousTrackCommand.addTarget { [weak self] _ in
+    let t4 = center.previousTrackCommand.addTarget { [weak self] _ in
+      if isCarPlayActive() { return .noActionableNowPlayingItem }
       self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "prev"])
       return .success
     }
-    center.nextTrackCommand.addTarget { [weak self] _ in
+    let t5 = center.nextTrackCommand.addTarget { [weak self] _ in
+      if isCarPlayActive() { return .noActionableNowPlayingItem }
       self?.backgroundAudioChannel?.invokeMethod("remoteAction", arguments: ["action": "next"])
       return .success
     }
+    backgroundAudioCommandTokens = [
+      (center.playCommand, t1),
+      (center.pauseCommand, t2),
+      (center.togglePlayPauseCommand, t3),
+      (center.previousTrackCommand, t4),
+      (center.nextTrackCommand, t5),
+    ]
   }
 
   private func unregisterBackgroundAudioRemoteCommands() {
     guard backgroundAudioCommandsRegistered else { return }
     backgroundAudioCommandsRegistered = false
-    let center = MPRemoteCommandCenter.shared()
-    center.playCommand.removeTarget(nil)
-    center.pauseCommand.removeTarget(nil)
-    center.togglePlayPauseCommand.removeTarget(nil)
-    center.previousTrackCommand.removeTarget(nil)
-    center.nextTrackCommand.removeTarget(nil)
+    for (cmd, token) in backgroundAudioCommandTokens {
+      cmd.removeTarget(token)
+    }
+    backgroundAudioCommandTokens.removeAll()
   }
 
   private func parseMediaUrl(_ urlStr: String) -> URL? {

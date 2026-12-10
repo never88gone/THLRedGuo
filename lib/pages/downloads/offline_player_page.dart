@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
@@ -91,6 +92,14 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    CarPlayBridgeService.instance.registerInAppPauseCallback(this, () {
+      final p = _player;
+      if (mounted && p != null && p.state.playing) {
+        unawaited(p.pause());
+        _saveWatchProgress(force: true);
+      }
+    });
+    unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
     _currentIndex = widget.initialIndex.clamp(
       0,
       widget.completedJobs.length - 1,
@@ -579,6 +588,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void dispose() {
+    CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
     _saveWatchProgress(force: true);
     _loadTicket++;
     WidgetsBinding.instance.removeObserver(this);

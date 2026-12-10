@@ -106,7 +106,7 @@ platform :ios do
     )
   end
 
-  desc "Build and export Development IPA using fastlane/thlredlool_iOS_dev.mobileprovision"
+  desc "Build and export Development IPA using fastlane/thlredlook_iOS_dev.mobileprovision"
   lane :build_dev_ipa do |options|
     authenticate_apple_store
 
@@ -120,7 +120,7 @@ platform :ios do
     ver = options.fetch(:version_number, get_version_from_pubspec)
     build_num = options.fetch(:build_number, get_build_number_from_pubspec)
 
-    profile_path = File.join(PROJECT_ROOT, "fastlane/thlredlool_iOS_dev.mobileprovision")
+    profile_path = File.join(PROJECT_ROOT, "fastlane/thlredlook_iOS_dev.mobileprovision")
     if File.exist?(profile_path)
       UI.message("Installing development provisioning profile: #{profile_path}")
       install_provisioning_profile(path: profile_path)
@@ -132,7 +132,7 @@ platform :ios do
       use_automatic_signing: false,
       path: File.join(IOS_DIR, "Runner.xcodeproj"),
       team_id: "876385K952",
-      profile_name: "thlredlool_iOS_dev",
+      profile_name: "thlredlook_iOS_dev",
       build_configurations: ["Debug", "Release"]
     )
 
@@ -152,7 +152,7 @@ platform :ios do
         signingStyle: "manual",
         teamID: "876385K952",
         provisioningProfiles: {
-          (ENV["APP_BUNDLE_ID"] || "com.never88gone.redlook") => "thlredlool_iOS_dev"
+          (ENV["APP_BUNDLE_ID"] || "com.never88gone.redlook") => "thlredlook_iOS_dev"
         }
       },
       output_directory: output_dir,
