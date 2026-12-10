@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import AVRouting
 import CarPlay
 import CoreMedia
 import Flutter
@@ -666,6 +667,9 @@ final class CarPlayLocalProxyResourceLoader: NSObject, AVAssetResourceLoaderDele
       if totalLen > 0 {
         infoReq.contentLength = totalLen
       }
+      if #available(iOS 16.0, *) {
+        infoReq.isEntireLengthAvailableOnDemand = true
+      }
     }
     completionHandler(.allow)
   }
@@ -717,10 +721,13 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var dashboardRetryCount = 0
 
   private var player: AVPlayer?
+  private var nowPlayingSessionStorage: AnyObject?
   private var activeResourceLoader: CarPlayLocalProxyResourceLoader?
+  private var hostPlayerViewController: AVPlayerViewController?
   private let videoHostLayer = AVPlayerLayer()
   private var videoHostContainerView: UIView?
   private var externalPlaybackObservation: NSKeyValueObservation?
+  private var fallbackNowPlayingTask: Task<Void, Never>?
   private var timeObserverToken: Any?
   private var timeControlObservation: NSKeyValueObservation?
   private var itemStatusObservation: NSKeyValueObservation?
@@ -739,6 +746,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var nowPlayingArtwork: MPMediaItemArtwork?
 
   private var remoteCommandTokens: [(MPRemoteCommand, Any)] = []
+  private var registeredCommandCenterId: ObjectIdentifier?
   private var nowPlayingObserverAdded = false
   private var latestSearchItems: [CarPlayDramaItem] = []
   private var searchGeneration: UInt64 = 0
@@ -828,8 +836,15 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     payload["timeControlStatus"] = player?.timeControlStatus.rawValue ?? -1
     payload["playerItemStatus"] = currentItem?.status.rawValue ?? -1
     payload["externalPlaybackActive"] = player?.isExternalPlaybackActive ?? false
-    payload["videoHostAttachedToWindow"] = videoHostContainerView?.window != nil
-    payload["videoHostReadyForDisplay"] = videoHostLayer.isReadyForDisplay
+    if #available(iOS 16.0, *), let session = nowPlayingSessionStorage as? MPNowPlayingSession {
+      payload["nowPlayingSessionActive"] = session.isActive
+      payload["nowPlayingSessionCanBecomeActive"] = session.canBecomeActive
+    } else {
+      payload["nowPlayingSessionActive"] = false
+      payload["nowPlayingSessionCanBecomeActive"] = false
+    }
+    payload["videoHostAttachedToWindow"] = (hostPlayerViewController?.view.window != nil) || (videoHostContainerView?.window != nil)
+    payload["videoHostReadyForDisplay"] = (hostPlayerViewController?.isReadyForDisplay ?? false) || videoHostLayer.isReadyForDisplay
     payload["hasVideoTrack"] = hasTrack
     payload["videoNaturalWidth"] = videoWidth
     payload["videoNaturalHeight"] = videoHeight
@@ -1906,8 +1921,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     nowPlayingArtwork = MPMediaItemArtwork(boundsSize: artworkImg.size) { _ in artworkImg }
 
     configureCarPlayAudioSession()
-    registerRemoteCommandsIfNeeded()
-    observeAudioInterruptionsIfNeeded()
 
     activeResourceLoader?.invalidate()
     activeResourceLoader = nil
@@ -1915,7 +1928,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let asset: AVURLAsset
     let hostLower = resolved.url.host?.lowercased() ?? ""
     let isLocalLoopback = !resolved.url.isFileURL && (hostLower == "127.0.0.1" || hostLower == "localhost")
-    if isLocalLoopback || (!resolved.url.isFileURL && !resolved.headers.isEmpty) {
+    if isLocalLoopback {
       let proxy = CarPlayLocalProxyResourceLoader(targetURL: resolved.url, headers: resolved.headers)
       if let customURL = proxy.makeCustomAssetURL() {
         activeResourceLoader = proxy
@@ -1925,6 +1938,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       } else {
         asset = AVURLAsset(url: resolved.url)
       }
+    } else if !resolved.url.isFileURL && !resolved.headers.isEmpty {
+      asset = AVURLAsset(
+        url: resolved.url,
+        options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers]
+      )
     } else {
       asset = AVURLAsset(url: resolved.url)
     }
@@ -1944,13 +1962,25 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     avPlayer.allowsExternalPlayback = true
     avPlayer.usesExternalPlaybackWhileExternalScreenIsActive = true
     avPlayer.preventsDisplaySleepDuringVideoPlayback = true
+    avPlayer.automaticallyWaitsToMinimizeStalling = (activeResourceLoader == nil)
     if #available(iOS 16.0, *) {
       avPlayer.defaultRate = currentPlaybackRate
     }
+    if #available(iOS 26.0, *) {
+      AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback = avPlayer
+    }
     attachVideoHostLayer(for: avPlayer)
-    externalPlaybackObservation = avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
+    configureNowPlayingSessionIfNeeded(for: avPlayer)
+    registerRemoteCommandsIfNeeded()
+    observeAudioInterruptionsIfNeeded()
+    externalPlaybackObservation = avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] observed, _ in
       Task { @MainActor in
-        self?.updateNowPlayingInfo()
+        guard let self else { return }
+        if observed.isExternalPlaybackActive {
+          self.fallbackNowPlayingTask?.cancel()
+          self.fallbackNowPlayingTask = nil
+        }
+        self.updateNowPlayingInfo()
       }
     }
 
@@ -2023,7 +2053,19 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
 
     updateNowPlayingInfo()
-    presentNowPlayingIfNeeded()
+    fallbackNowPlayingTask?.cancel()
+    fallbackNowPlayingTask = nil
+    if supportsVideoPlayback {
+      fallbackNowPlayingTask = Task { @MainActor [weak self] in
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard !Task.isCancelled, let self, ticket == self.playbackTicket else { return }
+        if self.player?.isExternalPlaybackActive != true {
+          self.presentNowPlayingIfNeeded()
+        }
+      }
+    } else {
+      presentNowPlayingIfNeeded()
+    }
     applyDashboardToTemplates()
   }
 
@@ -2169,18 +2211,30 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if let artwork = nowPlayingArtwork {
       info[MPMediaItemPropertyArtwork] = artwork
     }
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = {
+    let finalInfo: [String: Any] = {
       var updated = info
       updated[MPNowPlayingInfoPropertyIsLiveStream] = false
       return updated
     }()
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = finalInfo
     if #available(iOS 13.0, *) {
       MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
 
-    let center = MPRemoteCommandCenter.shared()
-    center.nextTrackCommand.isEnabled = nextEpisodeNumber() != nil
-    center.previousTrackCommand.isEnabled = previousEpisodeNumber() != nil
+    if #available(iOS 16.0, *), let session = nowPlayingSessionStorage as? MPNowPlayingSession {
+      session.nowPlayingInfoCenter.nowPlayingInfo = finalInfo
+      session.nowPlayingInfoCenter.playbackState = isPlaying ? .playing : .paused
+      let center = session.remoteCommandCenter
+      center.nextTrackCommand.isEnabled = nextEpisodeNumber() != nil
+      center.previousTrackCommand.isEnabled = previousEpisodeNumber() != nil
+      if !session.isActive && session.canBecomeActive {
+        session.becomeActiveIfPossible { _ in }
+      }
+    } else {
+      let center = MPRemoteCommandCenter.shared()
+      center.nextTrackCommand.isEnabled = nextEpisodeNumber() != nil
+      center.previousTrackCommand.isEnabled = previousEpisodeNumber() != nil
+    }
   }
 
   private func reportCurrentProgress(force: Bool) {
@@ -2207,10 +2261,18 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       reportCurrentProgress(force: true)
     }
     playbackTicket &+= 1
+    fallbackNowPlayingTask?.cancel()
+    fallbackNowPlayingTask = nil
     tearDownPlayerObservers()
     activeResourceLoader?.invalidate()
     activeResourceLoader = nil
     detachVideoHostLayer()
+    if #available(iOS 26.0, *),
+       let currentPlayer = player,
+       let preferred = AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback as AnyObject?,
+       preferred === currentPlayer {
+      AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback = nil
+    }
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     player = nil
@@ -2218,6 +2280,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     currentEpisodeNumber = 0
     currentEpisodeTitle = ""
     unregisterRemoteCommands()
+    if #available(iOS 16.0, *), let session = nowPlayingSessionStorage as? MPNowPlayingSession {
+      session.nowPlayingInfoCenter.nowPlayingInfo = nil
+      session.nowPlayingInfoCenter.playbackState = .stopped
+    }
+    nowPlayingSessionStorage = nil
     if let obs = audioInterruptionObserver {
       NotificationCenter.default.removeObserver(obs)
       audioInterruptionObserver = nil
@@ -2228,45 +2295,84 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
   }
 
-  private func attachVideoHostLayer(for avPlayer: AVPlayer) {
-    videoHostLayer.player = avPlayer
-    videoHostLayer.videoGravity = .resizeAspect
-    if let existingContainer = videoHostContainerView, existingContainer.window != nil {
-      videoHostLayer.frame = existingContainer.bounds
-      if videoHostLayer.superlayer !== existingContainer.layer {
-        existingContainer.layer.addSublayer(videoHostLayer)
+  private func configureNowPlayingSessionIfNeeded(for avPlayer: AVPlayer) {
+    guard #available(iOS 16.0, *) else { return }
+    if let existing = nowPlayingSessionStorage as? MPNowPlayingSession,
+       existing.players.contains(where: { $0 === avPlayer }) {
+      if !existing.isActive && existing.canBecomeActive {
+        existing.becomeActiveIfPossible { _ in }
       }
       return
     }
-    videoHostContainerView?.removeFromSuperview()
-    videoHostContainerView = nil
-    guard let rootView = activePhoneRootView() else {
+    unregisterRemoteCommands()
+    let session = MPNowPlayingSession(players: [avPlayer])
+    session.automaticallyPublishesNowPlayingInfo = false
+    nowPlayingSessionStorage = session
+    session.becomeActiveIfPossible { _ in }
+  }
+
+  private func attachVideoHostLayer(for avPlayer: AVPlayer) {
+    if let existingPVC = hostPlayerViewController {
+      existingPVC.player = avPlayer
+      if existingPVC.view.window != nil {
+        return
+      }
+    }
+    guard let rootVC = activePhoneRootViewController() else {
+      videoHostLayer.player = avPlayer
+      videoHostLayer.videoGravity = .resizeAspect
       videoHostLayer.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
       return
     }
-    let container = UIView(frame: CGRect(x: -4, y: -4, width: 2, height: 2))
-    container.backgroundColor = .clear
-    container.isUserInteractionEnabled = false
-    container.accessibilityElementsHidden = true
-    rootView.addSubview(container)
-    videoHostLayer.frame = container.bounds
-    container.layer.addSublayer(videoHostLayer)
-    videoHostContainerView = container
+
+    hostPlayerViewController?.willMove(toParent: nil)
+    hostPlayerViewController?.view.removeFromSuperview()
+    hostPlayerViewController?.removeFromParent()
+    hostPlayerViewController = nil
+    videoHostLayer.removeFromSuperlayer()
+    videoHostLayer.player = nil
+    videoHostContainerView?.removeFromSuperview()
+    videoHostContainerView = nil
+
+    let pvc = AVPlayerViewController()
+    pvc.player = avPlayer
+    pvc.showsPlaybackControls = false
+    pvc.allowsPictureInPicturePlayback = false
+    if #available(iOS 14.2, *) {
+      pvc.canStartPictureInPictureAutomaticallyFromInline = false
+    }
+    pvc.updatesNowPlayingInfoCenter = false
+    pvc.videoGravity = .resizeAspect
+    pvc.view.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
+    pvc.view.alpha = 0.02
+    pvc.view.backgroundColor = .clear
+    pvc.view.isUserInteractionEnabled = false
+    pvc.view.accessibilityElementsHidden = true
+
+    rootVC.addChild(pvc)
+    rootVC.view.insertSubview(pvc.view, at: 0)
+    pvc.didMove(toParent: rootVC)
+    hostPlayerViewController = pvc
   }
 
   private func detachVideoHostLayer() {
+    hostPlayerViewController?.willMove(toParent: nil)
+    hostPlayerViewController?.player = nil
+    hostPlayerViewController?.view.removeFromSuperview()
+    hostPlayerViewController?.removeFromParent()
+    hostPlayerViewController = nil
     videoHostLayer.removeFromSuperlayer()
     videoHostLayer.player = nil
     videoHostContainerView?.removeFromSuperview()
     videoHostContainerView = nil
   }
 
-  private func activePhoneRootView() -> UIView? {
+  private func activePhoneRootViewController() -> UIViewController? {
     for connectedScene in UIApplication.shared.connectedScenes {
       guard let windowScene = connectedScene as? UIWindowScene else { continue }
       for window in windowScene.windows where window.isKeyWindow || window.rootViewController != nil {
-        if let rootView = window.rootViewController?.view {
-          return rootView
+        if let rootVC = window.rootViewController {
+          return rootVC
         }
       }
     }
@@ -2322,9 +2428,21 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   private func registerRemoteCommandsIfNeeded() {
-    guard remoteCommandTokens.isEmpty else { return }
+    let center: MPRemoteCommandCenter
+    if #available(iOS 16.0, *), let session = nowPlayingSessionStorage as? MPNowPlayingSession {
+      center = session.remoteCommandCenter
+    } else {
+      center = MPRemoteCommandCenter.shared()
+    }
+    let centerId = ObjectIdentifier(center)
+    if !remoteCommandTokens.isEmpty && registeredCommandCenterId == centerId {
+      return
+    }
+    if !remoteCommandTokens.isEmpty {
+      unregisterRemoteCommands()
+    }
+    registeredCommandCenterId = centerId
     UIApplication.shared.beginReceivingRemoteControlEvents()
-    let center = MPRemoteCommandCenter.shared()
 
     center.playCommand.isEnabled = true
     let playToken = center.playCommand.addTarget { [weak self] _ in
@@ -2445,6 +2563,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       command.removeTarget(token)
     }
     remoteCommandTokens.removeAll()
+    registeredCommandCenterId = nil
   }
 
   // MARK: - CPNowPlayingTemplateObserver
