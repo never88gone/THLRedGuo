@@ -258,6 +258,7 @@ enum CarPlayEpisodeChunker {
 final class CarPlayCoverLoader {
   static let shared = CarPlayCoverLoader()
 
+  var syntheticOnlyMode = false
   private let cache = NSCache<NSString, UIImage>()
   private var inFlight = Set<String>()
   private var failed = Set<String>()
@@ -275,6 +276,9 @@ final class CarPlayCoverLoader {
   }
 
   func cachedImage(for rawCover: String, requestIfMissing: Bool = true) -> UIImage? {
+    if syntheticOnlyMode {
+      return nil
+    }
     let key = rawCover.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !key.isEmpty else { return nil }
     if let hit = cache.object(forKey: key as NSString) {
@@ -558,6 +562,137 @@ enum CarPlayArtworkFactory {
   }
 }
 
+final class CarPlayLocalProxyResourceLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate {
+  private let targetURL: URL
+  private let headers: [String: String]
+  private let queue = DispatchQueue(label: "com.never88gone.redlook.carplay.resourceloader")
+  private var session: URLSession!
+  private var tasksById: [Int: AVAssetResourceLoadingRequest] = [:]
+  private var tasksByRequest: [ObjectIdentifier: URLSessionDataTask] = [:]
+
+  init(targetURL: URL, headers: [String: String]) {
+    self.targetURL = targetURL
+    self.headers = headers
+    super.init()
+    let config = URLSessionConfiguration.default
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
+    config.urlCache = nil
+    let opQueue = OperationQueue()
+    opQueue.underlyingQueue = queue
+    opQueue.maxConcurrentOperationCount = 4
+    self.session = URLSession(configuration: config, delegate: self, delegateQueue: opQueue)
+  }
+
+  var dispatchQueue: DispatchQueue { queue }
+
+  func makeCustomAssetURL() -> URL? {
+    guard var comps = URLComponents(url: targetURL, resolvingAgainstBaseURL: false) else {
+      return nil
+    }
+    comps.scheme = "thlcarplay"
+    return comps.url
+  }
+
+  func invalidate() {
+    queue.async { [weak self] in
+      guard let self else { return }
+      self.tasksById.removeAll()
+      self.tasksByRequest.removeAll()
+      self.session.invalidateAndCancel()
+    }
+  }
+
+  func resourceLoader(
+    _ resourceLoader: AVAssetResourceLoader,
+    shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
+  ) -> Bool {
+    var req = URLRequest(url: targetURL)
+    for (k, v) in headers {
+      req.setValue(v, forHTTPHeaderField: k)
+    }
+    if let dataReq = loadingRequest.dataRequest {
+      let start = max(0, dataReq.requestedOffset)
+      if dataReq.requestsAllDataToEndOfResource {
+        if start > 0 {
+          req.setValue("bytes=\(start)-", forHTTPHeaderField: "Range")
+        }
+      } else if dataReq.requestedLength > 0 {
+        let end = start + Int64(dataReq.requestedLength) - 1
+        req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+      }
+    }
+    let task = session.dataTask(with: req)
+    tasksById[task.taskIdentifier] = loadingRequest
+    tasksByRequest[ObjectIdentifier(loadingRequest)] = task
+    task.resume()
+    return true
+  }
+
+  func resourceLoader(
+    _ resourceLoader: AVAssetResourceLoader,
+    didCancel loadingRequest: AVAssetResourceLoadingRequest
+  ) {
+    let key = ObjectIdentifier(loadingRequest)
+    if let task = tasksByRequest.removeValue(forKey: key) {
+      tasksById.removeValue(forKey: task.taskIdentifier)
+      task.cancel()
+    }
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    dataTask: URLSessionDataTask,
+    didReceive response: URLResponse,
+    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+  ) {
+    if let loadingReq = tasksById[dataTask.taskIdentifier],
+       let infoReq = loadingReq.contentInformationRequest {
+      infoReq.contentType = AVFileType.mp4.rawValue
+      infoReq.isByteRangeAccessSupported = true
+      var totalLen: Int64 = response.expectedContentLength
+      if let http = response as? HTTPURLResponse {
+        if let contentRange = http.value(forHTTPHeaderField: "Content-Range") ?? http.value(forHTTPHeaderField: "content-range"),
+           let slashIdx = contentRange.lastIndex(of: "/") {
+          let totalStr = contentRange[contentRange.index(after: slashIdx)...].trimmingCharacters(in: .whitespaces)
+          if let parsed = Int64(totalStr), parsed > 0 {
+            totalLen = parsed
+          }
+        } else if totalLen <= 0,
+                  let clStr = http.value(forHTTPHeaderField: "Content-Length") ?? http.value(forHTTPHeaderField: "content-length"),
+                  let parsed = Int64(clStr), parsed > 0 {
+          totalLen = parsed
+        }
+      }
+      if totalLen > 0 {
+        infoReq.contentLength = totalLen
+      }
+    }
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    guard let loadingReq = tasksById[dataTask.taskIdentifier], !loadingReq.isCancelled else {
+      return
+    }
+    loadingReq.dataRequest?.respond(with: data)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    guard let loadingReq = tasksById.removeValue(forKey: task.taskIdentifier) else {
+      return
+    }
+    tasksByRequest.removeValue(forKey: ObjectIdentifier(loadingReq))
+    guard !loadingReq.isCancelled else { return }
+    if let error {
+      if (error as NSError).code != NSURLErrorCancelled {
+        loadingReq.finishLoading(with: error)
+      }
+    } else {
+      loadingReq.finishLoading()
+    }
+  }
+}
+
 @MainActor
 final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate {
   static let shared = CarPlayCoordinator()
@@ -582,7 +717,9 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var dashboardRetryCount = 0
 
   private var player: AVPlayer?
+  private var activeResourceLoader: CarPlayLocalProxyResourceLoader?
   private let videoHostLayer = AVPlayerLayer()
+  private var videoHostContainerView: UIView?
   private var externalPlaybackObservation: NSKeyValueObservation?
   private var timeObserverToken: Any?
   private var timeControlObservation: NSKeyValueObservation?
@@ -641,6 +778,69 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
   }
 
+  private func buildDiagnosticsState() -> [String: Any] {
+    var carPlayVideoOs = false
+    if #available(iOS 26.4, *) {
+      carPlayVideoOs = true
+    }
+    let topType: String = interfaceController?.topTemplate.map { String(describing: type(of: $0)) } ?? ""
+    let tabTitles: [String] = [
+      historyTemplate?.tabTitle,
+      recommendTemplate?.tabTitle,
+      libraryTemplate?.tabTitle,
+    ].compactMap { $0 }
+    let recIsCard: Bool = recommendTemplate?.sections.first?.items.first is CPListImageRowItem
+    let histIsCard: Bool = dashboard.history.isEmpty
+      ? true
+      : (historyTemplate?.sections.first?.items.first is CPListImageRowItem)
+    let currentItem = player?.currentItem
+    let presSize: CGSize = currentItem?.presentationSize ?? .zero
+    let hasTrack: Bool = (currentItem?.tracks.contains(where: { $0.assetTrack?.mediaType == .video }) ?? false)
+      || (presSize.width.isFinite && presSize.width > 0 && presSize.height.isFinite && presSize.height > 0)
+    let rawPos: Double = player?.currentTime().seconds ?? 0
+    let rawDur: Double = currentItem?.duration.seconds ?? 0
+    let posSec: Double = (rawPos.isFinite && rawPos >= 0) ? rawPos : 0
+    let durSec: Double = (rawDur.isFinite && rawDur > 0) ? rawDur : 0
+    let videoWidth: Double = presSize.width.isFinite ? Double(presSize.width) : 0
+    let videoHeight: Double = presSize.height.isFinite ? Double(presSize.height) : 0
+
+    var payload: [String: Any] = [:]
+    payload["connected"] = isConnected
+    payload["osVersion"] = UIDevice.current.systemVersion
+    payload["carPlayVideoOsSupported"] = carPlayVideoOs
+    payload["supportsVideoPlayback"] = supportsVideoPlayback
+    payload["dashboardReady"] = dashboard.ready
+    payload["locked"] = dashboard.locked
+    payload["tabCount"] = rootTabBar?.templates.count ?? 0
+    payload["tabTitles"] = tabTitles
+    payload["recommendUsingCardRow"] = recIsCard
+    payload["historyUsingCardRow"] = histIsCard
+    payload["recommendCount"] = dashboard.recommendations.count
+    payload["historyCount"] = dashboard.history.count
+    payload["favoritesCount"] = dashboard.favorites.count
+    payload["offlineCount"] = dashboard.offlineDramas.count
+    payload["topTemplateType"] = topType
+    payload["templateStackDepth"] = interfaceController?.templates.count ?? 0
+    payload["activeDetailDramaId"] = activeDetailDrama?.id ?? ""
+    payload["activeDetailDramaTitle"] = activeDetailDrama?.title ?? ""
+    payload["activeDetailEpisodeCount"] = activeDetailEpisodes.count
+    payload["playing"] = player?.timeControlStatus == .playing
+    payload["timeControlStatus"] = player?.timeControlStatus.rawValue ?? -1
+    payload["playerItemStatus"] = currentItem?.status.rawValue ?? -1
+    payload["externalPlaybackActive"] = player?.isExternalPlaybackActive ?? false
+    payload["videoHostAttachedToWindow"] = videoHostContainerView?.window != nil
+    payload["videoHostReadyForDisplay"] = videoHostLayer.isReadyForDisplay
+    payload["hasVideoTrack"] = hasTrack
+    payload["videoNaturalWidth"] = videoWidth
+    payload["videoNaturalHeight"] = videoHeight
+    payload["currentDramaId"] = currentDrama?.id ?? ""
+    payload["currentDramaTitle"] = currentDrama?.title ?? ""
+    payload["currentEpisodeNumber"] = currentEpisodeNumber
+    payload["currentPosition"] = posSec
+    payload["currentDuration"] = durSec
+    return payload
+  }
+
   private func handleFlutterCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "notifyLibraryChanged":
@@ -659,6 +859,50 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     case "stopCarPlayPlayback":
       stopPlayback(reportFinalProgress: true)
       result(true)
+    case "setSyntheticCoversOnly":
+      let args = call.arguments as? [String: Any]
+      let enabled = (args?["enabled"] as? Bool) ?? false
+      CarPlayCoverLoader.shared.syntheticOnlyMode = enabled
+      if isConnected && dashboard.ready {
+        applyDashboardToTemplates()
+      }
+      result(true)
+    case "getDiagnosticsState":
+      result(buildDiagnosticsState())
+    case "automationOpenRecommendation":
+      let args = call.arguments as? [String: Any]
+      let index = (args?["index"] as? NSNumber)?.intValue ?? 0
+      guard isConnected, index >= 0, index < dashboard.recommendations.count else {
+        result(false)
+        return
+      }
+      let targetDrama = dashboard.recommendations[index]
+      openDramaDetail(drama: targetDrama, offlineOnly: false) {
+        result(true)
+      }
+    case "automationPlayEpisode":
+      let args = call.arguments as? [String: Any]
+      let epNum = max(1, (args?["episodeNumber"] as? NSNumber)?.intValue ?? 1)
+      let targetDrama = activeDetailDrama ?? dashboard.recommendations.first ?? dashboard.history.first?.drama
+      guard isConnected, let drama = targetDrama else {
+        result(false)
+        return
+      }
+      startPlayback(drama: drama, episodeNumber: epNum, preferOffline: false) {
+        result(true)
+      }
+    case "automationPopToRoot":
+      guard let controller = interfaceController else {
+        result(false)
+        return
+      }
+      if controller.templates.count > 1 {
+        controller.popToRootTemplate(animated: true) { _, _ in
+          result(true)
+        }
+      } else {
+        result(true)
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -1665,11 +1909,25 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     registerRemoteCommandsIfNeeded()
     observeAudioInterruptionsIfNeeded()
 
-    var assetOptions: [String: Any] = [:]
-    if !resolved.url.isFileURL && !resolved.headers.isEmpty {
-      assetOptions["AVURLAssetHTTPHeaderFieldsKey"] = resolved.headers
+    activeResourceLoader?.invalidate()
+    activeResourceLoader = nil
+
+    let asset: AVURLAsset
+    let hostLower = resolved.url.host?.lowercased() ?? ""
+    let isLocalLoopback = !resolved.url.isFileURL && (hostLower == "127.0.0.1" || hostLower == "localhost")
+    if isLocalLoopback || (!resolved.url.isFileURL && !resolved.headers.isEmpty) {
+      let proxy = CarPlayLocalProxyResourceLoader(targetURL: resolved.url, headers: resolved.headers)
+      if let customURL = proxy.makeCustomAssetURL() {
+        activeResourceLoader = proxy
+        let customAsset = AVURLAsset(url: customURL)
+        customAsset.resourceLoader.setDelegate(proxy, queue: proxy.dispatchQueue)
+        asset = customAsset
+      } else {
+        asset = AVURLAsset(url: resolved.url)
+      }
+    } else {
+      asset = AVURLAsset(url: resolved.url)
     }
-    let asset = AVURLAsset(url: resolved.url, options: assetOptions)
     let item = AVPlayerItem(asset: asset)
     item.externalMetadata = buildExternalMetadata(drama: resolved.drama, episodeNumber: resolved.episodeNumber, episodeTitle: resolved.episodeTitle)
 
@@ -1689,8 +1947,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if #available(iOS 16.0, *) {
       avPlayer.defaultRate = currentPlaybackRate
     }
-    videoHostLayer.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
-    videoHostLayer.player = avPlayer
+    attachVideoHostLayer(for: avPlayer)
     externalPlaybackObservation = avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
       Task { @MainActor in
         self?.updateNowPlayingInfo()
@@ -1912,7 +2169,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if let artwork = nowPlayingArtwork {
       info[MPMediaItemPropertyArtwork] = artwork
     }
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = {
+      var updated = info
+      updated[MPNowPlayingInfoPropertyIsLiveStream] = false
+      return updated
+    }()
     if #available(iOS 13.0, *) {
       MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
@@ -1947,7 +2208,9 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
     playbackTicket &+= 1
     tearDownPlayerObservers()
-    videoHostLayer.player = nil
+    activeResourceLoader?.invalidate()
+    activeResourceLoader = nil
+    detachVideoHostLayer()
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     player = nil
@@ -1963,6 +2226,51 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if #available(iOS 13.0, *) {
       MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
+  }
+
+  private func attachVideoHostLayer(for avPlayer: AVPlayer) {
+    videoHostLayer.player = avPlayer
+    videoHostLayer.videoGravity = .resizeAspect
+    if let existingContainer = videoHostContainerView, existingContainer.window != nil {
+      videoHostLayer.frame = existingContainer.bounds
+      if videoHostLayer.superlayer !== existingContainer.layer {
+        existingContainer.layer.addSublayer(videoHostLayer)
+      }
+      return
+    }
+    videoHostContainerView?.removeFromSuperview()
+    videoHostContainerView = nil
+    guard let rootView = activePhoneRootView() else {
+      videoHostLayer.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
+      return
+    }
+    let container = UIView(frame: CGRect(x: -4, y: -4, width: 2, height: 2))
+    container.backgroundColor = .clear
+    container.isUserInteractionEnabled = false
+    container.accessibilityElementsHidden = true
+    rootView.addSubview(container)
+    videoHostLayer.frame = container.bounds
+    container.layer.addSublayer(videoHostLayer)
+    videoHostContainerView = container
+  }
+
+  private func detachVideoHostLayer() {
+    videoHostLayer.removeFromSuperlayer()
+    videoHostLayer.player = nil
+    videoHostContainerView?.removeFromSuperview()
+    videoHostContainerView = nil
+  }
+
+  private func activePhoneRootView() -> UIView? {
+    for connectedScene in UIApplication.shared.connectedScenes {
+      guard let windowScene = connectedScene as? UIWindowScene else { continue }
+      for window in windowScene.windows where window.isKeyWindow || window.rootViewController != nil {
+        if let rootView = window.rootViewController?.view {
+          return rootView
+        }
+      }
+    }
+    return nil
   }
 
   private func tearDownPlayerObservers() {
