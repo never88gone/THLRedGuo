@@ -4,6 +4,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from prepare_official_source import prepared_official_source
@@ -55,9 +56,22 @@ def main():
         if options.abi:
             targets = {'arm64-v8a': 'android-arm64', 'armeabi-v7a': 'android-arm', 'x86_64': 'android-x64'}
             build_args += ['--target-platform', ','.join(targets[abi] for abi in options.abi)]
-        subprocess.run(build_args, cwd=root, env=env, check=True)
+        run_apk_build_with_retry(build_args, root, env)
         subprocess.run([sys.executable, str(root / '.github' / 'ci' / 'package_release.py'), '--platform', 'android', *abi_args, *variant.arguments],
                        cwd=root, env=env, check=True)
+
+
+def run_apk_build_with_retry(build_args, cwd, env, max_attempts=3):
+    for attempt in range(1, max_attempts + 1):
+        try:
+            subprocess.run(build_args, cwd=cwd, env=env, check=True)
+            return
+        except subprocess.CalledProcessError:
+            if attempt >= max_attempts:
+                raise
+            wait_seconds = 15 * attempt
+            print(f'Gradle 构建第 {attempt} 次失败，等待 {wait_seconds}s 后重试...', flush=True)
+            time.sleep(wait_seconds)
 
 
 if __name__ == '__main__':

@@ -92,6 +92,7 @@ jobs:
         with:
           packages: "platforms;android-35 ndk;28.2.13676358"
           accept-android-sdk-licenses: true
+      - uses: gradle/actions/setup-gradle@v4
       - name: 配置 Android 发布签名
         id: signing
         run: |
@@ -167,6 +168,15 @@ jobs:
         env:
           HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
         run: python .github/ci/prepare_official_source.py
+      - name: 确保 Windows 具备 unzip 解压工具
+        shell: pwsh
+        run: |
+          $gitUsrBin = "C:\Program Files\Git\usr\bin"
+          if (Test-Path (Join-Path $gitUsrBin "unzip.exe")) {
+            $gitUsrBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } elseif (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
