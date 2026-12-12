@@ -719,6 +719,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var pendingRefreshAfterBind = false
   private var dashboardRetryTask: Task<Void, Never>?
   private var dashboardRetryCount = 0
+  private var dashboardFetchGeneration = 0
+  private var dashboardFetchTimeoutTask: Task<Void, Never>?
 
   private var player: AVPlayer?
   private var nowPlayingSessionStorage: AnyObject?
@@ -780,10 +782,21 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         self?.handleFlutterCall(call, result: result)
       }
     }
+    resetDashboardFetchState()
     if isConnected || pendingRefreshAfterBind {
       pendingRefreshAfterBind = false
       refreshDashboard()
     }
+  }
+
+  private func resetDashboardFetchState() {
+    dashboardFetchGeneration += 1
+    isFetchingDashboard = false
+    dashboardFetchTimeoutTask?.cancel()
+    dashboardFetchTimeoutTask = nil
+    dashboardRetryTask?.cancel()
+    dashboardRetryTask = nil
+    dashboardRetryCount = 0
   }
 
   private func buildDiagnosticsState() -> [String: Any] {
@@ -935,9 +948,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     configureNowPlayingTemplate()
     setupRootTemplates(on: interfaceController)
 
-    dashboardRetryTask?.cancel()
-    dashboardRetryTask = nil
-    dashboardRetryCount = 0
+    resetDashboardFetchState()
     if channel != nil {
       refreshDashboard()
     } else {
@@ -951,9 +962,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     guard self.interfaceController === interfaceController || self.interfaceController == nil else {
       return
     }
-    dashboardRetryTask?.cancel()
-    dashboardRetryTask = nil
-    dashboardRetryCount = 0
+    resetDashboardFetchState()
     reportCurrentProgress(force: true)
     if nowPlayingObserverAdded {
       CPNowPlayingTemplate.shared.remove(self)
@@ -1084,10 +1093,22 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       return
     }
     isFetchingDashboard = true
+    let generation = dashboardFetchGeneration
+    dashboardFetchTimeoutTask?.cancel()
+    dashboardFetchTimeoutTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 8_000_000_000)
+      guard !Task.isCancelled, let self, self.dashboardFetchGeneration == generation, self.isFetchingDashboard else { return }
+      self.dashboardFetchGeneration += 1
+      self.isFetchingDashboard = false
+      self.dashboardFetchTimeoutTask = nil
+      self.scheduleDashboardRetry()
+    }
     channel.invokeMethod("getDashboard", arguments: nil) { [weak self] response in
       Task { @MainActor in
-        guard let self else { return }
+        guard let self, self.dashboardFetchGeneration == generation else { return }
         self.isFetchingDashboard = false
+        self.dashboardFetchTimeoutTask?.cancel()
+        self.dashboardFetchTimeoutTask = nil
         if let dict = response as? [String: Any] {
           self.dashboard = CarPlayDashboardPayload(dict: dict)
           self.applyDashboardToTemplates()
@@ -1108,11 +1129,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   private func scheduleDashboardRetry() {
-    guard isConnected, dashboardRetryCount < 20 else { return }
+    guard isConnected else { return }
     dashboardRetryTask?.cancel()
     dashboardRetryCount += 1
+    let delay: UInt64 = dashboardRetryCount <= 20 ? 700_000_000 : 3_000_000_000
     dashboardRetryTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 700_000_000)
+      try? await Task.sleep(nanoseconds: delay)
       guard !Task.isCancelled, let self, self.isConnected else { return }
       self.refreshDashboard()
     }
