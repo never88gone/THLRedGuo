@@ -276,6 +276,12 @@ final class CarPlayCoverLoader {
     cache.countLimit = 96
   }
 
+  func clearCache() {
+    cache.removeAllObjects()
+    failed.removeAll()
+    session.configuration.urlCache?.removeAllCachedResponses()
+  }
+
   func cachedImage(for rawCover: String, requestIfMissing: Bool = true) -> UIImage? {
     if syntheticOnlyMode {
       return nil

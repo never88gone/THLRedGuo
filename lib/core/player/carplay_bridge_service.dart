@@ -74,6 +74,16 @@ class CarPlayBridgeService {
     _scheduleNotifyLibraryChanged();
   }
 
+  void clearCaches() {
+    _detailCache.clear();
+    _cachedRecommendations = const [];
+    _cachedRecommendationSource = '';
+    _pendingRecommendationsFuture = null;
+    if (_attached) {
+      _scheduleNotifyLibraryChanged();
+    }
+  }
+
   void detach() {
     if (!_isIos) return;
     _notifyDebounce?.cancel();

@@ -7,8 +7,11 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
+import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/storage/app_storage.dart';
+import 'package:THLRedLook/views/drama/cached_cover_image.dart';
 import 'package:THLRedLook/views/settings/settings_group_view.dart';
 
 String storageSize(int bytes) {
@@ -82,15 +85,39 @@ class _StorageScreenState extends State<StorageScreen> {
     }
   }
 
+  Future<AppCacheStorage> _createCacheStorage() async {
+    final cacheDir = await getApplicationCacheDirectory();
+    Directory? tempDir;
+    try {
+      tempDir = await getTemporaryDirectory();
+    } catch (_) {}
+    final imageCache = PaintingBinding.instance.imageCache;
+    return AppCacheStorage(
+      cacheDir,
+      temporaryDirectory: tempDir,
+      protectedPaths: EncryptedPlayback.activeWorkspacePaths,
+      includeVideoEnhancement: true,
+      includeNativeCache: true,
+      inMemoryCacheBytes: imageCache.currentSizeBytes,
+      onClearInMemory: () async {
+        imageCache.clear();
+        imageCache.clearLiveImages();
+        CoverCacheEpoch.bump();
+        await widget.repository.clearCache();
+        CarPlayBridgeService.instance.clearCaches();
+      },
+    );
+  }
+
   Future<int> _calculateCacheSize() async =>
-      AppCacheStorage(await getApplicationCacheDirectory()).size();
+      (await _createCacheStorage()).size();
 
   Future<void> _handleClearCache() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理应用缓存？'),
-        content: const Text('仅清理可重新生成的海报缓存。数据源插件、下载内容、播放缓存与追剧记录不受影响。'),
+        content: const Text('将清理海报缩略图、网络请求、临时解密分片及目录运行缓存。数据源插件、离线下载短剧与追剧记录不受影响。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -108,11 +135,8 @@ class _StorageScreenState extends State<StorageScreen> {
 
     setState(() => _isClearingCache = true);
     try {
-      final freedBytes = await AppCacheStorage(
-        await getApplicationCacheDirectory(),
-      ).clear();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
+      final storage = await _createCacheStorage();
+      final freedBytes = await storage.clear();
       await _loadCacheSize();
 
       if (mounted) {

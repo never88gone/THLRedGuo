@@ -270,6 +270,19 @@ import UniformTypeIdentifiers
           }
           return
         }
+        if call.method == "cacheStats" {
+          let cache = URLCache.shared
+          result(["bytes": Int64(cache.currentDiskUsage + cache.currentMemoryUsage)])
+          return
+        }
+        if call.method == "clearNativeCache" {
+          let cache = URLCache.shared
+          let freed = Int64(cache.currentDiskUsage + cache.currentMemoryUsage)
+          cache.removeAllCachedResponses()
+          CarPlayCoverLoader.shared.clearCache()
+          result(["freedBytes": freed])
+          return
+        }
         if call.method == "isPad" {
           result(UIDevice.current.userInterfaceIdiom == .pad)
           return

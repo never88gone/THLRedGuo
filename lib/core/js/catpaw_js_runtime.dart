@@ -1687,6 +1687,20 @@ globalThis.__native_save_device = function(json) {
 ''');
   }
 
+  void clearTransientCaches() {
+    if (!_ready || _isDisposed) return;
+    _rt.evaluate('''
+(function() {
+  if (globalThis.__hongguoDetailCache && typeof globalThis.__hongguoDetailCache.clear === 'function') {
+    globalThis.__hongguoDetailCache.clear();
+  }
+  if (globalThis.__hongguoFeedDetails && typeof globalThis.__hongguoFeedDetails.clear === 'function') {
+    globalThis.__hongguoFeedDetails.clear();
+  }
+})();
+''');
+  }
+
   void _syncSavedDevice() {
     try {
       final check = _rt.evaluate('globalThis.__pendingSavedDevice');
@@ -2028,6 +2042,12 @@ class CatPawRuntimePool {
             .where((key) => key.startsWith('$sourceId\u0000'))
             .toList()) {
       _removeKey(key);
+    }
+  }
+
+  void clearTransientCaches() {
+    for (final runtime in _pool.values) {
+      runtime.clearTransientCaches();
     }
   }
 
