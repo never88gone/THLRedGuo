@@ -34,6 +34,8 @@ class PlaybackPreloader extends ChangeNotifier {
   int _generation = 0;
   bool _closed = false, loading = false;
   String error = '';
+  PlaybackPlan? get readyPlan =>
+      (_ready != null && _now().isBefore(_expires)) ? _ready : null;
   void _release(PlaybackPlan plan) =>
       unawaited(repository.release(plan.session).catchError((Object _) {}));
 

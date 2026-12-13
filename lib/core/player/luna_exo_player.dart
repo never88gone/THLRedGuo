@@ -141,17 +141,30 @@ class _LunaVideoPlayerController extends VideoPlayerController {
   }
 }
 
+typedef VideoControllerBuilder =
+    VideoPlayerController Function({
+      required String url,
+      Uri? uri,
+      VideoFormat? formatHint,
+      required Map<String, String> httpHeaders,
+    });
+
 /// 采用和 LunaTV-Mobile 完全相同架构的 ExoPlayer (AndroidX Media3) 播放器封装，
 /// 同时对上层播控 UI (PlayerControls & TelevisionControls) 暴露完全兼容的 Player 契约。
 class LunaExoPlayer implements Player {
-  LunaExoPlayer({this.initializationTimeout = const Duration(seconds: 30)}) {
+  LunaExoPlayer({
+    this.initializationTimeout = const Duration(seconds: 30),
+    @visibleForTesting this.controllerBuilder,
+  }) {
     state = const PlayerState().copyWith(volume: 100.0);
   }
 
   static final HttpClient _sniffClient = HttpClient()
     ..connectionTimeout = const Duration(milliseconds: 1500)
     ..idleTimeout = const Duration(seconds: 8);
+  static final Map<String, ({bool isHls, bool confirmedMp4})> _formatCache = {};
 
+  final VideoControllerBuilder? controllerBuilder;
   VideoPlayerController? _controller;
   final Duration initializationTimeout;
   VoidCallback? _valueListener;
@@ -163,6 +176,14 @@ class LunaExoPlayer implements Player {
   Media? _currentMedia;
   bool _currentPlay = true;
 
+  VideoPlayerController? _prewarmedController;
+  String? _prewarmedKey;
+  bool _prewarmedIsHls = false;
+  bool _prewarmedConfirmedMp4 = false;
+  Future<void>? _prewarmFuture;
+  int _prewarmGeneration = 0;
+  bool _allowConcurrentPrewarm = true;
+
   PlaybackDecoderMode get decoderMode => _decoderMode;
   bool get isHardwareDecoding => _decoderMode == PlaybackDecoderMode.hardware;
   int get bufferingEventsCount => _bufferingEventsCount;
@@ -170,6 +191,9 @@ class LunaExoPlayer implements Player {
   void setDecoderMode(PlaybackDecoderMode mode) {
     if (_decoderMode == mode) return;
     _decoderMode = mode;
+    if (mode != PlaybackDecoderMode.hardware) {
+      clearPrepared();
+    }
     DiaryService.add('[ExoPlayer] 设置解码模式: ${mode.label}');
   }
 
@@ -183,6 +207,7 @@ class LunaExoPlayer implements Player {
   String? _controllerError;
   Player? _streamPlayer;
   kit.VideoController? _streamVideo;
+  bool? _streamHwdec;
   final List<StreamSubscription<dynamic>> _streamSubscriptions = [];
 
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
@@ -193,10 +218,258 @@ class LunaExoPlayer implements Player {
   void prepareForDispose() {
     _disposed = true;
     _openGeneration++;
+    _prewarmGeneration++;
     _positionPollTimer?.cancel();
     _positionPollTimer = null;
     _watchdogTimer?.cancel();
     _watchdogTimer = null;
+  }
+
+  String _mediaHeadersKey(Map<String, String> headers) {
+    if (headers.isEmpty) return '';
+    final entries = headers.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return entries.map((e) => '${e.key}=${e.value}').join('&');
+  }
+
+  String _prewarmCacheKey(String url, Map<String, String> headers) =>
+      '$url\u0000${_mediaHeadersKey(headers)}';
+
+  Map<String, String> _resolveHeaders(Media media) {
+    final headers = <String, String>{};
+    try {
+      if (media.httpHeaders != null) {
+        headers.addAll(Map<String, String>.from(media.httpHeaders!));
+      }
+    } catch (_) {}
+    if (!headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
+      headers['User-Agent'] =
+          'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    }
+    return headers;
+  }
+
+  Future<({bool isHls, bool confirmedMp4})> _probeMediaFormat(
+    Uri? uri,
+    String url,
+    Map<String, String> headers,
+  ) async {
+    bool isHls =
+        url.toLowerCase().contains('.m3u8') ||
+        url.toLowerCase().contains('hls') ||
+        (headers['accept']?.contains('mpegurl') ?? false);
+    var confirmedMp4 = false;
+
+    final isLoopbackStream =
+        uri != null &&
+        (uri.host == '127.0.0.1' ||
+            uri.host == 'localhost' ||
+            uri.host == '::1') &&
+        uri.path.endsWith('.mp4');
+
+    final lowerPath = uri?.path.toLowerCase() ?? '';
+    final isKnownContainer =
+        lowerPath.endsWith('.mp4') ||
+        lowerPath.endsWith('.mkv') ||
+        lowerPath.endsWith('.mov') ||
+        lowerPath.endsWith('.webm') ||
+        lowerPath.endsWith('.flv');
+    if (isLoopbackStream || isKnownContainer) {
+      confirmedMp4 = lowerPath.endsWith('.mp4') || isLoopbackStream;
+      isHls = false;
+      return (isHls: isHls, confirmedMp4: confirmedMp4);
+    }
+
+    final cached = _formatCache[url];
+    if (cached != null) {
+      return cached;
+    }
+
+    if (!isHls &&
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https')) {
+      try {
+        await (() async {
+          final req = await _sniffClient.getUrl(uri);
+          headers.forEach((k, v) => req.headers.set(k, v));
+          req.headers.set('Range', 'bytes=0-512');
+          final resp = await req.close();
+          final cType =
+              resp.headers.contentType?.toString().toLowerCase() ?? '';
+          final chunks = await resp.take(1).toList();
+          final firstChunk = chunks.isNotEmpty
+              ? String.fromCharCodes(chunks.first)
+              : '';
+          confirmedMp4 =
+              cType.contains('video/mp4') ||
+              firstChunk.length >= 8 && firstChunk.substring(4, 8) == 'ftyp';
+          DiaryService.add(
+            '[Sniff] 探测结果: status=${resp.statusCode}, contentType=$cType, prefix=${firstChunk.length > 20 ? firstChunk.substring(0, 20) : firstChunk}',
+          );
+          if (cType.contains('mpegurl') || firstChunk.contains('#EXTM3U')) {
+            isHls = true;
+            DiaryService.add(
+              '[Sniff] 自动识别为 HLS 流，注入 formatHint: VideoFormat.hls',
+            );
+          }
+          if (_formatCache.length >= 32) {
+            _formatCache.remove(_formatCache.keys.first);
+          }
+          _formatCache[url] = (isHls: isHls, confirmedMp4: confirmedMp4);
+        })().timeout(const Duration(milliseconds: 1800));
+      } catch (e) {
+        DiaryService.add('[Sniff] 探测警告 (非致命): $e');
+      }
+    }
+    return (isHls: isHls, confirmedMp4: confirmedMp4);
+  }
+
+  VideoPlayerController _buildVideoController(
+    String url,
+    Uri? uri, {
+    VideoFormat? formatHint,
+    required Map<String, String> headers,
+  }) {
+    final customBuilder = controllerBuilder;
+    if (customBuilder != null) {
+      return customBuilder(
+        url: url,
+        uri: uri,
+        formatHint: formatHint,
+        httpHeaders: headers,
+      );
+    }
+    if (url.startsWith('/') || (uri != null && uri.scheme == 'file')) {
+      final filePath = uri != null && uri.scheme == 'file'
+          ? uri.toFilePath()
+          : url;
+      return _LunaVideoPlayerController.file(
+        File(filePath),
+        videoPlayerOptions: VideoPlayerOptions(
+          mixWithOthers: true,
+          allowBackgroundPlayback: true,
+        ),
+      );
+    }
+    return _LunaVideoPlayerController.networkUrl(
+      uri!,
+      formatHint: formatHint,
+      httpHeaders: headers,
+      videoPlayerOptions: VideoPlayerOptions(
+        mixWithOthers: true,
+        allowBackgroundPlayback: true,
+      ),
+    );
+  }
+
+  void clearPrepared() {
+    _prewarmGeneration++;
+    _prewarmFuture = null;
+    final stale = _prewarmedController;
+    _prewarmedController = null;
+    _prewarmedKey = null;
+    if (stale != null) {
+      unawaited(_disposeControllerSafely(stale));
+    }
+  }
+
+  Future<void> prepareNext(Media media) {
+    final isAndroid =
+        Platform.isAndroid || defaultTargetPlatform == TargetPlatform.android;
+    if (_disposed ||
+        !_allowConcurrentPrewarm ||
+        !isAndroid ||
+        _streamPlayer != null ||
+        _decoderMode != PlaybackDecoderMode.hardware) {
+      return Future<void>.value();
+    }
+    final url = media.uri;
+    final key = media.extras?['decryptionKey']?.toString() ?? '';
+    if (url.isEmpty || key.isNotEmpty || url == _currentMedia?.uri) {
+      return Future<void>.value();
+    }
+    final headers = _resolveHeaders(media);
+    final cacheKey = _prewarmCacheKey(url, headers);
+    if (_prewarmedKey == cacheKey) {
+      if (_prewarmedController != null &&
+          _prewarmedController!.value.isInitialized) {
+        return Future<void>.value();
+      }
+      if (_prewarmFuture != null) {
+        return _prewarmFuture!;
+      }
+    }
+
+    clearPrepared();
+    final gen = _prewarmGeneration;
+    _prewarmedKey = cacheKey;
+
+    final future = () async {
+      VideoPlayerController? candidate;
+      try {
+        final uri = Uri.tryParse(url);
+        if (uri == null && !url.startsWith('/')) return;
+        final probed = await _probeMediaFormat(uri, url, headers);
+        if (_disposed || gen != _prewarmGeneration) return;
+        final formatHint = probed.isHls ? VideoFormat.hls : null;
+        candidate = _buildVideoController(
+          url,
+          uri,
+          formatHint: formatHint,
+          headers: headers,
+        );
+        await candidate.initialize().timeout(
+          const Duration(seconds: 12),
+        );
+        if (_disposed || gen != _prewarmGeneration) {
+          await _disposeControllerSafely(candidate);
+          return;
+        }
+        await candidate.setVolume(0);
+        _prewarmedController = candidate;
+        _prewarmedIsHls = probed.isHls;
+        _prewarmedConfirmedMp4 = probed.confirmedMp4;
+        DiaryService.add('[ExoPlayer] 下一集后台预热完成: host=${uri?.host}');
+      } catch (e) {
+        if (candidate != null) {
+          unawaited(_disposeControllerSafely(candidate));
+        }
+        if (gen == _prewarmGeneration && _prewarmedController == null) {
+          _prewarmedKey = null;
+        }
+        DiaryService.add('[ExoPlayer] 下一集预热跳过（切集时常规加载）: $e');
+      } finally {
+        if (gen == _prewarmGeneration) {
+          _prewarmFuture = null;
+        }
+      }
+    }();
+    _prewarmFuture = future;
+    return future;
+  }
+
+  ({
+    VideoPlayerController controller,
+    bool isHls,
+    bool confirmedMp4,
+  })? _takePrewarmedController(String cacheKey) {
+    final c = _prewarmedController;
+    if (c == null || _prewarmedKey != cacheKey) {
+      return null;
+    }
+    _prewarmedController = null;
+    _prewarmedKey = null;
+    _prewarmFuture = null;
+    _prewarmGeneration++;
+    if (!c.value.isInitialized) {
+      unawaited(_disposeControllerSafely(c));
+      return null;
+    }
+    return (
+      controller: c,
+      isHls: _prewarmedIsHls,
+      confirmedMp4: _prewarmedConfirmedMp4,
+    );
   }
 
   Future<T> _enqueueLifecycle<T>(Future<T> Function() action) {
@@ -318,7 +591,7 @@ class LunaExoPlayer implements Player {
         await paramSub.cancel();
       }
       await WidgetsBinding.instance.endOfFrame.timeout(
-        const Duration(milliseconds: 120),
+        const Duration(milliseconds: 36),
         onTimeout: () {},
       );
       return;
@@ -338,13 +611,13 @@ class LunaExoPlayer implements Player {
 
         c.addListener(listener);
         await ready.future.timeout(
-          const Duration(milliseconds: 400),
+          const Duration(milliseconds: 240),
           onTimeout: () {},
         );
         c.removeListener(listener);
       }
       await WidgetsBinding.instance.endOfFrame.timeout(
-        const Duration(milliseconds: 140),
+        const Duration(milliseconds: 32),
         onTimeout: () {},
       );
     }
@@ -360,39 +633,14 @@ class LunaExoPlayer implements Player {
     return (await _controller?.getAudioTracks())?.length ?? 0;
   }
 
-  Future<void> _openWithMediaKitLocked(
-    Media media, {
+  void _attachMediaKitListeners(
+    Player native, {
+    required Media media,
     String? key,
-    bool play = true,
-    bool hwdec = false,
-    required int expectedGen,
-  }) async {
-    if (key != null &&
-        key.isNotEmpty &&
-        !RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(key)) {
-      throw const FormatException('视频内容密钥无效');
-    }
-    await _stopInternal();
-    if (_disposed || expectedGen != _openGeneration) return;
-    MediaKit.ensureInitialized();
-    final generation = expectedGen;
-    final volume = state.volume;
-    final rate = state.rate;
-    final native = MpvLifecycleGuard.createPlayer(
-      configuration: const PlayerConfiguration(
-        bufferSize: 32 * 1024 * 1024,
-        logLevel: MPVLogLevel.error,
-      ),
-    );
-    _streamPlayer = native;
-    _streamVideo = kit.VideoController(
-      native,
-      configuration: kit.VideoControllerConfiguration(
-        enableHardwareAcceleration: hwdec,
-        hwdec: hwdec ? (Platform.isAndroid ? null : 'videotoolbox') : 'no',
-      ),
-    );
-    WidgetsBinding.instance.scheduleFrame();
+    required bool play,
+    required bool hwdec,
+    required int generation,
+  }) {
     void mirror<T>(
       Stream<T> input,
       StreamController<T> output, {
@@ -487,6 +735,71 @@ class LunaExoPlayer implements Player {
     );
     mirror(native.stream.volume, stream.volumeController);
     mirror(native.stream.rate, stream.rateController);
+  }
+
+  Future<void> _openWithMediaKitLocked(
+    Media media, {
+    String? key,
+    bool play = true,
+    bool hwdec = false,
+    required int expectedGen,
+  }) async {
+    if (key != null &&
+        key.isNotEmpty &&
+        !RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(key)) {
+      throw const FormatException('视频内容密钥无效');
+    }
+    clearPrepared();
+    final canReuseNative =
+        Platform.isAndroid &&
+        _streamPlayer != null &&
+        _streamVideo != null &&
+        _streamHwdec == hwdec &&
+        _controller == null;
+    Player native;
+    if (canReuseNative) {
+      native = _streamPlayer!;
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
+      for (final subscription in _streamSubscriptions.toList()) {
+        await subscription.cancel();
+      }
+      _streamSubscriptions.clear();
+      state = state.copyWith(completed: false);
+      _safeAdd(stream.completedController, false);
+    } else {
+      await _stopInternal();
+      if (_disposed || expectedGen != _openGeneration) return;
+      MediaKit.ensureInitialized();
+      native = MpvLifecycleGuard.createPlayer(
+        configuration: const PlayerConfiguration(
+          bufferSize: 32 * 1024 * 1024,
+          logLevel: MPVLogLevel.error,
+        ),
+      );
+      _streamPlayer = native;
+      _streamVideo = kit.VideoController(
+        native,
+        configuration: kit.VideoControllerConfiguration(
+          enableHardwareAcceleration: hwdec,
+          hwdec: hwdec ? (Platform.isAndroid ? null : 'videotoolbox') : 'no',
+        ),
+      );
+      _streamHwdec = hwdec;
+      WidgetsBinding.instance.scheduleFrame();
+    }
+    if (_disposed || expectedGen != _openGeneration) return;
+    final generation = expectedGen;
+    final volume = state.volume;
+    final rate = state.rate;
+    _attachMediaKitListeners(
+      native,
+      media: media,
+      key: key,
+      play: play,
+      hwdec: hwdec,
+      generation: generation,
+    );
     try {
       final backend = native.platform as NativePlayer;
       final isLocalMedia =
@@ -501,36 +814,39 @@ class LunaExoPlayer implements Player {
         ],
         if (key != null && key.isNotEmpty) 'decryption_key=$key',
       ];
-      if (lavfOptions.isNotEmpty) {
-        await backend.setProperty('demuxer-lavf-o', lavfOptions.join(','));
-      }
-      await backend.setProperty('network-timeout', '8');
-      if (Platform.isIOS || Platform.isMacOS) {
-        await backend.setProperty('audio-channels', 'stereo');
-        await backend.setProperty('audio-format', 'float');
-        await backend.setProperty('audio-stream-silence', 'yes');
-        await backend.setProperty('audio-wait-open', '0.1');
-        await backend.setProperty('hwdec', hwdec ? 'videotoolbox' : 'no');
-      } else if (Platform.isAndroid) {
-        if (hwdec) {
-          await backend.setProperty('hwdec', 'mediacodec');
-          await backend.setProperty('hwdec-codecs', 'all');
-        } else {
-          await backend.setProperty('hwdec', 'no');
+      await backend.setProperty('demuxer-lavf-o', lavfOptions.join(','));
+      if (!canReuseNative) {
+        await backend.setProperty('network-timeout', '8');
+        if (Platform.isIOS || Platform.isMacOS) {
+          await backend.setProperty('audio-channels', 'stereo');
+          await backend.setProperty('audio-format', 'float');
+          await backend.setProperty('audio-stream-silence', 'yes');
+          await backend.setProperty('audio-wait-open', '0.1');
+          await backend.setProperty('hwdec', hwdec ? 'videotoolbox' : 'no');
+        } else if (Platform.isAndroid) {
+          if (hwdec) {
+            await backend.setProperty('hwdec', 'mediacodec');
+            await backend.setProperty('hwdec-codecs', 'all');
+          } else {
+            await backend.setProperty('hwdec', 'no');
+          }
+          await backend.setProperty('framedrop', 'vo');
+          await backend.setProperty('video-sync', 'audio');
+          await backend.setProperty('vd-lavc-fast', 'yes');
+          await backend.setProperty('vd-lavc-threads', '4');
+          await backend.setProperty('demuxer-readahead-secs', '20');
+          await backend.setProperty(
+            'demuxer-max-bytes',
+            '${32 * 1024 * 1024}',
+          );
+          await backend.setProperty(
+            'demuxer-max-back-bytes',
+            '${8 * 1024 * 1024}',
+          );
+          await backend.setProperty('scale', 'bilinear');
+          await backend.setProperty('cscale', 'bilinear');
+          await backend.setProperty('dscale', 'bilinear');
         }
-        await backend.setProperty('framedrop', 'vo');
-        await backend.setProperty('video-sync', 'audio');
-        await backend.setProperty('vd-lavc-fast', 'yes');
-        await backend.setProperty('vd-lavc-threads', '4');
-        await backend.setProperty('demuxer-readahead-secs', '20');
-        await backend.setProperty('demuxer-max-bytes', '${32 * 1024 * 1024}');
-        await backend.setProperty(
-          'demuxer-max-back-bytes',
-          '${8 * 1024 * 1024}',
-        );
-        await backend.setProperty('scale', 'bilinear');
-        await backend.setProperty('cscale', 'bilinear');
-        await backend.setProperty('dscale', 'bilinear');
       }
       await native.setVolume(volume);
       await native.setRate(rate);
@@ -538,6 +854,7 @@ class LunaExoPlayer implements Player {
         if (identical(_streamPlayer, native)) {
           _streamPlayer = null;
           _streamVideo = null;
+          _streamHwdec = null;
         }
         for (final subscription in _streamSubscriptions.toList()) {
           await subscription.cancel();
@@ -550,7 +867,7 @@ class LunaExoPlayer implements Player {
       if (_disposed || generation != _openGeneration) return;
       revision.value++;
       await WidgetsBinding.instance.endOfFrame.timeout(
-        const Duration(milliseconds: 120),
+        const Duration(milliseconds: 60),
         onTimeout: () {},
       );
       if (!_disposed && generation == _openGeneration) {
@@ -637,102 +954,70 @@ class LunaExoPlayer implements Player {
     if (_disposed || requestGen != _openGeneration) return;
 
     final myGen = requestGen;
-
-    final Map<String, String> headers = <String, String>{};
-    try {
-      if (media.httpHeaders != null) {
-        headers.addAll(Map<String, String>.from(media.httpHeaders!));
-      }
-    } catch (_) {}
-
-    // 针对防盗链 CDN 注入标准移动端 UA
-    if (!headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
-      headers['User-Agent'] =
-          'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
-    }
-
-    bool isHls =
-        url.toLowerCase().contains('.m3u8') ||
-        url.toLowerCase().contains('hls') ||
-        (headers['accept']?.contains('mpegurl') ?? false);
-    var confirmedMp4 = false;
-
+    final headers = _resolveHeaders(media);
     final uri = Uri.tryParse(url);
     if (uri == null && !url.startsWith('/')) {
       DiaryService.add('[ExoPlayer] 错误: 无效的播放地址 $url');
       throw Exception('无效的播放地址: $url');
     }
 
-    final isLoopbackStream =
-        uri != null &&
-        (uri.host == '127.0.0.1' ||
-            uri.host == 'localhost' ||
-            uri.host == '::1') &&
-        uri.path.endsWith('.mp4');
-
-    final lowerPath = uri?.path.toLowerCase() ?? '';
-    final isKnownContainer =
-        lowerPath.endsWith('.mp4') ||
-        lowerPath.endsWith('.mkv') ||
-        lowerPath.endsWith('.mov') ||
-        lowerPath.endsWith('.webm') ||
-        lowerPath.endsWith('.flv');
-    if (isLoopbackStream || isKnownContainer) {
-      confirmedMp4 = lowerPath.endsWith('.mp4') || isLoopbackStream;
-      isHls = false;
-    } else if (!isHls &&
-        uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https')) {
-      try {
-        await (() async {
-          final req = await _sniffClient.getUrl(uri);
-          headers.forEach((k, v) => req.headers.set(k, v));
-          req.headers.set('Range', 'bytes=0-512');
-          final resp = await req.close();
-          final cType =
-              resp.headers.contentType?.toString().toLowerCase() ?? '';
-          final chunks = await resp.take(1).toList();
-          final firstChunk = chunks.isNotEmpty
-              ? String.fromCharCodes(chunks.first)
-              : '';
-          confirmedMp4 =
-              cType.contains('video/mp4') ||
-              firstChunk.length >= 8 && firstChunk.substring(4, 8) == 'ftyp';
-          DiaryService.add(
-            '[Sniff] 探测结果: status=${resp.statusCode}, contentType=$cType, prefix=${firstChunk.length > 20 ? firstChunk.substring(0, 20) : firstChunk}',
-          );
-          if (cType.contains('mpegurl') || firstChunk.contains('#EXTM3U')) {
-            isHls = true;
-            DiaryService.add(
-              '[Sniff] 自动识别为 HLS 流，注入 formatHint: VideoFormat.hls',
-            );
-          }
-        })().timeout(const Duration(milliseconds: 1800));
-      } catch (e) {
-        DiaryService.add('[Sniff] 探测警告 (非致命): $e');
-      }
+    final cacheKey = _prewarmCacheKey(url, headers);
+    if (_prewarmedKey == cacheKey && _prewarmFuture != null) {
+      await _prewarmFuture!.timeout(
+        const Duration(milliseconds: 1200),
+        onTimeout: () {},
+      );
+      if (_disposed || myGen != _openGeneration) return;
     }
 
-    if (_disposed || myGen != _openGeneration) return;
+    var prewarmed = _takePrewarmedController(cacheKey);
+    if (prewarmed == null) {
+      clearPrepared();
+    }
+
+    bool isHls = prewarmed?.isHls ?? false;
+    var confirmedMp4 = prewarmed?.confirmedMp4 ?? false;
+    if (prewarmed == null) {
+      final probed = await _probeMediaFormat(uri, url, headers);
+      isHls = probed.isHls;
+      confirmedMp4 = probed.confirmedMp4;
+    }
+
+    if (_disposed || myGen != _openGeneration) {
+      if (prewarmed != null) {
+        unawaited(_disposeControllerSafely(prewarmed.controller));
+      }
+      return;
+    }
 
     _pendingSeekSequence = 0;
     _seekOperations = Future<void>.value();
     _positionPollTimer?.cancel();
     _watchdogTimer?.cancel();
 
-    final old = _controller;
-    _controller = null;
+    var old = _controller;
     if (old != null) {
       final listener = _valueListener;
       _valueListener = null;
-      await _disposeControllerSafely(old, listener: listener);
-      if (Platform.isAndroid) {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+      if (listener != null) {
+        try {
+          old.removeListener(listener);
+        } catch (_) {}
       }
+      try {
+        await old.setVolume(0);
+      } catch (_) {}
+      try {
+        await old.pause();
+      } catch (_) {}
     }
 
-    if (_disposed || myGen != _openGeneration) return;
-    revision.value++;
+    if (_disposed || myGen != _openGeneration) {
+      if (prewarmed != null) {
+        unawaited(_disposeControllerSafely(prewarmed.controller));
+      }
+      return;
+    }
 
     state = state.copyWith(completed: false);
     _safeAdd(stream.completedController, false);
@@ -740,96 +1025,128 @@ class LunaExoPlayer implements Player {
     VideoFormat? formatHint = isHls ? VideoFormat.hls : null;
 
     DiaryService.add(
-      '[ExoPlayer] open(gen=$myGen): local=${url.startsWith('/') || uri?.scheme == 'file'}, host=${uri?.host}, isHls=$isHls, formatHint=$formatHint',
+      '[ExoPlayer] open(gen=$myGen, prewarmed=${prewarmed != null}): local=${url.startsWith('/') || uri?.scheme == 'file'}, host=${uri?.host}, isHls=$isHls, formatHint=$formatHint',
     );
 
     VideoPlayerController c;
-    if (url.startsWith('/') || (uri != null && uri.scheme == 'file')) {
-      final filePath = uri != null && uri.scheme == 'file'
-          ? uri.toFilePath()
-          : url;
-      DiaryService.add('[ExoPlayer] 本地缓存播放');
-      c = _LunaVideoPlayerController.file(
-        File(filePath),
-        videoPlayerOptions: VideoPlayerOptions(
-          mixWithOthers: true,
-          allowBackgroundPlayback: true,
-        ),
-      );
+    if (prewarmed != null) {
+      c = prewarmed.controller;
     } else {
-      c = _LunaVideoPlayerController.networkUrl(
-        uri!,
+      c = _buildVideoController(
+        url,
+        uri,
         formatHint: formatHint,
-        httpHeaders: headers,
-        videoPlayerOptions: VideoPlayerOptions(
-          mixWithOthers: true,
-          allowBackgroundPlayback: true,
-        ),
+        headers: headers,
       );
-    }
 
-    try {
-      DiaryService.add(
-        '[ExoPlayer] c.initialize() 开始 (formatHint=$formatHint)...',
-      );
-      await c.initialize().timeout(initializationTimeout);
-      DiaryService.add(
-        '[ExoPlayer] c.initialize() 成功! duration=${c.value.duration}, size=${c.value.size}, isInitialized=${c.value.isInitialized}',
-      );
-    } catch (e, stack) {
-      DiaryService.add('[ExoPlayer] 首次 initialize 失败: $e');
-      if (!confirmedMp4 &&
-          uri != null &&
-          (uri.scheme == 'http' || uri.scheme == 'https')) {
-        final alternateFormat = formatHint == VideoFormat.hls
-            ? null
-            : VideoFormat.hls;
-        DiaryService.add(
-          '[ExoPlayer] 启动自愈重试，切换格式为 formatHint=$alternateFormat...',
-        );
-        try {
-          await c.dispose();
-        } catch (_) {}
-
-        final retryHeaders = Map<String, String>.from(headers);
-        if (alternateFormat == VideoFormat.hls) {
-          retryHeaders['Accept'] =
-              'application/vnd.apple.mpegurl,application/x-mpegURL,*/*';
-        }
-        c = _LunaVideoPlayerController.networkUrl(
-          uri,
-          formatHint: alternateFormat,
-          httpHeaders: retryHeaders,
-          videoPlayerOptions: VideoPlayerOptions(
-            mixWithOthers: true,
-            allowBackgroundPlayback: true,
-          ),
-        );
-        try {
-          await c.initialize().timeout(initializationTimeout);
-          formatHint = alternateFormat;
-          DiaryService.add('[ExoPlayer] 自愈重试成功! duration=${c.value.duration}');
-        } catch (retryErr, retryStack) {
-          DiaryService.add(
-            '[ExoPlayer] 自愈重试依然失败! 异常: $retryErr\n堆栈: $retryStack',
-          );
-          if (myGen == _openGeneration) {
-            _safeAdd(stream.errorController, retryErr.toString());
+      Future<void> releaseOldNow() async {
+        final retiring = old;
+        old = null;
+        if (retiring != null) {
+          if (identical(_controller, retiring)) {
+            _controller = null;
+            revision.value++;
           }
+          await _disposeControllerSafely(retiring);
+          if (Platform.isAndroid) {
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          }
+        }
+      }
+
+      try {
+        DiaryService.add(
+          '[ExoPlayer] c.initialize() 开始 (formatHint=$formatHint)...',
+        );
+        await c.initialize().timeout(initializationTimeout);
+        DiaryService.add(
+          '[ExoPlayer] c.initialize() 成功! duration=${c.value.duration}, size=${c.value.size}, isInitialized=${c.value.isInitialized}',
+        );
+      } catch (e, stack) {
+        Object activeError = e;
+        StackTrace activeStack = stack;
+        DiaryService.add('[ExoPlayer] 首次 initialize 失败: $e');
+        if (old != null) {
+          _allowConcurrentPrewarm = false;
           try {
             await c.dispose();
           } catch (_) {}
-          rethrow;
+          await releaseOldNow();
+          if (_disposed || myGen != _openGeneration) return;
+          c = _buildVideoController(
+            url,
+            uri,
+            formatHint: formatHint,
+            headers: headers,
+          );
+          try {
+            await c.initialize().timeout(initializationTimeout);
+            DiaryService.add(
+              '[ExoPlayer] 释放旧解码器后重试 initialize 成功! duration=${c.value.duration}',
+            );
+          } catch (codecErr, codecStack) {
+            activeError = codecErr;
+            activeStack = codecStack;
+          }
         }
-      } else {
-        DiaryService.add('[ExoPlayer] c.initialize() 失败! 异常: $e\n堆栈: $stack');
-        if (myGen == _openGeneration) {
-          _safeAdd(stream.errorController, e.toString());
+        if (!c.value.isInitialized) {
+          if (!confirmedMp4 &&
+              uri != null &&
+              (uri.scheme == 'http' || uri.scheme == 'https')) {
+            final alternateFormat = formatHint == VideoFormat.hls
+                ? null
+                : VideoFormat.hls;
+            DiaryService.add(
+              '[ExoPlayer] 启动自愈重试，切换格式为 formatHint=$alternateFormat...',
+            );
+            try {
+              await c.dispose();
+            } catch (_) {}
+            await releaseOldNow();
+
+            final retryHeaders = Map<String, String>.from(headers);
+            if (alternateFormat == VideoFormat.hls) {
+              retryHeaders['Accept'] =
+                  'application/vnd.apple.mpegurl,application/x-mpegURL,*/*';
+            }
+            c = _buildVideoController(
+              url,
+              uri,
+              formatHint: alternateFormat,
+              headers: retryHeaders,
+            );
+            try {
+              await c.initialize().timeout(initializationTimeout);
+              formatHint = alternateFormat;
+              DiaryService.add(
+                '[ExoPlayer] 自愈重试成功! duration=${c.value.duration}',
+              );
+            } catch (retryErr, retryStack) {
+              DiaryService.add(
+                '[ExoPlayer] 自愈重试依然失败! 异常: $retryErr\n堆栈: $retryStack',
+              );
+              if (myGen == _openGeneration) {
+                _safeAdd(stream.errorController, retryErr.toString());
+              }
+              try {
+                await c.dispose();
+              } catch (_) {}
+              rethrow;
+            }
+          } else {
+            await releaseOldNow();
+            DiaryService.add(
+              '[ExoPlayer] c.initialize() 失败! 异常: $activeError\n堆栈: $activeStack',
+            );
+            if (myGen == _openGeneration) {
+              _safeAdd(stream.errorController, activeError.toString());
+            }
+            try {
+              await c.dispose();
+            } catch (_) {}
+            Error.throwWithStackTrace(activeError, activeStack);
+          }
         }
-        try {
-          await c.dispose();
-        } catch (_) {}
-        rethrow;
       }
     }
 
@@ -840,16 +1157,34 @@ class LunaExoPlayer implements Player {
       return;
     }
 
+    try {
+      await c.setVolume((state.volume / 100.0).clamp(0.0, 1.0));
+    } catch (_) {}
+    if (state.rate != 1.0) {
+      try {
+        await c.setPlaybackSpeed(state.rate.clamp(0.25, 4.0));
+      } catch (_) {}
+    }
+    if (media.start != null && media.start! > Duration.zero) {
+      try {
+        await c.seekTo(media.start!);
+      } catch (_) {}
+    }
+
     _controller = c;
     _controllerError = null;
     final dur = c.value.duration;
     final w = c.value.size.width.round();
     final h = c.value.size.height.round();
     final videoParams = VideoParams(w: w, h: h, dw: w, dh: h);
+    final initialPosition =
+        (media.start != null && media.start! > Duration.zero)
+        ? media.start!
+        : Duration.zero;
 
     state = state.copyWith(
       duration: dur,
-      position: Duration.zero,
+      position: initialPosition,
       playing: false,
       buffering: c.value.isBuffering,
       width: w > 0 ? w : 1920,
@@ -858,7 +1193,7 @@ class LunaExoPlayer implements Player {
     );
 
     _safeAdd(stream.durationController, dur);
-    _safeAdd(stream.positionController, Duration.zero);
+    _safeAdd(stream.positionController, initialPosition);
     _safeAdd(stream.playingController, false);
     _safeAdd(stream.bufferingController, c.value.isBuffering);
     _safeAdd(stream.videoParamsController, videoParams);
@@ -872,20 +1207,17 @@ class LunaExoPlayer implements Player {
     // 启动大屏黑屏与首帧无画面自愈看门狗
     _startWatchdog(c, myGen, media, play);
 
-    if (media.start != null && media.start! > Duration.zero) {
-      try {
-        await c.seekTo(media.start!);
-        state = state.copyWith(position: media.start!);
-        _safeAdd(stream.positionController, media.start!);
-      } catch (_) {}
-    }
-
-    // 先触发视图树挂载新 VideoPlayer 纹理并完成首帧合成，再统一开声播放，杜绝先出声后出画
+    // 触发视图树挂载新 VideoPlayer 纹理，再统一开声播放，并在后台异步释放旧控制器
     revision.value++;
+    WidgetsBinding.instance.scheduleFrame();
     await WidgetsBinding.instance.endOfFrame.timeout(
-      const Duration(milliseconds: 140),
+      const Duration(milliseconds: 36),
       onTimeout: () {},
     );
+    if (old != null) {
+      unawaited(_disposeControllerSafely(old));
+      old = null;
+    }
     if (_disposed || myGen != _openGeneration || _controller != c) return;
 
     if (play) {
@@ -1402,6 +1734,7 @@ class LunaExoPlayer implements Player {
   }
 
   Future<void> _stopInternal() async {
+    clearPrepared();
     _pendingSeekSequence = 0;
     _seekOperations = Future<void>.value();
     _positionPollTimer?.cancel();
@@ -1414,6 +1747,7 @@ class LunaExoPlayer implements Player {
     final native = _streamPlayer;
     _streamPlayer = null;
     _streamVideo = null;
+    _streamHwdec = null;
     for (final subscription in _streamSubscriptions.toList()) {
       await subscription.cancel();
     }

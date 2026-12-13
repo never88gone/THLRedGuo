@@ -294,7 +294,8 @@ class PlayerScreenState extends State<PlayerScreen>
     _danmakuStyle = preferences.danmakuStyle;
     _preloadEnabled = preferences.preload;
     _loader = PlaybackLoader(widget.repository);
-    _preloader = PlaybackPreloader(widget.repository);
+    _preloader = PlaybackPreloader(widget.repository)
+      ..addListener(_syncPrewarmedPlayer);
     _danmaku = DanmakuController(widget.repository)
       ..setEnabled(_danmakuEnabled);
     widget.store.addListener(_accessChanged);
@@ -1461,11 +1462,19 @@ class PlayerScreenState extends State<PlayerScreen>
       _preloader.pause();
       return;
     }
+    final speed = _speed.isFinite && _speed > 0 ? _speed.clamp(0.25, 4) : 1;
+    final remaining = state.duration - state.position;
+    final shouldMediumPrepare =
+        state.duration > Duration.zero &&
+        remaining > Duration.zero &&
+        remaining.inMilliseconds / speed <= 25000 &&
+        state.position >= const Duration(milliseconds: 500);
     final shouldShortPrepare =
         state.duration > Duration.zero &&
         state.duration <= const Duration(seconds: 90) &&
         state.position.inMilliseconds * 2 >= state.duration.inMilliseconds;
     if (!shouldShortPrepare &&
+        !shouldMediumPrepare &&
         !PlaybackPreloader.shouldPrepare(
           duration: state.duration,
           position: state.position,
@@ -1479,6 +1488,30 @@ class PlayerScreenState extends State<PlayerScreen>
       _detail.episodes[_index + 1],
       quality: _requestedQuality,
     );
+  }
+
+  void _syncPrewarmedPlayer() {
+    if (_closed ||
+        _television ||
+        !_preloadEnabled ||
+        !_foreground ||
+        widget.localOnly ||
+        _player is! LunaExoPlayer ||
+        !Platform.isAndroid) {
+      return;
+    }
+    final exo = _player;
+    final ready = _preloader.readyPlan;
+    if (ready != null &&
+        !ready.local &&
+        ready.decryptionKey.isEmpty &&
+        ready.url.isNotEmpty &&
+        _decoderMode == PlaybackDecoderMode.hardware &&
+        _index + 1 < _detail.episodes.length) {
+      unawaited(
+        exo.prepareNext(Media(ready.url, httpHeaders: ready.headers)),
+      );
+    }
   }
 
   void _syncDanmaku({bool discontinuity = false}) {
@@ -1944,7 +1977,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (_player is LunaExoPlayer) {
       try {
         await _player.waitForVideoFrame().timeout(
-          const Duration(milliseconds: 600),
+          const Duration(milliseconds: 420),
         );
       } catch (_) {}
       if (startPlaybackAfterReady &&
@@ -1953,6 +1986,7 @@ class PlayerScreenState extends State<PlayerScreen>
           ticket == _generation) {
         await _player.play();
       }
+      return;
     } else if (_video != null) {
       final ready = Completer<void>();
       late final StreamSubscription<bool> bufSub;
@@ -2067,16 +2101,24 @@ class PlayerScreenState extends State<PlayerScreen>
     _preloader.clear();
     final isEpisodeSwitch =
         recoveryAction == null && (_openedIndex >= 0 || _plan != null);
-    final nextDirection = index >= _index ? 1 : -1;
+    final isAutoAdvance =
+        recoveryAction == null &&
+        _openedIndex >= 0 &&
+        index == _index + 1 &&
+        showControlsOnReady == false;
     final previousOpenedIndex = _openedIndex;
+    final skipSnapshotCapture =
+        isAutoAdvance && Platform.isAndroid && _player is LunaExoPlayer;
     final ticket = ++_generation;
-    if (isEpisodeSwitch && previousOpenedIndex >= 0) {
+    if (isEpisodeSwitch && previousOpenedIndex >= 0 && !skipSnapshotCapture) {
       await _captureTransitionSnapshot(index);
       if (_closed ||
           widget.store.profileEpoch != _profileEpoch ||
           ticket != _generation) {
         return;
       }
+    } else if (skipSnapshotCapture) {
+      _dismissTransitionSnapshot(immediate: true);
     }
     _enhancement.suspend();
     _seekSequence++;
@@ -2113,9 +2155,6 @@ class PlayerScreenState extends State<PlayerScreen>
       _index = index;
       _loading = !isEpisodeSwitch && !isSeamlessAdvance && warmed == null;
       _switchingEpisode = isEpisodeSwitch;
-      if (isEpisodeSwitch) {
-        _transitionDirection = nextDirection;
-      }
       _switchingSlowHint = false;
       if (isEpisodeSwitch) {
         _transitionDirection = switchDirection;
@@ -2150,12 +2189,20 @@ class PlayerScreenState extends State<PlayerScreen>
         if (_closed || ticket != _generation) {
           return;
         }
-        await _saveProgress(flush: true);
+        if (isEpisodeSwitch) {
+          unawaited(_saveProgress(flush: true));
+        } else {
+          await _saveProgress(flush: true);
+        }
         await _enhancement.beforeMedia();
         if (_closed || ticket != _generation) return;
         _openedIndex = -1;
         if (isEpisodeSwitch) {
-          await _player.pause();
+          if (!(isAutoAdvance &&
+              _player is LunaExoPlayer &&
+              _player.state.completed)) {
+            await _player.pause();
+          }
         } else if (!isSeamlessAdvance || _player is LunaExoPlayer) {
           await _player.stop();
         }
@@ -2169,7 +2216,13 @@ class PlayerScreenState extends State<PlayerScreen>
           if (recoveryAction == PlaybackRecoveryAction.refresh) {
             failedPlan = previous;
           }
-          await widget.repository.release(previous.session);
+          if (isEpisodeSwitch) {
+            unawaited(
+              widget.repository.release(previous.session).catchError((Object _) {}),
+            );
+          } else {
+            await widget.repository.release(previous.session);
+          }
         }
       });
       if (_closed || ticket != _generation) {
@@ -3088,6 +3141,7 @@ class PlayerScreenState extends State<PlayerScreen>
     widget.handoff?.fail('接收端已退出播放');
     widget.store.removeListener(_accessChanged);
     _danmaku.dispose();
+    _preloader.removeListener(_syncPrewarmedPlayer);
     _preloader.dispose();
     _generation++;
     BackgroundAudioService.instance.unregisterCallbacks();

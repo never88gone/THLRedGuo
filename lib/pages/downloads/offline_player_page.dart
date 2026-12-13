@@ -84,6 +84,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   double _speed = 1.0;
   String? _loadError;
   bool _loading = true;
+  bool _hasOpenedOnce = false;
+  int? _prewarmedNextIndex;
   bool _foreground = true;
 
   bool get _isDesktopHost =>
@@ -289,7 +291,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     final ticket = ++_loadTicket;
     final job = _currentJob;
     setState(() {
-      _loading = true;
+      if (!_hasOpenedOnce) {
+        _loading = true;
+      }
       _loadError = null;
     });
 
@@ -369,12 +373,16 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       });
 
       _positionSub?.cancel();
-      _positionSub = player.stream.position.listen((_) {
+      _positionSub = player.stream.position.listen((pos) {
         _saveWatchProgress();
+        _maybePrewarmNextOfflineEpisode(pos);
       });
 
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _hasOpenedOnce = true;
+        });
         _syncPlaybackWakeLock();
       }
       _syncVideoAspectRatio();
@@ -457,9 +465,49 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     );
   }
 
+  void _maybePrewarmNextOfflineEpisode(Duration position) {
+    if (!mounted || !Platform.isAndroid || _player is! LunaExoPlayer) {
+      return;
+    }
+    final nextIndex = _currentIndex + 1;
+    if (nextIndex >= widget.completedJobs.length ||
+        _prewarmedNextIndex == nextIndex) {
+      return;
+    }
+    final player = _player as LunaExoPlayer;
+    final duration = player.state.duration;
+    if (duration <= Duration.zero || position < const Duration(milliseconds: 500)) {
+      return;
+    }
+    final remaining = duration - position;
+    if (remaining > const Duration(seconds: 4)) {
+      return;
+    }
+    _prewarmedNextIndex = nextIndex;
+    final nextJob = widget.completedJobs[nextIndex];
+    unawaited(() async {
+      try {
+        final plan = await widget.repository.localPlayback(
+          widget.drama,
+          nextJob.episode,
+        );
+        if (!mounted ||
+            _currentIndex + 1 != nextIndex ||
+            plan == null ||
+            !plan.local ||
+            plan.decryptionKey.isNotEmpty ||
+            plan.url.isEmpty) {
+          return;
+        }
+        await player.prepareNext(Media(plan.url));
+      } catch (_) {}
+    }());
+  }
+
   void _switchEpisode(int index) {
     if (index < 0 || index >= widget.completedJobs.length) return;
     _saveWatchProgress(force: true);
+    _prewarmedNextIndex = null;
     setState(() => _currentIndex = index);
     _initPlayback();
   }
