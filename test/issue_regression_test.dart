@@ -27,6 +27,7 @@ import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/series/hongguo_series_entry.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/store/saved_library.dart';
+import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/models/feed/feed_models.dart';
@@ -1624,6 +1625,31 @@ var spider = {
       expect(find.text('已上线测试预约剧'), findsNothing);
       expect(find.text('暂无已上线的预约剧集'), findsOneWidget);
     });
+
+    test('DesktopWindowPersistence stops native queries on window close', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final adapter = _FakeDesktopWindowAdapter();
+      final persistence = DesktopWindowPersistence(
+        preferences: prefs,
+        adapter: adapter,
+        debounceDuration: const Duration(milliseconds: 20),
+      );
+      persistence.onWindowResize();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(adapter.getBoundsCalls, 1);
+      expect(
+        prefs.getDouble(DesktopWindowPersistence.prefWidth),
+        1280,
+      );
+
+      final callsBeforeClose = adapter.totalCalls;
+      persistence.onWindowResize();
+      persistence.onWindowClose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(adapter.totalCalls, callsBeforeClose);
+      persistence.dispose();
+    });
   });
 }
 
@@ -1783,5 +1809,39 @@ class _ReservationAccountService extends HongguoAccountService {
     list.removeWhere(
       (item) => ids.contains(item.id) || ids.contains(item.itemId),
     );
+  }
+}
+
+class _FakeDesktopWindowAdapter implements DesktopWindowAdapter {
+  int getBoundsCalls = 0;
+  int totalCalls = 0;
+
+  @override
+  Future<Rect> getBounds() async {
+    totalCalls++;
+    getBoundsCalls++;
+    return const Rect.fromLTWH(40, 60, 1280, 720);
+  }
+
+  @override
+  Future<bool> isFullScreen() async {
+    totalCalls++;
+    return false;
+  }
+
+  @override
+  Future<bool> isMaximized() async {
+    totalCalls++;
+    return false;
+  }
+
+  @override
+  Future<void> setBounds(Rect bounds) async {
+    totalCalls++;
+  }
+
+  @override
+  Future<void> maximize() async {
+    totalCalls++;
   }
 }

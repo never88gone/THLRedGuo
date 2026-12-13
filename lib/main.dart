@@ -138,8 +138,8 @@ class _AppBootstrapState extends State<AppBootstrap>
     unawaited(MpvLifecycleGuard.disposeAll());
     final windowPersistence = DesktopWindowPersistence.instance;
     if (windowPersistence != null) {
-      windowManager.removeListener(windowPersistence);
       windowPersistence.dispose();
+      windowManager.removeListener(windowPersistence);
       DesktopWindowPersistence.instance = null;
     }
     super.dispose();
@@ -171,6 +171,7 @@ class _AppBootstrapState extends State<AppBootstrap>
       }
     }
     if (state == AppLifecycleState.detached) {
+      DesktopWindowPersistence.instance?.dispose();
       unawaited(MpvLifecycleGuard.disposeAll());
     }
     if (!Platform.isIOS) return;
