@@ -63,6 +63,7 @@ class PlaybackPreferences {
     this.backgroundAudio = false,
     this.episodeTransition = true,
     this.quietEpisodeAdvance = true,
+    this.verticalEpisodeSwipe = true,
   });
 
   final double speed;
@@ -80,6 +81,7 @@ class PlaybackPreferences {
   final bool backgroundAudio;
   final bool episodeTransition;
   final bool quietEpisodeAdvance;
+  final bool verticalEpisodeSwipe;
 
   PlaybackPreferences copyWith({
     double? speed,
@@ -97,6 +99,7 @@ class PlaybackPreferences {
     bool? backgroundAudio,
     bool? episodeTransition,
     bool? quietEpisodeAdvance,
+    bool? verticalEpisodeSwipe,
   }) => PlaybackPreferences(
     speed: speed ?? this.speed,
     quality: quality ?? this.quality,
@@ -113,6 +116,7 @@ class PlaybackPreferences {
     backgroundAudio: backgroundAudio ?? this.backgroundAudio,
     episodeTransition: episodeTransition ?? this.episodeTransition,
     quietEpisodeAdvance: quietEpisodeAdvance ?? this.quietEpisodeAdvance,
+    verticalEpisodeSwipe: verticalEpisodeSwipe ?? this.verticalEpisodeSwipe,
   );
 
   Map<String, dynamic> toJson() => {
@@ -131,6 +135,7 @@ class PlaybackPreferences {
     'backgroundAudio': backgroundAudio,
     'episodeTransition': episodeTransition,
     'quietEpisodeAdvance': quietEpisodeAdvance,
+    'verticalEpisodeSwipe': verticalEpisodeSwipe,
   };
 
   factory PlaybackPreferences.fromJson(Map<String, dynamic> value) {
@@ -162,6 +167,7 @@ class PlaybackPreferences {
     final backgroundAudio = value['backgroundAudio'] as bool? ?? false;
     final episodeTransition = value['episodeTransition'] as bool? ?? true;
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
+    final verticalEpisodeSwipe = value['verticalEpisodeSwipe'] as bool? ?? true;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
       throw const FormatException('播放偏好无效');
     }
@@ -181,6 +187,7 @@ class PlaybackPreferences {
       backgroundAudio: backgroundAudio,
       episodeTransition: episodeTransition,
       quietEpisodeAdvance: quietEpisodeAdvance,
+      verticalEpisodeSwipe: verticalEpisodeSwipe,
     );
   }
 }

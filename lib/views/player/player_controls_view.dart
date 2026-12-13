@@ -40,6 +40,7 @@ class PlayerControls extends StatefulWidget {
     this.danmakuEnabled = false,
     this.danmakuStatus = '',
     this.swipeEnabled = false,
+    this.episodeSwipeEnabled = true,
     this.panelOpen = false,
     this.onSeek,
     this.onComments,
@@ -83,6 +84,7 @@ class PlayerControls extends StatefulWidget {
   final bool danmakuEnabled;
   final String danmakuStatus;
   final bool swipeEnabled;
+  final bool episodeSwipeEnabled;
   final bool panelOpen;
   final Future<void> Function(Duration)? onSeek;
   final Future<void> Function()? onComments;
@@ -292,6 +294,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                   widget.interactions.pointerDown(
                     event,
                     swipeEnabled: widget.swipeEnabled,
+                    episodeSwipeEnabled: widget.episodeSwipeEnabled,
                     width: constraints.maxWidth,
                     height: constraints.maxHeight,
                   );

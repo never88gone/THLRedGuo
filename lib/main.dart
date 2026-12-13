@@ -163,9 +163,11 @@ class _AppBootstrapState extends State<AppBootstrap>
       }
     }
     if (state == AppLifecycleState.resumed) {
-      if (store?.keepScreenOn == true) {
-        ScreenWakeController.instance.handleAppResume(true);
-      }
+      unawaited(
+        ScreenWakeController.instance.handleAppResume(
+          store?.keepScreenOn ?? false,
+        ),
+      );
       if (Platform.isAndroid) {
         unawaited(_refreshDevice());
       }

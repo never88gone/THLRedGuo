@@ -1524,6 +1524,7 @@ class LunaExoVideoView extends StatelessWidget {
                 alignment: alignment,
                 fill: AppColors.transparent,
                 controls: kit.NoVideoControls,
+                wakelock: false,
               )
             else if (hasVideo)
               ClipRect(

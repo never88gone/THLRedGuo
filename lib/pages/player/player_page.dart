@@ -16,6 +16,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
+import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
 import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
@@ -161,6 +162,7 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _listeningMode = false;
   bool _panelOpen = false;
   bool _autoAdvance = true;
+  bool _verticalEpisodeSwipe = true;
   bool? _systemFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
@@ -222,6 +224,8 @@ class PlayerScreenState extends State<PlayerScreen>
     fillStyle: widget.store.playbackPreferences.fillStyle,
     backgroundAudio: widget.store.playbackPreferences.backgroundAudio,
     episodeTransition: widget.store.playbackPreferences.episodeTransition,
+    quietEpisodeAdvance: widget.store.playbackPreferences.quietEpisodeAdvance,
+    verticalEpisodeSwipe: _verticalEpisodeSwipe,
   );
   String get _qualityLabel {
     if (_plan?.offline == true) return '本地原画';
@@ -285,6 +289,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _requestedQuality = preferences.quality;
     _decoderMode = preferences.decoderMode;
     _autoAdvance = preferences.autoAdvance;
+    _verticalEpisodeSwipe = preferences.verticalEpisodeSwipe;
     _danmakuEnabled = preferences.danmaku;
     _danmakuStyle = preferences.danmakuStyle;
     _preloadEnabled = preferences.preload;
@@ -479,6 +484,7 @@ class PlayerScreenState extends State<PlayerScreen>
         if (!_closed && BackgroundAudioService.instance.isRunning) {
           unawaited(BackgroundAudioService.instance.update(isPlaying: playing));
         }
+        _syncPlaybackWakeLock();
       }),
     );
     for (final stream in [
@@ -786,6 +792,8 @@ class PlayerScreenState extends State<PlayerScreen>
       _danmaku.setPlan(null);
     }
     if (!_closed && mounted) {
+      _verticalEpisodeSwipe =
+          widget.store.playbackPreferences.verticalEpisodeSwipe;
       setState(() {});
     }
     _syncNativePictureInPictureConfig();
@@ -823,6 +831,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _enhancement.setForeground(_foreground);
     _syncDanmaku();
     _syncPreload();
+    _syncPlaybackWakeLock();
     _health.reset();
     if (!visible) _interactions.cancel();
     final bgAudio = widget.store.playbackPreferences.backgroundAudio;
@@ -883,9 +892,22 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _syncPlaybackWakeLock() {
+    final active =
+        !_closed &&
+        widget.videoBuilder == null &&
+        _foreground &&
+        !_listeningMode &&
+        _error == null &&
+        _player.state.playing &&
+        _playIntent;
+    unawaited(ScreenWakeController.instance.setPlaybackAwake(this, active));
+  }
+
   Future<void> _setListeningMode(bool enabled) async {
     if (_closed || !mounted || widget.feed) return;
     setState(() => _listeningMode = enabled);
+    _syncPlaybackWakeLock();
 
     final platform = _player.platform;
     if (_player is! LunaExoPlayer && platform is NativePlayer) {
@@ -2682,6 +2704,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _requestedQuality = nextPreferences.quality;
       _decoderMode = nextPreferences.decoderMode;
       _autoAdvance = nextPreferences.autoAdvance;
+      _verticalEpisodeSwipe = nextPreferences.verticalEpisodeSwipe;
       _danmakuEnabled = nextPreferences.danmaku;
       _danmakuStyle = nextPreferences.danmakuStyle;
       _preloadEnabled = nextPreferences.preload;
@@ -3040,6 +3063,7 @@ class PlayerScreenState extends State<PlayerScreen>
 
   @override
   void dispose() {
+    unawaited(ScreenWakeController.instance.setPlaybackAwake(this, false));
     CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
     final retainStream =
         Platform.isIOS &&
@@ -3521,6 +3545,7 @@ class PlayerScreenState extends State<PlayerScreen>
       transitionDirection: _transitionDirection,
       switchingEpisode: _switchingEpisode,
       switchingSlowHint: _switchingSlowHint,
+      episodeSwipeEnabled: _verticalEpisodeSwipe,
       allowOnlineFallback: widget.allowOnlineFallback,
       localOnly: widget.localOnly,
       isMediaIdNull: widget.mediaId == null,

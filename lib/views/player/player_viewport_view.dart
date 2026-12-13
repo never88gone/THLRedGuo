@@ -113,6 +113,7 @@ class PlayerViewportView extends StatelessWidget {
     this.transitionDirection = 1,
     this.switchingEpisode = false,
     this.switchingSlowHint = false,
+    this.episodeSwipeEnabled = true,
   });
 
   final double topPadding;
@@ -130,6 +131,7 @@ class PlayerViewportView extends StatelessWidget {
   final int transitionDirection;
   final bool switchingEpisode;
   final bool switchingSlowHint;
+  final bool episodeSwipeEnabled;
   final VoidCallback? onToggleBackgroundAudio;
   final VoidCallback? onComments;
   final Future<PlaybackTechnicalDiagnostics?> Function()? onFetchDiagnostics;
@@ -262,6 +264,7 @@ class PlayerViewportView extends StatelessWidget {
             title: title,
             onTogglePlayback: onTogglePlayback,
             swipeEnabled: mobile,
+            episodeSwipeEnabled: episodeSwipeEnabled,
             onFullscreen: onRotate,
             desktopFullscreen: desktopFullscreen,
             onDesktopFullscreen: onDesktopFullscreen,
@@ -367,6 +370,7 @@ class PlayerViewportView extends StatelessWidget {
                                 alignment: videoAlignment,
                                 fill: AppColors.transparent,
                                 controls: null,
+                                wakelock: false,
                               )
                             : const SizedBox.shrink(),
                       ),

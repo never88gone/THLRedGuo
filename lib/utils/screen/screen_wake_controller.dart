@@ -8,13 +8,16 @@ class ScreenWakeController extends ChangeNotifier {
 
   static final ScreenWakeController instance = ScreenWakeController._();
 
+  bool _globalKeepScreenOn = false;
+  final Set<Object> _playbackHolders = {};
   bool _isWakeLocked = false;
   bool get isWakeLocked => _isWakeLocked;
 
-  /// 根据配置同步屏幕锁状态
-  Future<void> sync(bool keepScreenOn) async {
+  bool get _shouldKeepAwake => _globalKeepScreenOn || _playbackHolders.isNotEmpty;
+
+  Future<void> _applyWakeLock(bool active) async {
     try {
-      if (keepScreenOn) {
+      if (active) {
         await WakelockPlus.enable();
         _isWakeLocked = true;
       } else {
@@ -23,16 +26,40 @@ class ScreenWakeController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (_) {
-      // 容错处理：在非真机测试环境或不支持平台忽略异常
-      _isWakeLocked = keepScreenOn;
+      _isWakeLocked = active;
       notifyListeners();
     }
   }
 
+  /// 根据配置同步屏幕锁状态
+  Future<void> sync(bool keepScreenOn) async {
+    _globalKeepScreenOn = keepScreenOn;
+    await _applyWakeLock(_shouldKeepAwake);
+  }
+
+  void setPlaybackAwakeSync(Object holder, bool active) {
+    if (active) {
+      _playbackHolders.add(holder);
+    } else {
+      _playbackHolders.remove(holder);
+    }
+    _isWakeLocked = _shouldKeepAwake;
+  }
+
+  Future<void> setPlaybackAwake(Object holder, bool active) async {
+    final changed = active
+        ? _playbackHolders.add(holder)
+        : _playbackHolders.remove(holder);
+    final desired = _shouldKeepAwake;
+    if (!changed && desired == _isWakeLocked) return;
+    await _applyWakeLock(desired);
+  }
+
   /// 当应用切回前台时，恢复屏幕常亮状态
   Future<void> handleAppResume(bool keepScreenOn) async {
-    if (keepScreenOn) {
-      await sync(true);
+    _globalKeepScreenOn = keepScreenOn;
+    if (_shouldKeepAwake) {
+      await _applyWakeLock(true);
     }
   }
 }

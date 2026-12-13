@@ -72,6 +72,7 @@ class PlayerInteractions extends ChangeNotifier {
   Duration _started = Duration.zero;
   double _swipeThreshold = 70;
   bool _swipeEnabled = false;
+  bool _episodeSwipeEnabled = true;
   bool _horizontalSeekOnly = false;
   bool _moved = false;
   bool _held = false;
@@ -190,6 +191,7 @@ class PlayerInteractions extends ChangeNotifier {
   void pointerDown(
     PointerDownEvent event, {
     required bool swipeEnabled,
+    bool episodeSwipeEnabled = true,
     bool allowMouseSeek = false,
     double width = 0.0,
     required double height,
@@ -204,6 +206,7 @@ class PlayerInteractions extends ChangeNotifier {
     _origin = _lastPosition = event.localPosition;
     _started = event.timeStamp;
     _swipeEnabled = swipeEnabled && event.kind == PointerDeviceKind.touch;
+    _episodeSwipeEnabled = episodeSwipeEnabled;
     _horizontalSeekOnly = !_swipeEnabled && allowMouseSeek;
     _swipeThreshold = math.max(30, math.min(80, height * .08));
     _viewHeight = height;
@@ -245,7 +248,7 @@ class PlayerInteractions extends ChangeNotifier {
               _showHud(SwipeAction.brightness, _brightness);
             }
           });
-        } else {
+        } else if (_episodeSwipeEnabled) {
           _swipeAction = SwipeAction.episode;
         }
       }
@@ -295,6 +298,7 @@ class PlayerInteractions extends ChangeNotifier {
       _scheduleDismissHud();
     } else if (_swipeAction == SwipeAction.episode &&
         _swipeEnabled &&
+        _episodeSwipeEnabled &&
         !_held &&
         _moved &&
         isVertical &&

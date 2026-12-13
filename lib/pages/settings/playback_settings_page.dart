@@ -317,6 +317,27 @@ class PlaybackSettingsPage extends StatelessWidget {
                             );
                           },
                         ),
+                        const Divider(height: 1, indent: 56),
+                        SettingsSwitchTile(
+                          key: const ValueKey('settings-vertical-episode-swipe-switch'),
+                          leading: const Icon(Icons.swipe_vertical_rounded),
+                          title: const Text('上下滑动切换上下集'),
+                          subtitle: Text(
+                            prefs.verticalEpisodeSwipe
+                                ? '在播放界面上下滑动切换上一集或下一集'
+                                : '已关闭上下滑切集手势，避免拉通知栏等操作误触',
+                          ),
+                          value: prefs.verticalEpisodeSwipe,
+                          onChanged: (val) async {
+                            final updated = prefs.copyWith(
+                              verticalEpisodeSwipe: val,
+                            );
+                            await saveUserChange(
+                              context,
+                              () => store.setPlaybackPreferences(updated),
+                            );
+                          },
+                        ),
                       ],
                     ],
                   ),

@@ -469,6 +469,26 @@ class _PlayerMenuState extends State<PlayerMenu> {
                     _run(() => widget.onPreferences(_preferences));
                   },
           ),
+          if (widget.mobile) ...[
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+              key: const ValueKey('player-vertical-episode-swipe'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('上下滑动切换上下集'),
+              subtitle: const Text('关闭后可防止拉通知栏等操作误触切集'),
+              value: preferences.verticalEpisodeSwipe,
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      setState(() {
+                        _preferences = _preferences.copyWith(
+                          verticalEpisodeSwipe: value,
+                        );
+                      });
+                      _run(() => widget.onPreferences(_preferences));
+                    },
+            ),
+          ],
           const SizedBox(height: 8),
           SwitchListTile.adaptive(
             key: const ValueKey('player-background-audio-enabled'),
@@ -507,7 +527,7 @@ class _PlayerMenuState extends State<PlayerMenu> {
           const SizedBox(height: 20),
           Text(
             widget.mobile
-                ? '上下滑切集；长按画面临时 3 倍速，松开恢复。竖屏轻点暂停，横屏轻点显示控制；双击播放或暂停。'
+                ? '${preferences.verticalEpisodeSwipe ? '上下滑切集；' : ''}长按画面临时 3 倍速，松开恢复。轻点显示控制；双击播放或暂停。'
                 : '空格：播放 / 暂停\n左右键：后退 / 快进 5 秒\n长按右键或画面：临时 3 倍速\n上下键：音量 ±5%，M：静音\nF、F11、Ctrl+F：全屏\nEsc：先关闭菜单，再退出全屏',
             style: helperStyle.copyWith(height: 1.6),
           ),
