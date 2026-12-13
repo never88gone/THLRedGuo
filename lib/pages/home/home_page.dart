@@ -939,9 +939,12 @@ class _HomeScreenState extends State<HomeScreen> {
         await _loadCategories(force: true);
         await _load(force: true);
       } else {
+        final reason = service.lastImportError;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('插件导入失败，请检查源码是否符合规范'),
+          SnackBar(
+            content: Text(
+              reason.isNotEmpty ? '插件导入失败：$reason' : '插件导入失败，请检查源码是否符合规范',
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1022,9 +1025,12 @@ class _HomeScreenState extends State<HomeScreen> {
         await _loadCategories(force: true);
         await _load(force: true);
       } else {
+        final reason = service.lastImportError;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('远程拉取失败，请检查链接可达性'),
+          SnackBar(
+            content: Text(
+              reason.isNotEmpty ? '导入失败：$reason' : '远程拉取失败，请检查链接可达性',
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );

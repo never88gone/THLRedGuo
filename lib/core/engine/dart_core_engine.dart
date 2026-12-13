@@ -306,7 +306,7 @@ class DartCoreEngine {
           if (_activeSourceId.isEmpty) _activeSourceId = meta.id;
           return {'ok': true, 'meta': meta.toJson()};
         }
-        throw Exception('插件保存与校验失败');
+        throw Exception('未识别到有效的 meta 元数据（需包含 id 与 name）');
       case 'jsSource.remove':
         final source = input['source'] as String? ?? '';
         await _ensureDirectories();
@@ -618,32 +618,34 @@ class DartCoreEngine {
 
   JsSourceMeta? _parseScriptMeta(String script, String fileName) {
     try {
-      final idMatch = RegExp(
-        r'id:\s*["\x27]([^"\x27]+)["\x27]',
-      ).firstMatch(script);
-      final nameMatch = RegExp(
-        r'name:\s*["\x27]([^"\x27]+)["\x27]',
-      ).firstMatch(script);
-      if (idMatch == null || nameMatch == null) return null;
+      final cleanScript = script.startsWith('\uFEFF')
+          ? script.substring(1)
+          : script;
+      final rawMetaBlock = _extractMetaObjectBlock(cleanScript);
+      final metaBlock = rawMetaBlock != null
+          ? _stripJsComments(rawMetaBlock)
+          : cleanScript
+              .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+              .replaceAll(RegExp(r'^\s*//[^\r\n]*', multiLine: true), ' ');
 
-      final id = idMatch.group(1)!.trim();
-      final name = nameMatch.group(1)!.trim();
+      final id = _matchMetaStringField(metaBlock, 'id');
+      final name = _matchMetaStringField(metaBlock, 'name');
+      if (id == null || id.isEmpty || name == null || name.isEmpty) {
+        return null;
+      }
 
-      final versionMatch = RegExp(
-        r'version:\s*["\x27]([^"\x27]+)["\x27]',
-      ).firstMatch(script);
-      final descMatch = RegExp(
-        r'description:\s*["\x27]([^"\x27]+)["\x27]',
-      ).firstMatch(script);
+      final version = _matchMetaStringField(metaBlock, 'version');
+      final description = _matchMetaStringField(metaBlock, 'description');
 
       final features = <String>[];
-      final featMatch = RegExp(r'features:\s*\[(.*?)\]').firstMatch(script);
+      final featMatch = RegExp(
+        r'''(?:^|[\s,{])(?:["'])?features(?:["'])?\s*:\s*\[([\s\S]*?)\]''',
+      ).firstMatch(metaBlock);
       if (featMatch != null) {
         final featsRaw = featMatch.group(1)!;
-        for (final f in RegExp(
-          r'["\x27]([^"\x27]+)["\x27]',
-        ).allMatches(featsRaw)) {
-          features.add(f.group(1)!.trim());
+        for (final f in RegExp(r'''["'`]([^"'`]+)["'`]''').allMatches(featsRaw)) {
+          final value = f.group(1)!.trim();
+          if (value.isNotEmpty) features.add(value);
         }
       }
       if (features.isEmpty) {
@@ -653,13 +655,86 @@ class DartCoreEngine {
       return JsSourceMeta(
         id: id,
         name: name,
-        version: versionMatch?.group(1)?.trim() ?? '1.0.0',
-        description: descMatch?.group(1)?.trim() ?? '',
+        version: (version != null && version.isNotEmpty) ? version : '1.0.0',
+        description: description ?? '',
         features: features,
       );
     } catch (_) {
       return null;
     }
+  }
+
+  String _stripJsComments(String source) {
+    final commentOrString = RegExp(
+      r'''"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|//[^\r\n]*|/\*[\s\S]*?\*/''',
+    );
+    return source.replaceAllMapped(commentOrString, (match) {
+      final token = match.group(0)!;
+      if (token.startsWith('//') || token.startsWith('/*')) {
+        return ' ';
+      }
+      return token;
+    });
+  }
+
+  String? _extractMetaObjectBlock(String source) {
+    final startRe = RegExp(
+      r'''(?:\b(?:const|let|var)\s+meta\s*=|\bmeta\s*:)\s*\{''',
+    );
+    Match? startMatch;
+    for (final match in startRe.allMatches(source)) {
+      final lineStart = source.lastIndexOf('\n', match.start) + 1;
+      final prefix = source.substring(lineStart, match.start).trimLeft();
+      if (!prefix.startsWith('//') && !prefix.startsWith('*')) {
+        startMatch = match;
+        break;
+      }
+    }
+    if (startMatch == null) return null;
+    final openIndex = source.indexOf('{', startMatch.start);
+    if (openIndex < 0) return null;
+    var depth = 0;
+    String? quote;
+    var escaped = false;
+    for (var i = openIndex; i < source.length; i++) {
+      final ch = source[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote != null) {
+        if (ch == r'\') {
+          escaped = true;
+        } else if (ch == quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch == '"' || ch == "'" || ch == '`') {
+        quote = ch;
+        continue;
+      }
+      if (ch == '{') {
+        depth++;
+      } else if (ch == '}') {
+        depth--;
+        if (depth == 0) {
+          return source.substring(openIndex, i + 1);
+        }
+      }
+    }
+    return null;
+  }
+
+  String? _matchMetaStringField(String block, String field) {
+    final escapedField = RegExp.escape(field);
+    final match = RegExp(
+      '(?:^|[\\s,{])(?:["\'])?$escapedField(?:["\'])?\\s*:\\s*(?:"((?:\\\\.|[^"\\\\])*)"|\'((?:\\\\.|[^\'\\\\])*)\'|`((?:\\\\.|[^`\\\\])*)`)',
+    ).firstMatch(block);
+    if (match == null) return null;
+    final raw = match.group(1) ?? match.group(2) ?? match.group(3);
+    if (raw == null) return null;
+    return raw.trim();
   }
 
   Future<CatPawJsRuntime?> _getSpiderRuntime(
@@ -725,7 +800,12 @@ class DartCoreEngine {
   ) {
     final rawId =
         vod['vod_id']?.toString() ?? '${DateTime.now().millisecondsSinceEpoch}';
-    final fullId = rawId.contains(':') ? rawId : '$source:$rawId';
+    final hasPrefix =
+        source.isNotEmpty &&
+        rawId.startsWith('$source:') &&
+        rawId.length > source.length + 1;
+    final cleanId = hasPrefix ? rawId.substring(source.length + 1) : rawId;
+    final fullId = hasPrefix ? rawId : '$source:$rawId';
     final remarks = vod['vod_remarks']?.toString() ?? '';
     final epMatch = RegExp(r'(\d+)').firstMatch(remarks);
     final episodes = epMatch != null ? int.tryParse(epMatch.group(1)!) ?? 0 : 0;
@@ -761,7 +841,7 @@ class DartCoreEngine {
     return {
       'id': fullId,
       'source': source,
-      'sourceId': rawId.contains(':') ? rawId.split(':').last : rawId,
+      'sourceId': cleanId,
       'title': title,
       'cover': normalizeCoverUrl(vod['vod_pic']?.toString() ?? ''),
       'description': desc,
@@ -998,9 +1078,8 @@ class DartCoreEngine {
     }
     if (rawSourceId.contains(':')) {
       rawSourceId = rawSourceId.split(':').last;
-    } else if (rawSourceId.contains('_') &&
-        !RegExp(r'^\d+$').hasMatch(rawSourceId)) {
-      rawSourceId = rawSourceId.split('_').last;
+    } else if (source.isNotEmpty && rawSourceId.startsWith('${source}_')) {
+      rawSourceId = rawSourceId.substring(source.length + 1);
     }
     final sourceId = rawSourceId.trim();
 
@@ -1020,7 +1099,9 @@ class DartCoreEngine {
     final fullDrama = Map<String, dynamic>.from(drama);
     fullDrama['source'] = source;
     fullDrama['sourceId'] = sourceId;
-    fullDrama['id'] = dramaId.contains(':') ? dramaId : '$source:$sourceId';
+    fullDrama['id'] = dramaId.startsWith('$source:') && dramaId.length > source.length + 1
+        ? dramaId
+        : '$source:$sourceId';
 
     final chapters = <Map<String, dynamic>>[];
     if (spiderVod.isNotEmpty) {

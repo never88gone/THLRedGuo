@@ -197,7 +197,12 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
     if (result == true && mounted) {
       final fileName = _nameController.text.trim();
       final script = _scriptController.text;
-      final ok = await _service.importScript(script, fileName);
+      var ok = false;
+      try {
+        ok = await _service.importScript(script, fileName);
+      } catch (_) {
+        ok = false;
+      }
       if (!mounted) return;
       if (ok) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -207,9 +212,14 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
           ),
         );
       } else {
+        final reason = _service.lastImportError;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('导入失败，请检查 JS 源码是否符合规范且包含 meta 元数据'),
+          SnackBar(
+            content: Text(
+              reason.isNotEmpty
+                  ? '导入失败：$reason'
+                  : '导入失败，请检查 JS 源码是否符合规范且包含 meta 元数据',
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -226,7 +236,10 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
       if (file == null) return;
 
       final bytes = await file.readAsBytes();
-      final script = utf8.decode(bytes);
+      final rawScript = utf8.decode(bytes, allowMalformed: true);
+      final script = rawScript.startsWith('\uFEFF')
+          ? rawScript.substring(1)
+          : rawScript;
 
       if (script.trim().isEmpty) {
         if (!mounted) return;
@@ -334,9 +347,14 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
           ),
         );
       } else {
+        final reason = _service.lastImportError;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('网络拉取或导入失败，请检查 URL 可达性及脚本内容规范'),
+          SnackBar(
+            content: Text(
+              reason.isNotEmpty
+                  ? '导入失败：$reason'
+                  : '网络拉取或导入失败，请检查 URL 可达性及脚本内容规范',
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );

@@ -4,7 +4,10 @@ extension LocalStoreSync on LocalStore {
   Map<String, dynamic> _backupFollowSync(String profile) {
     final raw = _string(_key('lanRecords', profile));
     if (raw == null) return {};
-    final document = LanDocument.fromJson(jsonDecode(raw));
+    final document = LanDocument.fromJson(
+      jsonDecode(raw),
+      allowUnknownSource: true,
+    );
     return {
       'followSync': document.records.values
           .map((record) => record.toJson())
@@ -20,7 +23,7 @@ extension LocalStoreSync on LocalStore {
     }
     final records = <String, LanRecord>{};
     for (final row in raw) {
-      final record = LanRecord.fromJson(row);
+      final record = LanRecord.fromJson(row, allowUnknownSource: true);
       if (records.containsKey(record.id)) {
         throw const FormatException('备份同步记录重复');
       }
@@ -47,7 +50,7 @@ extension LocalStoreSync on LocalStore {
     final raw = _string(_key('lanRecords'));
     final document = raw == null
         ? LanDocument.empty()
-        : LanDocument.fromJson(jsonDecode(raw));
+        : LanDocument.fromJson(jsonDecode(raw), allowUnknownSource: true);
     if (raw == null) {
       document.reconcile(
         previous: const {},

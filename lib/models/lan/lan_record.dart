@@ -51,12 +51,18 @@ class LanRecord {
           'drama': drama.toJson(),
         });
 
-  factory LanRecord.fromJson(Object? value) {
+  factory LanRecord.fromJson(
+    Object? value, {
+    bool allowUnknownSource = false,
+  }) {
     if (utf8.encode(jsonEncode(value)).length > 512 * 1024) {
       throw const FormatException('单条同步记录超过保存上限');
     }
     final row = lanMap(value);
-    final drama = lanDrama(row['drama']);
+    final drama = lanDrama(
+      row['drama'],
+      allowUnknownSource: allowUnknownSource,
+    );
     final member = LanCell.fromJson(row['member']);
     final status = LanCell.fromJson(row['status']);
     final progress = LanCell.fromJson(row['progress']);

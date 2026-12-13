@@ -102,10 +102,10 @@ class LanCell {
       values.map((entry) => entry.toJson()).toList();
 }
 
-Drama lanDrama(Object? input) {
+Drama lanDrama(Object? input, {bool allowUnknownSource = false}) {
   final row = lanMap(input);
   final source = lanText(row['source'], 32);
-  if (!SourceSite.isKnown(source)) {
+  if (!allowUnknownSource && !SourceSite.isKnown(source)) {
     throw const FormatException('记录站源无效');
   }
   final id = lanText(row['id'], 512);
@@ -151,17 +151,61 @@ Drama lanDrama(Object? input) {
 }
 
 Drama lanCompactDrama(Drama drama) {
-  String cut(String text, int length) =>
-      text.length <= length ? text : text.substring(0, length);
-  final row = drama.toJson();
-  row['description'] = cut(drama.description, 4000);
-  row['title'] = cut(drama.title, 300);
-  row['tags'] = drama.tags.take(32).map((tag) => cut(tag, 100)).toList();
-  if (drama.cover.length > 2048 ||
-      !{'http', 'https'}.contains(Uri.tryParse(drama.cover)?.scheme)) {
-    row['cover'] = '';
+  String sanitize(String text, int length) {
+    final cleaned = text.replaceAll(
+      RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'),
+      '',
+    );
+    return cleaned.length <= length ? cleaned : cleaned.substring(0, length);
   }
-  return lanDrama(row);
+
+  final row = drama.toJson();
+  var source = sanitize(drama.source, 32).trim();
+  var cleanId = sanitize(drama.cleanSourceId, 450).trim();
+  final rawId = sanitize(drama.id, 512).trim();
+  if (source.isEmpty && rawId.contains(':')) {
+    source = sanitize(rawId.split(':').first, 32).trim();
+  }
+  if (cleanId.isEmpty && rawId.isNotEmpty) {
+    cleanId = sanitize(
+      rawId.contains(':') ? rawId.split(':').last : rawId,
+      450,
+    ).trim();
+  }
+  if (source.isNotEmpty && cleanId.isNotEmpty) {
+    final maxCleanLen = (512 - source.length - 1).clamp(1, 450);
+    if (cleanId.length > maxCleanLen) {
+      cleanId = cleanId.substring(0, maxCleanLen);
+    }
+    row['source'] = source;
+    row['sourceId'] = cleanId;
+    row['id'] = '$source:$cleanId';
+  }
+  final cleanTitle = sanitize(drama.title, 300);
+  row['title'] = cleanTitle.trim().isEmpty ? '短剧' : cleanTitle;
+  row['description'] = sanitize(drama.description, 4000);
+  row['category'] = sanitize(drama.category, 2048);
+  row['heat'] = sanitize(drama.heat, 2048);
+  row['views'] = sanitize(drama.views, 2048);
+  row['onlineDate'] = sanitize(drama.onlineDate, 2048);
+  row['releaseStatus'] = sanitize(drama.releaseStatus, 2048);
+  row['episodes'] = drama.episodes.clamp(0, 1000000);
+  row['tags'] = drama.tags
+      .map((tag) => sanitize(tag, 100))
+      .where((tag) => tag.trim().isNotEmpty)
+      .take(32)
+      .toList();
+  final cleanCover = sanitize(drama.cover, 2048).trim();
+  final coverUri = Uri.tryParse(cleanCover);
+  if (cleanCover.isEmpty ||
+      coverUri == null ||
+      !{'http', 'https'}.contains(coverUri.scheme) ||
+      coverUri.userInfo.isNotEmpty) {
+    row['cover'] = '';
+  } else {
+    row['cover'] = cleanCover;
+  }
+  return lanDrama(row, allowUnknownSource: true);
 }
 
 Map<String, dynamic>? lanProgress(WatchEntry? entry) => entry == null

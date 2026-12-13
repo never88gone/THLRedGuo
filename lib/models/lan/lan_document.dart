@@ -23,7 +23,10 @@ class LanDocument {
 
   factory LanDocument.empty() => LanDocument(replica: lanID());
 
-  factory LanDocument.fromJson(Object? value) {
+  factory LanDocument.fromJson(
+    Object? value, {
+    bool allowUnknownSource = false,
+  }) {
     final row = lanMap(value);
     final replica = lanText(row['replica'], 32);
     final counter = row['counter'];
@@ -39,7 +42,10 @@ class LanDocument {
     }
     final document = LanDocument(replica: replica, counter: counter);
     for (final raw in rows) {
-      final record = LanRecord.fromJson(raw);
+      final record = LanRecord.fromJson(
+        raw,
+        allowUnknownSource: allowUnknownSource,
+      );
       if (document.records.containsKey(record.id)) {
         throw const FormatException('同步记录重复');
       }
