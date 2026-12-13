@@ -10,6 +10,9 @@ import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
 
 class _CarPlayMockRepo extends AppRepository {
   List<Drama> catalogItems = const [];
+  List<CatalogCategory> mockCategories = const [];
+  Map<String, CatalogPage> pagedCatalog = {};
+  final List<({int page, String category, bool force})> catalogCalls = [];
   Map<String, DramaDetail> detailsById = {};
   List<DownloadJob> downloadJobs = const [];
   Map<String, PlaybackPlan> localPlans = {};
@@ -20,6 +23,15 @@ class _CarPlayMockRepo extends AppRepository {
   Future<dynamic> initialize() async {}
 
   @override
+  Future<List<CatalogCategory>> categories(
+    String source, {
+    bool force = false,
+  }) async {
+    if (mockCategories.isNotEmpty) return mockCategories;
+    return super.categories(source, force: force);
+  }
+
+  @override
   Future<CatalogPage> catalog(
     String source, {
     int page = 1,
@@ -27,11 +39,14 @@ class _CarPlayMockRepo extends AppRepository {
     String category = '',
     bool force = false,
   }) async {
+    catalogCalls.add((page: page, category: category, force: force));
     if (query.isNotEmpty) {
       return CatalogPage(
         catalogItems.where((d) => d.title.contains(query)).toList(),
       );
     }
+    final exact = pagedCatalog['$category|$page'];
+    if (exact != null) return exact;
     return CatalogPage(catalogItems);
   }
 
@@ -341,6 +356,90 @@ void main() {
       expect(saved!.episode, 3);
       expect(saved.position, 68.0);
       expect(saved.drama.category, '真人剧');
+    });
+
+    test('loadRecommendationsPage 与 getDashboard 支持推荐分页、分类切换及 force 强刷', () async {
+      const dramaPage1 = Drama(
+        id: 'hongguo:p1_1',
+        source: 'hongguo',
+        sourceId: 'p1_1',
+        title: '第一页热剧',
+      );
+      const dramaPage2 = Drama(
+        id: 'hongguo:p2_1',
+        source: 'hongguo',
+        sourceId: 'p2_1',
+        title: '第二页新剧',
+      );
+      const dramaRomance = Drama(
+        id: 'hongguo:rom_1',
+        source: 'hongguo',
+        sourceId: 'rom_1',
+        title: '甜宠分类短剧',
+      );
+
+      repo.mockCategories = const [
+        CatalogCategory.all,
+        CatalogCategory('romance', '甜宠'),
+      ];
+      repo.pagedCatalog = {
+        '|1': CatalogPage(const [dramaPage1], hasMore: true, page: 1),
+        '|2': CatalogPage(const [dramaPage2], hasMore: false, page: 2),
+        'romance|1': CatalogPage(const [dramaRomance], hasMore: true, page: 1),
+      };
+      service.attach(repository: repo, store: store);
+
+      final firstDash =
+          await service.handleMethodCall(const MethodCall('getDashboard'))
+              as Map<String, dynamic>;
+      expect(firstDash['recommendPage'], 1);
+      expect(firstDash['recommendHasMore'], isTrue);
+      expect(firstDash['categories'], hasLength(2));
+      expect(
+        ((firstDash['recommendations'] as List).first as Map)['title'],
+        '第一页热剧',
+      );
+      expect(repo.catalogCalls, hasLength(1));
+
+      await service.handleMethodCall(const MethodCall('getDashboard'));
+      expect(repo.catalogCalls, hasLength(1));
+
+      await service.handleMethodCall(
+        const MethodCall('getDashboard', {'force': true}),
+      );
+      expect(repo.catalogCalls, hasLength(2));
+      expect(repo.catalogCalls.last.force, isTrue);
+
+      final secondPage =
+          await service.handleMethodCall(
+                const MethodCall('loadRecommendationsPage', {
+                  'page': 2,
+                  'category': '',
+                }),
+              )
+              as Map<String, dynamic>;
+      expect(secondPage['page'], 2);
+      expect(secondPage['hasMore'], isFalse);
+      expect(
+        ((secondPage['items'] as List).first as Map)['title'],
+        '第二页新剧',
+      );
+
+      final romancePage =
+          await service.handleMethodCall(
+                const MethodCall('loadRecommendationsPage', {
+                  'page': 1,
+                  'category': 'romance',
+                  'force': true,
+                }),
+              )
+              as Map<String, dynamic>;
+      expect(romancePage['category'], 'romance');
+      expect(romancePage['hasMore'], isTrue);
+      expect(
+        ((romancePage['items'] as List).first as Map)['title'],
+        '甜宠分类短剧',
+      );
     });
   });
 }
