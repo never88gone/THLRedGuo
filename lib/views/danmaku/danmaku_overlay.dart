@@ -223,7 +223,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
     final shouldRun = widget.controller.visible && widget.controller.moving;
     _movingNotifier.value = shouldRun;
     if (shouldRun && !_clockTicker.isActive) {
-      _lastTickElapsed = Duration.zero;
+      _lastTickElapsed = null;
       _clockTicker.start();
     } else if (!shouldRun && _clockTicker.isActive) {
       _clockTicker.stop();
@@ -269,7 +269,7 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
       _lastFontSize = fontSize;
       _lastScaler = scaler;
       _displayClockMs = controller.effectiveScreenMs.toDouble();
-      _lastTickElapsed = _clockTicker.isActive ? Duration.zero : null;
+      _lastTickElapsed = null;
       _resetSchedule();
     }
 
