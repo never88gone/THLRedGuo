@@ -74,7 +74,7 @@ final class OverseasSearchTests: XCTestCase {
         let core = try bridge(recorder)
         let result = try await core.request(action: "catalog", payload: ["source": "hongguo", "query": "合成剧", "page": 1])
         XCTAssertEqual((result["items"] as? [Any])?.count, 1)
-        XCTAssertEqual(SearchFixtureProtocol.counts.0, 2)
+        XCTAssertEqual(SearchFixtureProtocol.counts.0, 3)
         XCTAssertEqual(SearchFixtureProtocol.counts.1, 1)
         XCTAssertTrue(recorder.entries.contains { $0.category == .dnsError && $0.errorCode.hasPrefix("DNS") })
     }
@@ -612,7 +612,7 @@ final class SavedGuestPlaybackTests: XCTestCase {
         XCTAssertEqual(plan["quality"] as? Int, 1080)
         let second = try await bridge.request(action: "catalog", payload: ["source": "hongguo", "query": "合成剧", "page": 2])
         XCTAssertEqual((second["items"] as? [[String: Any]])?.count, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.observedSearchOffsets, ["0", "6"])
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.observedSearchOffsets, ["0", "0", "6"])
         XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
         XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 1)
         XCTAssertEqual(recorder.entries.filter { $0.stage == "游客会话同步" }.count, 1)

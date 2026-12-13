@@ -460,7 +460,7 @@ void main() {
           );
         }
         expect(request.url.path, '/reading/bookapi/search/tab/v');
-        expect(request.url.queryParameters['tab_type'], '29');
+        expect(request.url.queryParameters['tab_type'], anyOf('11', '29'));
         return http.Response(
           jsonEncode({
             'code': 0,

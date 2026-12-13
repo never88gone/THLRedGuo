@@ -560,7 +560,7 @@ function ln(model, videoId, downloadQuality) {
   if (!entries.length) throw new Error(downloadQuality === 'auto' ? '本集暂未提供兼容的 H.264/HEVC 片源' : '本集暂未提供满足下载清晰度的片源');
   const r = model, e = videoId, t = downloadQuality, n = entries;
 let i,o=[],a=new Set;for(let c of n)try{let s=c.item.spade_a||c.item.encrypt_info?.spade_a,u=s?no(s):null;for(let f of[c.item.main_url,c.item.backup_url,c.item.backup_url_1,c.item.backup_url_2,c.item.backup_url_3,...Array.isArray(c.item.backup_url_list)?c.item.backup_url_list:[]])if(!(typeof f!="string"||!f))try{let h=r.key_seed?io(f,S.from(r.key_seed,"base64")):/^https:\/\//i.test(cn(f))?cn(f):S.from(f,"base64").toString("utf8"),d=lt(h,["qznovelvod.com","fqnovelvod.com","douyinvod.com"]),x=u?u.toString("hex"):null,y=`${d}:${x||""}`;if(a.has(y))continue;a.add(y),o.push({url:d,contentKey:x,codec:c.codec==="bytevc1"?"hevc":c.codec||"auto",source:"app",vid:e,expiresAt:appModelExpiry(r),userAgent:dt,referer:"https://novelquickapp.com/",mediaBytes:Math.max(0,Number(c.item.size||c.item.video_meta?.size||0)),quality:c.quality,width:c.width,height:c.height})}catch(h){i=h}}catch(s){i=s}if(o.length)return o;throw i?.code==="SECURITY_BLOCKED"?i:Object.assign(new Error("\u672C\u96C6\u7247\u6E90\u5730\u5740\u6216\u5BC6\u94A5\u65E0\u6CD5\u89E3\u6790"),{code:"INVALID_RESPONSE"})}
-var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code:"73932",update_version_code:"73932",pv_player:"73932"},Ae;function ao(){let r=K.randomBytes(16);r[6]=r[6]&15|64,r[8]=r[8]&63|128;let e=r.toString("hex");return[e.slice(0,8),e.slice(8,12),e.slice(12,16),e.slice(16,20),e.slice(20)].join("-")}async function Ot(r=1/0){if(globalThis.__hongguoCachedDevice&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.iid))&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.device_id))){globalThis.__hongguoCachedDevice={...globalThis.__hongguoCachedDevice,...he,iid:fe(globalThis.__hongguoCachedDevice.iid),device_id:fe(globalThis.__hongguoCachedDevice.device_id),cdid:fe(globalThis.__hongguoCachedDevice.cdid)||ao()};return globalThis.__hongguoCachedDevice;}return Ae||(Ae=(async()=>{let e=ao(),t={aid:8662,app_name:"novelread",package:"com.phoenix.read",app_version:he.version_name,version_code:73932,update_version_code:73932,manifest_version_code:73932,sdk_version:"6.18.0",device_platform:"android",os:"Android",os_version:he.os_version,os_api:Number(he.os_api),device_model:he.device_type,device_brand:he.device_brand,device_manufacturer:"Xiaomi",density_dpi:Number(he.dpi),display_density:"mdpi",resolution:he.resolution.replace("*","x"),language:"zh",timezone:8,access:"wifi",channel:he.channel,cdid:e,openudid:K.randomBytes(8).toString("hex")},n=await Pe("https://log.snssdk.com/service/2/device_register/?aid=8662&app_name=novelread",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","User-Agent":dt},data:JSON.stringify({magic_tag:"ss_app_log",header:t,_gen_time:Date.now()})},Math.min(Date.now()+12e3,r)),i=fe(n.install_id_str),o=fe(n.device_id_str);if(!/^\d{10,24}$/.test(i)||!/^\d{10,24}$/.test(o))throw Object.assign(new Error("\u65E0\u6CD5\u521D\u59CB\u5316\u5B98\u65B9\u4F1A\u8BDD"),{code:"GUEST_REGISTRATION_FAILED"});let dev={...he,iid:i,device_id:o,cdid:e};globalThis.__hongguoCachedDevice=dev;if(typeof __native_save_device==="function"){try{__native_save_device(JSON.stringify(dev));}catch(_){}}return dev;})().catch(e=>{throw Ae=null,e})),Ae}async function co(r,e={},t=!1){t&&!globalThis.__hongguoAccountActive&&(Ae=null,delete globalThis.__hongguoCachedDevice);let deadline=Math.min(Date.now()+12e3,e.deadline||1/0),n=await Ot(deadline),i={query:r,count:0,offset:e.offset||0,tab_type:e.fallbackToGeneral?11:29,tab_name:e.fallbackToGeneral?"":"feed",search_source:1,use_correct:!1,use_lynx:!1,user_is_login:globalThis.__hongguoAccountActive?1:0,bookshelf_search_plan:4,bookstore_tab:16,is_first_enter_search:!e.offset};e.passback&&(i.passback=e.passback),e.searchId&&(i.search_id=e.searchId);let o=Ht(null,"https://reading.snssdk.com/reading/bookapi/search/tab/v",i,n),a=await Pe(o.url,{headers:{...o.headers,lc:"101"}},deadline);if(Number(a.code)!==0||!Array.isArray(a.search_tabs))throw Object.assign(new Error("\u5B98\u65B9\u641C\u7D22\u672A\u8FD4\u56DE\u6709\u6548\u7ED3\u679C"),{code:"SEARCH_REJECTED",category:"business_reject"});return a}async function so({seriesId:r,videoId:e,startMs:t=0,durationMs:n,cursor:i=""}){if(!/^\d{10,30}$/.test(String(r))||!/^\d{10,30}$/.test(String(e)))throw new Error("\u5F39\u5E55\u5206\u96C6\u7F16\u53F7\u65E0\u6548");let o={comment_source:601,server_channel:1e3,group_id:String(e),group_type:30,comment_type:20,sort:1,business_param:{book_id:String(r),start_offset_time:t,playlet_item_duration:n},count:90,cursor:String(i),aid:8662,compliance_status:0},a=await Ot(),c=Ht(JSON.stringify(o),"https://reading.snssdk.com/novel/commentapi/comment/list/"+e+"/v1/",{},a);return Pe(c.url,{method:"POST",headers:{...c.headers,lc:"101"},data:c.body},Date.now()+5e3)}mn.exports={buildAccountRequest:async function(action="profile",payload={}) {
+var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code:"73932",update_version_code:"73932",pv_player:"73932"},Ae;function ao(){let r=K.randomBytes(16);r[6]=r[6]&15|64,r[8]=r[8]&63|128;let e=r.toString("hex");return[e.slice(0,8),e.slice(8,12),e.slice(12,16),e.slice(16,20),e.slice(20)].join("-")}async function Ot(r=1/0){if(globalThis.__hongguoCachedDevice&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.iid))&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.device_id))){globalThis.__hongguoCachedDevice={...globalThis.__hongguoCachedDevice,...he,iid:fe(globalThis.__hongguoCachedDevice.iid),device_id:fe(globalThis.__hongguoCachedDevice.device_id),cdid:fe(globalThis.__hongguoCachedDevice.cdid)||ao()};return globalThis.__hongguoCachedDevice;}return Ae||(Ae=(async()=>{let e=ao(),t={aid:8662,app_name:"novelread",package:"com.phoenix.read",app_version:he.version_name,version_code:73932,update_version_code:73932,manifest_version_code:73932,sdk_version:"6.18.0",device_platform:"android",os:"Android",os_version:he.os_version,os_api:Number(he.os_api),device_model:he.device_type,device_brand:he.device_brand,device_manufacturer:"Xiaomi",density_dpi:Number(he.dpi),display_density:"mdpi",resolution:he.resolution.replace("*","x"),language:"zh",timezone:8,access:"wifi",channel:he.channel,cdid:e,openudid:K.randomBytes(8).toString("hex")},n=await Pe("https://log.snssdk.com/service/2/device_register/?aid=8662&app_name=novelread",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","User-Agent":dt},data:JSON.stringify({magic_tag:"ss_app_log",header:t,_gen_time:Date.now()})},Math.min(Date.now()+12e3,r)),i=fe(n.install_id_str),o=fe(n.device_id_str);if(!/^\d{10,24}$/.test(i)||!/^\d{10,24}$/.test(o))throw Object.assign(new Error("\u65E0\u6CD5\u521D\u59CB\u5316\u5B98\u65B9\u4F1A\u8BDD"),{code:"GUEST_REGISTRATION_FAILED"});let dev={...he,iid:i,device_id:o,cdid:e};globalThis.__hongguoCachedDevice=dev;if(typeof __native_save_device==="function"){try{__native_save_device(JSON.stringify(dev));}catch(_){}}return dev;})().catch(e=>{throw Ae=null,e})),Ae}async function co(r,e={},t=!1){t&&!globalThis.__hongguoAccountActive&&(Ae=null,delete globalThis.__hongguoCachedDevice);let deadline=Math.min(Date.now()+12e3,e.deadline||1/0),n=await Ot(deadline),tabType=Number(e.tabType)||(e.fallbackToGeneral?11:11),tabName=e.tabName!==undefined?String(e.tabName):"video",useCorrect=e.useCorrect!==undefined?!!e.useCorrect:!0,count=Number.isFinite(Number(e.count))?Number(e.count):10,i={query:r,count,offset:e.offset||0,tab_type:tabType,tab_name:tabName,search_source:1,use_correct:useCorrect,use_lynx:!1,user_is_login:globalThis.__hongguoAccountActive?1:0,bookshelf_search_plan:4,bookstore_tab:16,is_first_enter_search:!e.offset};e.passback&&(i.passback=e.passback),e.searchId&&(i.search_id=e.searchId);let o=Ht(null,"https://reading.snssdk.com/reading/bookapi/search/tab/v",i,n),a=await Pe(o.url,{headers:{...o.headers,lc:"101"}},deadline);if(Number(a.code)!==0||!Array.isArray(a.search_tabs))throw Object.assign(new Error("\u5B98\u65B9\u641C\u7D22\u672A\u8FD4\u56DE\u6709\u6548\u7ED3\u679C"),{code:"SEARCH_REJECTED",category:"business_reject"});return a}async function so({seriesId:r,videoId:e,startMs:t=0,durationMs:n,cursor:i=""}){if(!/^\d{10,30}$/.test(String(r))||!/^\d{10,30}$/.test(String(e)))throw new Error("\u5F39\u5E55\u5206\u96C6\u7F16\u53F7\u65E0\u6548");let o={comment_source:601,server_channel:1e3,group_id:String(e),group_type:30,comment_type:20,sort:1,business_param:{book_id:String(r),start_offset_time:t,playlet_item_duration:n},count:90,cursor:String(i),aid:8662,compliance_status:0},a=await Ot(),c=Ht(JSON.stringify(o),"https://reading.snssdk.com/novel/commentapi/comment/list/"+e+"/v1/",{},a);return Pe(c.url,{method:"POST",headers:{...c.headers,lc:"101"},data:c.body},Date.now()+5e3)}mn.exports={buildAccountRequest:async function(action="profile",payload={}) {
   const routes={profile:"/reading/user/info/v1/",favorites:"/reading/bookapi/bookshelf/video/list/v1/",history:"/reading/bookapi/read_progress/list/v1/",libraryDetails:"/reading/bookapi/multi-detail/v1/",libraryDetail:"/novel/player/video_detail/v1/",favoriteUpdate:"/reading/bookapi/bookshelf/video/update/v1/",progressGet:"/reading/bookapi/read_progress/get/v1/",progressUpdate:"/reading/bookapi/read_progress/upload/v1/",socialDetail:"/novel/player/video_detail/v1/",creatorList:"/reading/user/celebrity/list/v1/",likeUpdate:"/reading/ugc/action/set/v1/",creatorFollow:"/novel/commentapi/comment/do_action/v1/",followingCreators:"/novel/commentapi/relation/list/",creatorWorks:"/novel/commentapi/user/profile/",likedVideos:"/reading/ugc/action/mget/v",creatorProfile:"/reading/user/profile/get/v",commentList:"/novel/commentapi/comment/list/",commentReplyList:"/novel/commentapi/reply/list/",subscribeList:"/reading/user/subscribe/list/v",subscribeAction:"/reading/bookapi/search/uncover_subscribe/v",subscribeDelete:"/reading/user/subscribe/delete/v"};
   if(!Object.prototype.hasOwnProperty.call(routes,action))throw new Error("不支持的账号操作");
   const identity=value=>{const id=String(value||"");if(!/^[1-9]\d{0,29}$/.test(id))throw new Error("账号剧集编号无效");return id;};
@@ -711,22 +711,103 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
   const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
   const signed=Ht(wireBody,origin+path,params,dev);
   return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
-},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id,contentType=0){const dev=await Ot();const biz={video_id_type:1,source:5,detail_page_version:0};const req=async ct=>{const body=ct>0?{series_id:String(id),content_type:ct,biz_param:biz}:{series_id:String(id),biz_param:biz};const signed=Ht(JSON.stringify(body),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);return await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);};const ct=Math.max(0,Math.floor(Number(contentType)||0));let result=await req(ct);if(Number(result.code||0)!==0&&!ct){result=await req(1002);}if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
-  const tabs = response.search_tabs || [];
-  const type = general ? 11 : 29;
-  return tabs.find(tab => Number(tab.tab_type) === type)
-    || tabs.find(tab => general ? tab.title === '综合' : ['剧集', '短剧'].includes(tab.title))
-    || (general ? tabs.find(tab => fo(tab).length > 0) : undefined);
+},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id,contentType=0){const dev=await Ot();const biz={video_id_type:1,source:5,detail_page_version:0};const req=async ct=>{const body=ct>0?{series_id:String(id),content_type:ct,biz_param:biz}:{series_id:String(id),biz_param:biz};const signed=Ht(JSON.stringify(body),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);return await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);};const ct=Math.max(0,Math.floor(Number(contentType)||0));let result=await req(ct);if(Number(result.code||0)!==0&&!ct){result=await req(1002);}if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){
+  const e = [];
+  const t = new Set();
+  const tabs = Array.isArray(r) ? r : (r ? [r] : []);
+  function collectCell(n, depth) {
+    if (!n || typeof n !== 'object') return;
+    const videos = Array.isArray(n.video_data) ? n.video_data : [];
+    for (const o of videos) {
+      if (!o || typeof o !== 'object') continue;
+      const a = o.video_detail || {};
+      const c = String(a.series_id_str || o.series_id || a.series_id || '');
+      if (!/^\d{10,30}$/.test(c) || t.has(c)) continue;
+      const s = String(a.series_title || o.title || '').trim();
+      if (!s) continue;
+      const u = Number(a.episode_cnt || o.episode_cnt || 0);
+      const ct = Math.max(0, Math.floor(Number(a.content_type || o.content_type || 0)));
+      if ((ct === 1001 || ct === 1003) && u <= 0 && !o.subscribe_item) continue;
+      const upcoming = !u && !!o.subscribe_item;
+      const finalCt = ct || (upcoming ? 1002 : 0);
+      const itemType = upcoming ? (Math.max(0, Math.floor(Number(o.subscribe_item.item_type || 0))) || (finalCt === 1007 ? 14 : 1)) : (finalCt === 1007 ? 14 : 1);
+      if (finalCt > 0 && typeof rememberHongguoSeriesHint === 'function') rememberHongguoSeriesHint(c, finalCt, itemType);
+      t.add(c);
+      const subInfo = upcoming ? (String(o.subscribe_item.sub_info || '').trim() || '待上线') : '';
+      e.push({
+        vod_id: c,
+        vod_name: s,
+        vod_pic: cleanCoverUrl(String(a.series_cover || o.cover || '')),
+        vod_remarks: u > 0 ? '全' + u + '集' : subInfo,
+        vod_content: String(a.series_intro || o.video_desc || ''),
+        vod_total: u,
+        ...(upcoming ? { vod_episodes: 0, vod_release_status: 'upcoming', item_type: itemType, vod_item_type: itemType } : {}),
+        content_type: finalCt,
+        vod_content_type: finalCt
+      });
+    }
+    const subs = Array.isArray(n.subscribe_items) ? n.subscribe_items : [];
+    for (const sub of subs) {
+      if (!sub || typeof sub !== 'object') continue;
+      const c = String(sub.item_id_str || sub.item_id || '');
+      if (!/^\d{10,30}$/.test(c) || t.has(c)) continue;
+      const s = String(sub.name || '').trim();
+      if (!s) continue;
+      const schema = String(sub.detail_schema || sub.schema || '');
+      const schemaMatch = /[?&]video_content_type=(\d+)/.exec(schema);
+      const itemType = Math.max(0, Math.floor(Number(sub.item_type || 0))) || (schemaMatch && Number(schemaMatch[1]) === 1007 ? 14 : 1);
+      const ct = schemaMatch ? Math.max(0, Math.floor(Number(schemaMatch[1]))) : (itemType === 14 ? 1007 : 1002);
+      if (ct > 0 && typeof rememberHongguoSeriesHint === 'function') rememberHongguoSeriesHint(c, ct, itemType);
+      t.add(c);
+      e.push({
+        vod_id: c,
+        vod_name: s,
+        vod_pic: cleanCoverUrl(String(sub.cover || '')),
+        vod_remarks: String(sub.sub_info || '').trim() || '待上线',
+        vod_content: String(sub.item_desc || '').trim(),
+        vod_total: 0,
+        vod_episodes: 0,
+        vod_release_status: 'upcoming',
+        content_type: ct,
+        vod_content_type: ct,
+        item_type: itemType,
+        vod_item_type: itemType
+      });
+    }
+    if (depth < 2 && typeof n.lynx_data === 'string' && n.lynx_data.trim().startsWith('{')) {
+      try {
+        const ld = JSON.parse(n.lynx_data);
+        if (ld && Array.isArray(ld.cell_data)) {
+          for (const cd of ld.cell_data) collectCell(cd, depth + 1);
+        }
+      } catch (_) {}
+    }
+  }
+  for (const m of tabs) {
+    if (!m || typeof m !== 'object') continue;
+    for (const n of m.data || []) collectCell(n, 0);
+    for (const sec of m.section_data || []) {
+      for (const n of (sec && sec.cell_datas) || []) collectCell(n, 0);
+    }
+  }
+  return e;
 }
-function toPage(response, tab, offset, general) {
-  const list = fo(tab);
+function pickTab(response, preferredType) {
+  const tabs = (response && response.search_tabs) || [];
+  const type = Number(preferredType) === 11 || preferredType === true ? 11 : 29;
+  return tabs.find(tab => Number(tab.tab_type) === type)
+    || tabs.find(tab => type === 11 ? tab.title === '综合' : ['剧集', '短剧'].includes(tab.title));
+}
+function toPage(tab, offset, tabType) {
+  const list = tab ? fo(tab) : [];
   const next = Number(tab?.next_offset || 0);
   const more = tab?.has_more === true;
   if (more && (!Number.isSafeInteger(next) || next <= offset)) {
     throw Object.assign(new Error('官方搜索游标未推进，请重新搜索'), { code: 'INVALID_SEARCH_CURSOR' });
   }
   return { list, hasMore: more, cursor: {
-    offset: next, passback: String(tab?.passback || ''), searchId: String(tab?.search_id || ''), fallbackToGeneral: general
+    tabType, offset: next, passback: String(tab?.passback || ''), searchId: String(tab?.search_id || ''),
+    fallbackToGeneral: tabType === 11
   } };
 }
 async function uo(query, cursor = {}) {
@@ -743,21 +824,40 @@ async function uo(query, cursor = {}) {
       return await bn(query, value, renew);
     }
   }
-  const response = await request(cursor);
   const offset = Number(cursor.offset || 0);
-  const general = cursor.fallbackToGeneral === true;
-  const tab = pickTab(response, general);
-  const result = toPage(response, tab, offset, general);
-  if (general || offset || result.list.length || globalThis.__hongguoCancelled) {
+  const isContinuation = Boolean(cursor && (cursor.tabType || offset > 0 || cursor.fallbackToGeneral === true));
+  if (isContinuation) {
+    const tabType = Number(cursor.tabType) || (cursor.fallbackToGeneral === true ? 11 : 29);
+    const response = await request({ ...cursor, tabType });
+    const tab = pickTab(response, tabType) || (tabType === 11 ? (response.search_tabs || []).find(t => fo(t).length > 0) : undefined);
     if (!tab) throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
-    return result;
+    return toPage(tab, offset, Number(tab.tab_type) || tabType);
   }
-  const fallback = await request({ fallbackToGeneral: true });
-  const fallbackTab = pickTab(fallback, true);
-  const fallbackResult = toPage(fallback, fallbackTab, 0, true);
-  if (fallbackResult.list.length) return fallbackResult;
-  if (!tab) throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
-  return result;
+  const settled = await Promise.allSettled([
+    request({ tabType: 11, tabName: 'video', useCorrect: true, count: 10 }),
+    request({ tabType: 29, tabName: 'video', useCorrect: true, count: 10 })
+  ]);
+  const resp11 = settled[0].status === 'fulfilled' ? settled[0].value : null;
+  const resp29 = settled[1].status === 'fulfilled' ? settled[1].value : null;
+  if (!resp11 && !resp29) {
+    throw settled[0].status === 'rejected' ? settled[0].reason : settled[1].reason;
+  }
+  const tab11 = (resp11 && pickTab(resp11, 11)) || (resp29 && pickTab(resp29, 11));
+  const tab29 = (resp29 && pickTab(resp29, 29)) || (resp11 && pickTab(resp11, 29));
+  const page11 = tab11 ? toPage(tab11, 0, 11) : { list: [], hasMore: false, cursor: { tabType: 11, offset: 0, passback: '', searchId: '', fallbackToGeneral: true } };
+  const page29 = tab29 ? toPage(tab29, 0, 29) : { list: [], hasMore: false, cursor: { tabType: 29, offset: 0, passback: '', searchId: '', fallbackToGeneral: false } };
+  const seenIds = new Set();
+  const merged = [];
+  for (const item of [...page11.list, ...page29.list]) {
+    if (!item || !item.vod_id || seenIds.has(item.vod_id)) continue;
+    seenIds.add(item.vod_id);
+    merged.push(item);
+  }
+  if (!tab29 && !merged.length) {
+    throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
+  }
+  const nextPage = page29.hasMore ? page29 : (page11.hasMore ? page11 : (tab29 ? page29 : page11));
+  return { list: merged, hasMore: nextPage.hasMore, cursor: nextPage.cursor };
 }
 vn.exports={fetchAppSearchPage:uo}});var En=z((No,_n)=>{var{fetchAppDanmakuRaw:ho}=pt();async function lo(r,e,t){let n=/^hongguo:(\d{10,30}):(\d{10,30})$/.exec(String(r));if(!n||!Number.isSafeInteger(e)||!Number.isSafeInteger(t)||e<0||e>=t||t>864e5)throw new Error("\u5F39\u5E55\u5206\u96C6\u6216\u65F6\u95F4\u8303\u56F4\u65E0\u6548");let i=Math.min(e+3e4,t),o=await ho({seriesId:n[1],videoId:n[2],startMs:e,durationMs:t});if(Number(o.code)!==0||!Array.isArray(o.data?.data_list))throw new Error("\u5B98\u65B9\u5F39\u5E55\u6682\u4E0D\u53EF\u7528");let a=String(o.data.common_list_info?.cursor||"");if(a){let u;try{u=JSON.parse(a)}catch{}if(u&&Number(u.start_offset_time)!==e)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26")}let c=new Set,s=[];for(let u of o.data.data_list){let f=u?.comment;if(String(f?.common?.group_id||"")!==n[2])continue;let h=String(f.comment_id||""),d=Number(f.expand?.offset_time),x=f.common.content?.text;if(!h||h.length>120||c.has(h)||!Number.isSafeInteger(d)||d<e||d>=i||typeof x!="string")continue;let y=Array.from(x.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g," ").trim()).slice(0,180).join("");if(y&&(c.add(h),s.push({id:h,timeMs:d,text:y,color:"#FFFFFF"}),s.length>=90))break}return s.sort((u,f)=>u.timeMs-f.timeMs),{episodeId:r,startMs:e,nextMs:i,items:s}}_n.exports={fetchAppDanmakuPage:lo}});var go=z((To,Bn)=>{var{fetchAppPlayUrl:po}=pt(),{fetchAppSearchPage:xo}=wn(),{fetchAppDanmakuPage:yo}=En();Bn.exports={buildAccountRequest:pt().buildAccountRequest,resetGuestSession:pt().resetGuestSession,fetchAppDetailRaw:pt().fetchAppDetailRaw,fetchAppPlayUrl:po,fetchAppSearchPage:xo,fetchAppDanmakuPage:yo,fetchAppDiscoveryRaw:pt().fetchAppDiscoveryRaw}});return go();})();
 
