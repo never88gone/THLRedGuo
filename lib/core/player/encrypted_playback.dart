@@ -23,6 +23,10 @@ class EncryptedPlayback {
            streamEncrypted ?? (Platform.isAndroid || Platform.isIOS),
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
 
+  static final Set<String> _activeWorkspacePaths = {};
+  static Set<String> get activeWorkspacePaths =>
+      Set<String>.unmodifiable(_activeWorkspacePaths);
+
   final MediaExecutor _executor;
   final bool _streamEncrypted;
   final IosEncryptedStream Function()? _iosStreamFactory;
@@ -93,8 +97,11 @@ class EncryptedPlayback {
       check();
       final ready = _ready;
       _ready = null;
-      if (ready != null && await ready.exists()) {
-        await ready.delete(recursive: true);
+      if (ready != null) {
+        _activeWorkspacePaths.remove(ready.path);
+        if (await ready.exists()) {
+          await ready.delete(recursive: true);
+        }
       }
       if (plan.decryptionKey.isEmpty) return plan;
       if (!RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(plan.decryptionKey)) {
@@ -128,6 +135,7 @@ class EncryptedPlayback {
         p.join(root.path, 'encrypted_playback'),
       ).create(recursive: true);
       workspace = await cache.createTemp('episode_');
+      _activeWorkspacePaths.add(workspace.path);
       final input = p.join(workspace.path, 'input.mp4');
       final output = p.join(workspace.path, 'playback.mp4');
       if (plan.local) {
@@ -204,8 +212,11 @@ class EncryptedPlayback {
       );
     } finally {
       try {
-        if (workspace != null && await workspace.exists()) {
-          await workspace.delete(recursive: true);
+        if (workspace != null) {
+          _activeWorkspacePaths.remove(workspace.path);
+          if (await workspace.exists()) {
+            await workspace.delete(recursive: true);
+          }
         }
       } finally {
         finished.complete();
@@ -289,8 +300,11 @@ class EncryptedPlayback {
     _streamUrl = null;
     final ready = _ready;
     _ready = null;
-    if (ready != null && await ready.exists()) {
-      await ready.delete(recursive: true);
+    if (ready != null) {
+      _activeWorkspacePaths.remove(ready.path);
+      if (await ready.exists()) {
+        await ready.delete(recursive: true);
+      }
     }
   }
 }

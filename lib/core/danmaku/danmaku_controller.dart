@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -14,6 +15,7 @@ class DanmakuController extends ChangeNotifier {
   final DateTime Function() _now;
   final _pages = <int, DanmakuPage>{};
   final _failures = <int, DateTime>{};
+  final _failureCounts = <int, int>{};
   PlaybackPlan? _plan;
   int _generation = 0;
   int? _pendingStart;
@@ -72,6 +74,7 @@ class DanmakuController extends ChangeNotifier {
     _plan = plan;
     _pages.clear();
     _failures.clear();
+    _failureCounts.clear();
     _rebuildItems();
     _seeking = false;
     _available = false;
@@ -85,7 +88,10 @@ class DanmakuController extends ChangeNotifier {
     if (_closed || _enabled == enabled) return;
     _enabled = enabled;
     _cancel();
-    if (enabled) _failures.clear();
+    if (enabled) {
+      _failures.clear();
+      _failureCounts.clear();
+    }
     _resetScreenClock(positionMs, invalidateTimeline: true);
     _resetMotion();
     notifyListeners();
@@ -107,22 +113,53 @@ class DanmakuController extends ChangeNotifier {
     final previousRate = rate;
     final previousPositionMs = positionMs;
     final nextPosition = position.inMilliseconds.clamp(0, danmakuMaxDurationMs);
-    final nextDuration = duration.inMilliseconds;
-    final durationChanged = nextDuration != durationMs && durationMs > 0;
+    final rawDuration = duration.inMilliseconds;
+    final nextDuration = rawDuration > 0 && rawDuration <= danmakuMaxDurationMs
+        ? rawDuration
+        : 0;
+    final durationDelta = nextDuration > 0 && durationMs > 0
+        ? (nextDuration - durationMs).abs()
+        : 0;
+    final significantDurationChange =
+        nextDuration > 0 && durationMs > 0 && durationDelta > 1500;
+    final minorDurationAdjustment =
+        nextDuration > 0 &&
+        durationMs > 0 &&
+        nextDuration != durationMs &&
+        durationDelta <= 1500;
     final backwardJump = positionMs - nextPosition > 300;
     final jumped =
         !_seeking &&
         (discontinuity || backwardJump || nextPosition - positionMs > 2000);
-    if (durationChanged) {
+    if (significantDurationChange) {
       _cancel();
       _pages.clear();
       _failures.clear();
+      _failureCounts.clear();
       _rebuildItems();
+    } else if (minorDurationAdjustment) {
+      final previousDuration = durationMs;
+      final removed = <int>[];
+      _pages.removeWhere((key, page) {
+        final invalid =
+            page.nextMs > nextDuration ||
+            (nextDuration > previousDuration &&
+                page.nextMs == previousDuration &&
+                page.nextMs - page.startMs < danmakuWindowMs);
+        if (invalid) removed.add(key);
+        return invalid;
+      });
+      if (removed.isNotEmpty) {
+        if (_pendingStart != null && removed.contains(_pendingStart)) {
+          _cancel();
+        }
+        _rebuildItems();
+      }
     } else if (jumped) {
       _cancel();
     }
     if (!_seeking) {
-      if (durationChanged || jumped || !_hasSyncedScreenClock) {
+      if (significantDurationChange || jumped || !_hasSyncedScreenClock) {
         positionMs = nextPosition;
         _resetScreenClock(nextPosition, invalidateTimeline: true);
       } else if (nextPosition > previousPositionMs) {
@@ -132,9 +169,9 @@ class DanmakuController extends ChangeNotifier {
         screenMs = _screenMsExact.round();
       }
     }
-    durationMs = nextDuration > 0 && nextDuration <= danmakuMaxDurationMs
-        ? nextDuration
-        : 0;
+    if (nextDuration > 0 || durationMs == 0) {
+      durationMs = nextDuration;
+    }
     rate = speed.isFinite && speed > 0 ? speed : 1;
     _playing = playing;
     _buffering = buffering;
@@ -145,7 +182,7 @@ class DanmakuController extends ChangeNotifier {
       timelineRevision++;
     }
     if (jumped ||
-        durationChanged ||
+        significantDurationChange ||
         wasVisible != visible ||
         wasMoving != moving) {
       _resetMotion();
@@ -179,6 +216,7 @@ class DanmakuController extends ChangeNotifier {
   void retry() {
     if (_closed || !visible) return;
     _failures.clear();
+    _failureCounts.clear();
     _ensureWindow();
     notifyListeners();
   }
@@ -222,8 +260,14 @@ class DanmakuController extends ChangeNotifier {
     var start = positionMs ~/ danmakuWindowMs * danmakuWindowMs;
     if (page == null && _pages.containsKey(start)) start = positionMs;
     if (page != null) {
+      final lookaheadMs = math.max(
+        danmakuLifetimeMs,
+        (danmakuLifetimeMs * (rate > 1 ? rate : 1))
+            .round()
+            .clamp(danmakuLifetimeMs, 15000),
+      );
       if (!moving ||
-          positionMs < page.nextMs - danmakuLifetimeMs ||
+          positionMs < page.nextMs - lookaheadMs ||
           page.nextMs >= durationMs ||
           _covering(page.nextMs) != null) {
         return;
@@ -260,6 +304,7 @@ class DanmakuController extends ChangeNotifier {
       }
       _pages[start] = page;
       _failures.remove(start);
+      _failureCounts.remove(start);
       final nearest = _pages.keys.toList()
         ..sort(
           (a, b) => (a - positionMs).abs().compareTo((b - positionMs).abs()),
@@ -270,9 +315,18 @@ class DanmakuController extends ChangeNotifier {
       _rebuildItems();
     } catch (_) {
       if (_closed || ticket != _generation) return;
-      _failures[start] = _now().add(const Duration(seconds: 15));
+      final failures = (_failureCounts[start] ?? 0) + 1;
+      _failureCounts[start] = failures;
+      final backoffSeconds = failures <= 1
+          ? 3
+          : failures == 2
+          ? 8
+          : 15;
+      _failures[start] = _now().add(Duration(seconds: backoffSeconds));
       while (_failures.length > 8) {
-        _failures.remove(_failures.keys.first);
+        final oldest = _failures.keys.first;
+        _failures.remove(oldest);
+        _failureCounts.remove(oldest);
       }
     } finally {
       if (!_closed && ticket == _generation) {

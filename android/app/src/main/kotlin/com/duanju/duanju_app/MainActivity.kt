@@ -229,6 +229,12 @@ class MainActivity : FlutterActivity() {
                             }.getOrNull()
                             result.success(available)
                         }
+                        "cacheStats" -> {
+                            result.success(mapOf("bytes" to nativeCacheBytes()))
+                        }
+                        "clearNativeCache" -> {
+                            result.success(mapOf("freedBytes" to clearNativeCacheDirs()))
+                        }
                         "setTelevisionMode" -> {
                             val enabled = call.argument<Boolean>("enabled")
                             if (enabled == null) {
@@ -691,4 +697,60 @@ class MainActivity : FlutterActivity() {
             throw e
         }
     }
+
+    private fun nativeCacheTargets(): List<File> {
+        val targets = mutableListOf<File>()
+        val cacheNames = setOf(
+            "image_manager_disk_cache",
+            "WebView",
+            "app_webview",
+            "org.chromium.android_webview",
+            "http-cache",
+            "okhttp",
+            "exoplayer",
+            "media3",
+            "exo",
+            "picasso-cache",
+            "coil_disk_cache",
+        )
+        cacheDir.listFiles()?.forEach { child ->
+            if (child.name in cacheNames) {
+                targets.add(child)
+            }
+        }
+        externalCacheDir?.listFiles()?.forEach { child ->
+            if (child.name != "pure_core" && child.name != "THLRedLookDownloads") {
+                targets.add(child)
+            }
+        }
+        return targets
+    }
+
+    private fun fileOrDirBytes(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        var total = 0L
+        file.listFiles()?.forEach { child ->
+            total += fileOrDirBytes(child)
+        }
+        return total
+    }
+
+    private fun deleteRecursivelySafe(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) {
+            val len = file.length()
+            return if (runCatching { file.delete() }.getOrDefault(false)) len else 0L
+        }
+        var freed = 0L
+        file.listFiles()?.forEach { child ->
+            freed += deleteRecursivelySafe(child)
+        }
+        runCatching { file.delete() }
+        return freed
+    }
+
+    private fun nativeCacheBytes(): Long = nativeCacheTargets().sumOf { fileOrDirBytes(it) }
+
+    private fun clearNativeCacheDirs(): Long = nativeCacheTargets().sumOf { deleteRecursivelySafe(it) }
 }

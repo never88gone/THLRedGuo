@@ -39,7 +39,13 @@ class CarPlayBridgeService {
   final Map<String, DramaDetail> _detailCache = {};
   List<Drama> _cachedRecommendations = const [];
   String _cachedRecommendationSource = '';
-  Future<List<Drama>>? _pendingRecommendationsFuture;
+  String _cachedRecommendationCategory = '';
+  int _cachedRecommendationPage = 1;
+  bool _cachedRecommendationHasMore = false;
+  String _cachedCategorySource = '';
+  List<CatalogCategory> _cachedCategories = const [];
+  Future<_CarPlayRecommendationPage>? _pendingRecommendationsFuture;
+  String _pendingRecommendationKey = '';
   Timer? _notifyDebounce;
   bool _attached = false;
 
@@ -74,6 +80,26 @@ class CarPlayBridgeService {
     _scheduleNotifyLibraryChanged();
   }
 
+  void clearCaches() {
+    _detailCache.clear();
+    _resetRecommendationCaches();
+    if (_attached) {
+      _scheduleNotifyLibraryChanged();
+    }
+  }
+
+  void _resetRecommendationCaches() {
+    _cachedRecommendations = const [];
+    _cachedRecommendationSource = '';
+    _cachedRecommendationCategory = '';
+    _cachedRecommendationPage = 1;
+    _cachedRecommendationHasMore = false;
+    _cachedCategorySource = '';
+    _cachedCategories = const [];
+    _pendingRecommendationsFuture = null;
+    _pendingRecommendationKey = '';
+  }
+
   void detach() {
     if (!_isIos) return;
     _notifyDebounce?.cancel();
@@ -92,9 +118,7 @@ class CarPlayBridgeService {
     _store = null;
     _privacyController = null;
     _detailCache.clear();
-    _cachedRecommendations = const [];
-    _cachedRecommendationSource = '';
-    _pendingRecommendationsFuture = null;
+    _resetRecommendationCaches();
   }
 
   void _detachListeners() {
@@ -165,7 +189,9 @@ class CarPlayBridgeService {
   Future<dynamic> handleMethodCall(MethodCall call) async {
     switch (call.method) {
       case 'getDashboard':
-        return _handleGetDashboard();
+        return _handleGetDashboard(_asMap(call.arguments));
+      case 'loadRecommendationsPage':
+        return _handleLoadRecommendationsPage(_asMap(call.arguments));
       case 'getDramaDetail':
         return _handleGetDramaDetail(_asMap(call.arguments));
       case 'search':
@@ -199,7 +225,9 @@ class CarPlayBridgeService {
     return '糖葫芦Haw';
   }
 
-  Future<Map<String, dynamic>> _handleGetDashboard() async {
+  Future<Map<String, dynamic>> _handleGetDashboard([
+    Map<String, dynamic> args = const {},
+  ]) async {
     final repository = _repository;
     final store = _store;
     if (repository == null || store == null) {
@@ -209,6 +237,10 @@ class CarPlayBridgeService {
         'sourceName': '糖葫芦Haw',
         'history': <Map<String, dynamic>>[],
         'recommendations': <Map<String, dynamic>>[],
+        'recommendPage': 1,
+        'recommendHasMore': false,
+        'recommendCategory': '',
+        'categories': <Map<String, dynamic>>[],
         'favorites': <Map<String, dynamic>>[],
         'offlineDramas': <Map<String, dynamic>>[],
       };
@@ -220,17 +252,26 @@ class CarPlayBridgeService {
         'sourceName': '糖葫芦Haw',
         'history': <Map<String, dynamic>>[],
         'recommendations': <Map<String, dynamic>>[],
+        'recommendPage': 1,
+        'recommendHasMore': false,
+        'recommendCategory': '',
+        'categories': <Map<String, dynamic>>[],
         'favorites': <Map<String, dynamic>>[],
         'offlineDramas': <Map<String, dynamic>>[],
       };
     }
+
+    final rawPage = intValue(args['page']);
+    final requestedPage = rawPage > 0 ? rawPage : 1;
+    final requestedCategory = (args['category'] as String? ?? '').trim();
+    final force = args['force'] == true;
 
     final sourceId = _activeSourceId(store);
     final sourceName = _activeSourceName(sourceId);
 
     final history = store.currentHistory
         .where((entry) => store.allowsSource(entry.drama.source))
-        .take(24)
+        .take(60)
         .map(
           (entry) => {
             'drama': _encodeDrama(entry.drama),
@@ -243,15 +284,23 @@ class CarPlayBridgeService {
 
     final favorites = store.currentFavorites
         .where((drama) => store.allowsSource(drama.source))
-        .take(24)
+        .take(60)
         .map(_encodeDrama)
         .toList();
 
     final offlineDramas = await _loadOfflineDramas(repository, store);
-    final recommendations = await _loadRecommendations(
+    final categories = await _loadCategories(
+      repository,
+      sourceId,
+      force: force,
+    );
+    final recPage = await _loadRecommendations(
       repository,
       store,
       sourceId,
+      page: requestedPage,
+      category: requestedCategory,
+      force: force,
     );
 
     return {
@@ -259,9 +308,58 @@ class CarPlayBridgeService {
       'locked': false,
       'sourceName': sourceName,
       'history': history,
-      'recommendations': recommendations.take(24).map(_encodeDrama).toList(),
+      'recommendations': recPage.items.take(60).map(_encodeDrama).toList(),
+      'recommendPage': recPage.page,
+      'recommendHasMore': recPage.hasMore,
+      'recommendCategory': recPage.category,
+      'categories': categories
+          .map((cat) => {'id': cat.id, 'name': cat.name})
+          .toList(),
       'favorites': favorites,
       'offlineDramas': offlineDramas,
+    };
+  }
+
+  Future<Map<String, dynamic>> _handleLoadRecommendationsPage(
+    Map<String, dynamic> args,
+  ) async {
+    final repository = _repository;
+    final store = _store;
+    if (repository == null || store == null) {
+      throw PlatformException(code: 'NOT_READY', message: '数据源尚未初始化完成');
+    }
+    if (_isLocked) {
+      throw PlatformException(code: 'LOCKED', message: '请先在手机上解锁隐私锁');
+    }
+
+    final rawPage = intValue(args['page']);
+    final page = rawPage > 0 ? rawPage : 1;
+    final category = (args['category'] as String? ?? '').trim();
+    final force = args['force'] == true;
+    final sourceId = _activeSourceId(store);
+
+    final categories = await _loadCategories(
+      repository,
+      sourceId,
+      force: force,
+    );
+    final result = await _loadRecommendations(
+      repository,
+      store,
+      sourceId,
+      page: page,
+      category: category,
+      force: force,
+      timeout: const Duration(seconds: 8),
+    );
+    return {
+      'items': result.items.take(60).map(_encodeDrama).toList(),
+      'page': result.page,
+      'hasMore': result.hasMore,
+      'category': result.category,
+      'categories': categories
+          .map((cat) => {'id': cat.id, 'name': cat.name})
+          .toList(),
     };
   }
 
@@ -292,61 +390,181 @@ class CarPlayBridgeService {
     }
   }
 
-  Future<List<Drama>> _loadRecommendations(
+  Future<List<CatalogCategory>> _loadCategories(
     AppRepository repository,
-    LocalStore store,
-    String sourceId,
-  ) async {
-    if (!store.allowsSource(sourceId)) return const [];
-    if (_cachedRecommendationSource == sourceId &&
-        _cachedRecommendations.isNotEmpty) {
-      return _cachedRecommendations;
+    String sourceId, {
+    bool force = false,
+  }) async {
+    if (!force &&
+        _cachedCategorySource == sourceId &&
+        _cachedCategories.isNotEmpty) {
+      return _cachedCategories;
     }
     try {
-      final cachedPage = await repository.cached(sourceId);
-      if (cachedPage.items.isNotEmpty) {
-        _cachedRecommendationSource = sourceId;
-        _cachedRecommendations = cachedPage.items;
-        return cachedPage.items;
+      final fetched = await repository.categories(sourceId, force: force);
+      final list = fetched.isEmpty
+          ? const [CatalogCategory.all]
+          : fetched;
+      _cachedCategorySource = sourceId;
+      _cachedCategories = list;
+      return list;
+    } catch (_) {
+      if (_cachedCategorySource == sourceId && _cachedCategories.isNotEmpty) {
+        return _cachedCategories;
       }
-    } catch (_) {}
+      return const [CatalogCategory.all];
+    }
+  }
+
+  Future<_CarPlayRecommendationPage> _loadRecommendations(
+    AppRepository repository,
+    LocalStore store,
+    String sourceId, {
+    int page = 1,
+    String category = '',
+    bool force = false,
+    Duration timeout = const Duration(milliseconds: 1800),
+  }) async {
+    final safePage = page > 0 ? page : 1;
+    final cleanCategory = category.trim();
+    if (!store.allowsSource(sourceId)) {
+      return _CarPlayRecommendationPage(
+        items: const [],
+        page: safePage,
+        hasMore: false,
+        category: cleanCategory,
+      );
+    }
+
+    if (!force &&
+        _cachedRecommendationSource == sourceId &&
+        _cachedRecommendationCategory == cleanCategory &&
+        _cachedRecommendationPage == safePage &&
+        _cachedRecommendations.isNotEmpty) {
+      return _CarPlayRecommendationPage(
+        items: _cachedRecommendations,
+        page: _cachedRecommendationPage,
+        hasMore: _cachedRecommendationHasMore,
+        category: _cachedRecommendationCategory,
+      );
+    }
+
+    if (!force && safePage == 1) {
+      try {
+        final cachedPage = await repository.cached(
+          sourceId,
+          category: cleanCategory,
+        );
+        if (cachedPage.items.isNotEmpty) {
+          _cachedRecommendationSource = sourceId;
+          _cachedRecommendationCategory = cleanCategory;
+          _cachedRecommendationPage = 1;
+          _cachedRecommendationHasMore = cachedPage.hasMore;
+          _cachedRecommendations = cachedPage.items;
+          return _CarPlayRecommendationPage(
+            items: cachedPage.items,
+            page: 1,
+            hasMore: cachedPage.hasMore,
+            category: cleanCategory,
+          );
+        }
+      } catch (_) {}
+    }
+
+    final requestKey = '$sourceId|$cleanCategory|$safePage';
+    if (force) {
+      _pendingRecommendationsFuture = null;
+      _pendingRecommendationKey = '';
+    }
 
     try {
-      final fetchFuture = _pendingRecommendationsFuture ??= () async {
-        try {
-          final page = await repository.catalog(sourceId, page: 1);
-          if (page.items.isNotEmpty) {
-            _cachedRecommendationSource = sourceId;
-            _cachedRecommendations = page.items;
+      Future<_CarPlayRecommendationPage> fetchFuture;
+      if (_pendingRecommendationsFuture != null &&
+          _pendingRecommendationKey == requestKey) {
+        fetchFuture = _pendingRecommendationsFuture!;
+      } else {
+        _pendingRecommendationKey = requestKey;
+        fetchFuture = _pendingRecommendationsFuture = () async {
+          try {
+            final result = await repository.catalog(
+              sourceId,
+              page: safePage,
+              category: cleanCategory,
+              force: force,
+            );
+            final resolvedPage = result.page > 0 ? result.page : safePage;
+            if (result.items.isNotEmpty || safePage == 1) {
+              _cachedRecommendationSource = sourceId;
+              _cachedRecommendationCategory = cleanCategory;
+              _cachedRecommendationPage = resolvedPage;
+              _cachedRecommendationHasMore = result.hasMore;
+              _cachedRecommendations = result.items;
+            }
+            return _CarPlayRecommendationPage(
+              items: result.items,
+              page: resolvedPage,
+              hasMore: result.hasMore,
+              category: cleanCategory,
+            );
+          } finally {
+            if (_pendingRecommendationKey == requestKey) {
+              _pendingRecommendationsFuture = null;
+              _pendingRecommendationKey = '';
+            }
           }
-          return page.items;
-        } finally {
-          _pendingRecommendationsFuture = null;
-        }
-      }();
+        }();
+      }
 
       bool timedOut = false;
-      final items = await fetchFuture.timeout(
-        const Duration(milliseconds: 1800),
+      final fallback = (_cachedRecommendationSource == sourceId &&
+              _cachedRecommendationCategory == cleanCategory)
+          ? _CarPlayRecommendationPage(
+              items: _cachedRecommendations,
+              page: _cachedRecommendationPage,
+              hasMore: _cachedRecommendationHasMore,
+              category: _cachedRecommendationCategory,
+            )
+          : _CarPlayRecommendationPage(
+              items: const [],
+              page: safePage,
+              hasMore: false,
+              category: cleanCategory,
+            );
+
+      final loaded = await fetchFuture.timeout(
+        timeout,
         onTimeout: () {
           timedOut = true;
           unawaited(
-            fetchFuture.then((loaded) {
-              if (loaded.isNotEmpty) {
+            fetchFuture.then((pageResult) {
+              if (pageResult.items.isNotEmpty) {
                 _scheduleNotifyLibraryChanged();
               }
             }).catchError((Object _) {}),
           );
-          return _cachedRecommendations;
+          return fallback;
         },
       );
       if (!timedOut) {
-        return items;
+        return loaded;
       }
-      return _cachedRecommendations;
+      return fallback;
     } catch (e) {
       DiaryService.warn('CarPlay', '拉取推荐目录失败', e);
-      return _cachedRecommendations;
+      return (_cachedRecommendationSource == sourceId &&
+              _cachedRecommendationCategory == cleanCategory)
+          ? _CarPlayRecommendationPage(
+              items: _cachedRecommendations,
+              page: _cachedRecommendationPage,
+              hasMore: _cachedRecommendationHasMore,
+              category: _cachedRecommendationCategory,
+            )
+          : _CarPlayRecommendationPage(
+              items: const [],
+              page: safePage,
+              hasMore: false,
+              category: cleanCategory,
+            );
     }
   }
 
@@ -665,4 +883,18 @@ class CarPlayBridgeService {
     }
     return const {};
   }
+}
+
+class _CarPlayRecommendationPage {
+  const _CarPlayRecommendationPage({
+    required this.items,
+    required this.page,
+    required this.hasMore,
+    required this.category,
+  });
+
+  final List<Drama> items;
+  final int page;
+  final bool hasMore;
+  final String category;
 }

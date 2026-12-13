@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/video_output_size.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
+import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
 import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
@@ -82,9 +84,14 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   double _speed = 1.0;
   String? _loadError;
   bool _loading = true;
+  bool _foreground = true;
 
   bool get _isDesktopHost =>
-      Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+      !kIsWeb &&
+      (Platform.isMacOS || Platform.isWindows || Platform.isLinux) &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   DownloadJob get _currentJob => widget.completedJobs[_currentIndex];
 
@@ -143,6 +150,13 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
       }
       if (widget.videoBuilder == null) {
+        _videoParamsSub = _player!.stream.videoParams.listen(_syncVideoAspectRatio);
+        _playingSub = _player!.stream.playing.listen((playing) {
+          if (!playing) {
+            _saveWatchProgress(force: true);
+          }
+          _syncPlaybackWakeLock();
+        });
         _initPlayback();
       } else {
         _loading = false;
@@ -197,11 +211,15 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _foreground = false;
+      _syncPlaybackWakeLock();
       _saveWatchProgress(force: true);
       unawaited(_player?.pause().catchError((Object _) {}) ?? Future<void>.value());
       return;
     }
     if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      _syncPlaybackWakeLock();
       if (!_isDesktopHost && _isFullScreen) {
         _scheduleSystemUi(force: true);
       }
@@ -333,6 +351,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         ),
       );
       if (!mounted || ticket != _loadTicket) return;
+      _syncVideoAspectRatio();
       if (resumeMs > 0) {
         await player.seek(Duration(milliseconds: resumeMs));
       }
@@ -354,55 +373,88 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         _saveWatchProgress();
       });
 
-      _playingSub?.cancel();
-      _playingSub = player.stream.playing.listen((playing) {
-        if (!playing) {
-          _saveWatchProgress(force: true);
-        }
-      });
-
-      _videoParamsSub?.cancel();
-      _videoParamsSub = player.stream.videoParams.listen((parameters) {
-        final size = videoDisplaySize(parameters);
-        if (size != null && size.height > 0 && mounted) {
-          final nextRatio = size.width / size.height;
-          final wasLandscape = _aspectRatio >= 1;
-          final nowLandscape = nextRatio >= 1;
-          _aspectRatio = nextRatio;
-          if (_isFullScreen &&
-              !_isDesktopHost &&
-              !AppLayout.isTelevision(context) &&
-              !AppDevice.isPadDevice &&
-              wasLandscape != nowLandscape) {
-            unawaited(
-              (_orientationController?.setPlayback(
-                        this,
-                        fullscreen: true,
-                        aspectRatio: _aspectRatio,
-                      ) ??
-                      SystemChrome.setPreferredOrientations(
-                        AppOrientationController.orientations(
-                          television: false,
-                          fullscreen: true,
-                          aspectRatio: _aspectRatio,
-                        ),
-                      ))
-                  .catchError((Object _) {}),
-            );
-            _scheduleSystemUi(force: true);
-          }
-        }
-      });
-
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _syncPlaybackWakeLock();
+      }
+      _syncVideoAspectRatio();
     } catch (e) {
       if (mounted) {
         setState(() {
           _loading = false;
           _loadError = '加载离线视频失败: $e';
         });
+        _syncPlaybackWakeLock();
       }
     }
+  }
+
+  void _syncVideoAspectRatio([VideoParams? parameters]) {
+    final player = _player;
+    if (!mounted || player == null) return;
+    double? nextRatio;
+    final size = videoDisplaySize(parameters ?? player.state.videoParams);
+    if (size != null && size.height > 0) {
+      nextRatio = size.width / size.height;
+    } else if (player is LunaExoPlayer) {
+      final controller = player.controller;
+      if (controller != null &&
+          controller.value.isInitialized &&
+          controller.value.size.height > 0) {
+        final rawRatio = controller.value.aspectRatio;
+        if (rawRatio.isFinite && rawRatio > 0) {
+          nextRatio = rawRatio;
+        }
+      }
+    }
+    if (nextRatio == null) {
+      final w = player.state.width ?? 0;
+      final h = player.state.height ?? 0;
+      if (w > 0 && h > 0) {
+        nextRatio = w / h;
+      }
+    }
+    if (nextRatio == null || !nextRatio.isFinite || nextRatio <= 0) return;
+    final wasLandscape = _aspectRatio >= 1;
+    final nowLandscape = nextRatio >= 1;
+    _aspectRatio = nextRatio;
+    if (_isFullScreen &&
+        !_isDesktopHost &&
+        !AppLayout.isTelevision(context) &&
+        !AppDevice.isPadDevice &&
+        !AppDevice.isMacOSHostedDevice &&
+        wasLandscape != nowLandscape) {
+      unawaited(
+        (_orientationController?.setPlayback(
+                  this,
+                  fullscreen: true,
+                  aspectRatio: _aspectRatio,
+                ) ??
+                SystemChrome.setPreferredOrientations(
+                  AppOrientationController.orientations(
+                    television: false,
+                    fullscreen: true,
+                    aspectRatio: _aspectRatio,
+                  ),
+                ))
+            .catchError((Object _) {}),
+      );
+      _scheduleSystemUi(force: true);
+    }
+  }
+
+  void _syncPlaybackWakeLock() {
+    final shouldKeepAwake =
+        mounted &&
+        widget.videoBuilder == null &&
+        _foreground &&
+        !_loading &&
+        _loadError == null &&
+        (_player?.state.playing ?? false);
+    ScreenWakeController.instance.setPlaybackAwakeSync(this, shouldKeepAwake);
+    unawaited(
+      ScreenWakeController.instance.setPlaybackAwake(this, shouldKeepAwake),
+    );
   }
 
   void _switchEpisode(int index) {
@@ -588,6 +640,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void dispose() {
+    ScreenWakeController.instance.setPlaybackAwakeSync(this, false);
+    unawaited(ScreenWakeController.instance.setPlaybackAwake(this, false));
     CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
     _saveWatchProgress(force: true);
     _loadTicket++;
@@ -764,6 +818,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             interactions?.pointerDown(
               event,
               swipeEnabled: !AppLayout.isTelevision(context),
+              episodeSwipeEnabled:
+                  widget.store.playbackPreferences.verticalEpisodeSwipe,
               allowMouseSeek: true,
               width: constraints.maxWidth,
               height: constraints.maxHeight,
@@ -946,6 +1002,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                           .videoScaleMode
                           .alignment,
                       controls: NoVideoControls,
+                      wakelock: false,
                     )
                   : const SizedBox.shrink(),
             ),

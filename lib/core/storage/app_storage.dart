@@ -103,13 +103,37 @@ Future<int> availableDiskBytesAsync(String directory) async {
 }
 
 class AppCacheStorage {
-  AppCacheStorage(this.applicationCache);
-  final Directory applicationCache;
+  AppCacheStorage(
+    this.applicationCache, {
+    this.temporaryDirectory,
+    Iterable<String> protectedPaths = const [],
+    this.includeVideoEnhancement = false,
+    this.includeNativeCache = false,
+    this.inMemoryCacheBytes = 0,
+    this.onClearInMemory,
+  }) : _protectedPaths = protectedPaths.toSet();
 
-  Future<Directory?> _coverDirectory() async {
-    if (!await applicationCache.exists()) return null;
-    final root = await applicationCache.resolveSymbolicLinks();
-    final expected = path.join(root, 'pure_core', 'covers');
+  final Directory applicationCache;
+  final Directory? temporaryDirectory;
+  final Set<String> _protectedPaths;
+  final bool includeVideoEnhancement;
+  final bool includeNativeCache;
+  final int inMemoryCacheBytes;
+  final Future<void> Function()? onClearInMemory;
+
+  static const _exportPrefixes = [
+    'thl_saf_export_',
+    'thl_ios_files_export_',
+    'thl_gallery_export_',
+  ];
+
+  Future<Directory?> _resolvedChildDirectory(
+    Directory rootDir,
+    List<String> segments,
+  ) async {
+    if (!await rootDir.exists()) return null;
+    final root = await rootDir.resolveSymbolicLinks();
+    final expected = path.joinAll([root, ...segments]);
     final directory = Directory(expected);
     if (!await directory.exists()) return null;
     if (!path.equals(expected, await directory.resolveSymbolicLinks())) {
@@ -118,28 +142,225 @@ class AppCacheStorage {
     return directory;
   }
 
+  Future<List<FileSystemEntity>> _collectTargets() async {
+    final targets = <FileSystemEntity>[];
+    final seen = <String>{};
+
+    Future<void> addDir(Directory? dir) async {
+      if (dir == null) return;
+      final resolved = await dir.resolveSymbolicLinks();
+      if (seen.add(resolved)) {
+        targets.add(Directory(resolved));
+      }
+    }
+
+    await addDir(await _resolvedChildDirectory(applicationCache, ['pure_core', 'covers']));
+
+    if (includeVideoEnhancement) {
+      await addDir(await _resolvedChildDirectory(applicationCache, ['video_enhancement']));
+    }
+
+    final tempDir = temporaryDirectory;
+    if (tempDir != null && await tempDir.exists()) {
+      await addDir(await _resolvedChildDirectory(tempDir, ['encrypted_playback']));
+      final tempResolved = await tempDir.resolveSymbolicLinks();
+      await for (final entity in Directory(tempResolved).list(followLinks: false)) {
+        final base = path.basename(entity.path);
+        if (_exportPrefixes.any(base.startsWith)) {
+          final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+          if (seen.add(resolved)) {
+            targets.add(entity);
+          }
+        }
+      }
+      if ((Platform.isIOS || Platform.isMacOS) &&
+          await applicationCache.exists() &&
+          !path.equals(tempResolved, await applicationCache.resolveSymbolicLinks())) {
+        await for (final entity in Directory(tempResolved).list(followLinks: false)) {
+          final base = path.basename(entity.path);
+          if (base == 'pure_core' ||
+              base == 'encrypted_playback' ||
+              _exportPrefixes.any(base.startsWith) ||
+              base.startsWith('.')) {
+            continue;
+          }
+          if (entity is File &&
+              (base.endsWith('.mp4') ||
+                  base.endsWith('.tmp') ||
+                  base.endsWith('.part') ||
+                  base.endsWith('.jpg') ||
+                  base.endsWith('.png') ||
+                  base.endsWith('.webp'))) {
+            final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+            if (seen.add(resolved)) {
+              targets.add(entity);
+            }
+          }
+        }
+      }
+    }
+
+    return targets;
+  }
+
+  Future<bool> _isProtected(String resolvedPath) async {
+    for (final protectedRaw in _protectedPaths) {
+      if (protectedRaw.isEmpty) continue;
+      final protectedDir = Directory(protectedRaw);
+      final protected = await protectedDir.exists()
+          ? await protectedDir.resolveSymbolicLinks()
+          : protectedRaw;
+      if (path.equals(resolvedPath, protected) ||
+          path.isWithin(protected, resolvedPath) ||
+          path.isWithin(resolvedPath, protected)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<int> _measureTarget(FileSystemEntity target) async {
+    if (target is File) {
+      final resolved = await target.resolveSymbolicLinks().catchError((_) => target.path);
+      if (await _isProtected(resolved)) return 0;
+      return await target.exists() ? await target.length() : 0;
+    }
+    if (target is Directory) {
+      if (!await target.exists()) return 0;
+      final rootResolved = await target.resolveSymbolicLinks();
+      var bytes = 0;
+      await for (final entity in Directory(rootResolved).list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is! File) continue;
+        final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+        if (!path.isWithin(rootResolved, resolved)) continue;
+        if (await _isProtected(resolved)) continue;
+        try {
+          bytes += await entity.length();
+        } on FileSystemException {
+          continue;
+        }
+      }
+      return bytes;
+    }
+    return 0;
+  }
+
+  Future<int> _clearTarget(FileSystemEntity target, {required bool keepRootDir}) async {
+    if (target is File) {
+      final resolved = await target.resolveSymbolicLinks().catchError((_) => target.path);
+      if (await _isProtected(resolved)) return 0;
+      try {
+        final len = await target.length();
+        await target.delete();
+        return len;
+      } on FileSystemException {
+        return 0;
+      }
+    }
+    if (target is Directory) {
+      if (!await target.exists()) return 0;
+      final rootResolved = await target.resolveSymbolicLinks();
+      var freed = 0;
+      final subDirs = <Directory>[];
+      await for (final entity in Directory(rootResolved).list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is Directory) {
+          subDirs.add(entity);
+          continue;
+        }
+        if (entity is! File) continue;
+        final resolved = await entity.resolveSymbolicLinks().catchError(
+          (_) => entity.path,
+        );
+        if (!path.isWithin(rootResolved, resolved)) {
+          throw const FileSystemException('缓存文件不在允许清理的目录中');
+        }
+        if (await _isProtected(resolved)) continue;
+        try {
+          final size = await entity.length();
+          await entity.delete();
+          freed += size;
+        } on FileSystemException {
+          continue;
+        }
+      }
+      subDirs.sort((a, b) => b.path.length.compareTo(a.path.length));
+      for (final dir in subDirs) {
+        final resolved = await dir.resolveSymbolicLinks().catchError((_) => dir.path);
+        if (await _isProtected(resolved)) continue;
+        try {
+          if (await dir.exists() && await dir.list(followLinks: false).isEmpty) {
+            await dir.delete();
+          }
+        } on FileSystemException {
+          continue;
+        }
+      }
+      if (!keepRootDir) {
+        try {
+          if (await Directory(rootResolved).list(followLinks: false).isEmpty) {
+            await Directory(rootResolved).delete();
+          }
+        } on FileSystemException {
+          return freed;
+        }
+      }
+      return freed;
+    }
+    return 0;
+  }
+
+  Future<int> _queryNativeCacheBytes() async {
+    if (!includeNativeCache) return 0;
+    try {
+      final res = await _deviceStorageChannel.invokeMapMethod<String, dynamic>(
+        'cacheStats',
+      );
+      return (res?['bytes'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<int> _clearNativeCacheBytes() async {
+    if (!includeNativeCache) return 0;
+    try {
+      final res = await _deviceStorageChannel.invokeMapMethod<String, dynamic>(
+        'clearNativeCache',
+      );
+      return (res?['freedBytes'] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<int> size() async {
-    final directory = await _coverDirectory();
-    return directory == null ? 0 : directoryBytes(directory);
+    final targets = await _collectTargets();
+    var total = inMemoryCacheBytes;
+    for (final target in targets) {
+      total += await _measureTarget(target);
+    }
+    total += await _queryNativeCacheBytes();
+    return total;
   }
 
   Future<int> clear() async {
-    final directory = await _coverDirectory();
-    if (directory == null) return 0;
-    var freed = 0;
-    await for (final entity in directory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) continue;
-      final resolved = await entity.resolveSymbolicLinks();
-      if (!path.isWithin(directory.path, resolved)) {
-        throw const FileSystemException('缓存文件不在允许清理的目录中');
-      }
-      final size = await entity.length();
-      await entity.delete();
-      freed += size;
+    final targets = await _collectTargets();
+    var freed = inMemoryCacheBytes;
+    if (onClearInMemory != null) {
+      await onClearInMemory!();
     }
+    for (final target in targets) {
+      final keepRoot =
+          target is Directory && path.basename(target.path) == 'covers';
+      freed += await _clearTarget(target, keepRootDir: keepRoot);
+    }
+    freed += await _clearNativeCacheBytes();
     return freed;
   }
 }

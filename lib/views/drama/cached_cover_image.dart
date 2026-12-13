@@ -8,6 +8,14 @@ import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 
+class CoverCacheEpoch {
+  CoverCacheEpoch._();
+  static final ValueNotifier<int> version = ValueNotifier<int>(0);
+  static void bump() {
+    version.value++;
+  }
+}
+
 class CachedCoverImage extends StatefulWidget {
   const CachedCoverImage({
     super.key,
@@ -36,6 +44,7 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
   bool _retryQueued = false;
   String? _failedPath;
   String? _resolvedPath;
+  int _cacheVersion = 0;
 
   bool get _usesProxyCover {
     final jsSources = JsSourceService.current?.sources;
@@ -52,6 +61,8 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     _coverRevision = widget.repository.catalogUpdates.coverRevision(
       widget.drama.id,
     );
+    _cacheVersion = CoverCacheEpoch.version.value;
+    CoverCacheEpoch.version.addListener(_onCacheEpochChanged);
     widget.repository.catalogUpdates.addListener(_metadataChanged);
     _loadFile(widget.drama);
   }
@@ -119,8 +130,32 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  void _onCacheEpochChanged() {
+    final latest = CoverCacheEpoch.version.value;
+    if (latest == _cacheVersion || !mounted) return;
+    _cacheVersion = latest;
+    final previousPath = _resolvedPath;
+    if (previousPath != null &&
+        previousPath.isNotEmpty &&
+        !previousPath.startsWith('http://') &&
+        !previousPath.startsWith('https://')) {
+      ResizeImage.resizeIfNeeded(
+        440,
+        null,
+        FileImage(File(previousPath)),
+      ).evict();
+    }
+    setState(() {
+      _resolvedPath = null;
+      _coverFailed = false;
+      _failedPath = null;
+    });
+    _loadFile(widget.drama);
+  }
+
   @override
   void dispose() {
+    CoverCacheEpoch.version.removeListener(_onCacheEpochChanged);
     widget.repository.catalogUpdates.removeListener(_metadataChanged);
     super.dispose();
   }

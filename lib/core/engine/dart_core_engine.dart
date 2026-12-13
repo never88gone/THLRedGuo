@@ -483,6 +483,10 @@ class DartCoreEngine {
       case 'storage':
         await _ensureDirectories();
         return await _downloadManager.storage();
+      case 'clearCache':
+        _clearCatalogCache();
+        _spiderPool.clearTransientCaches();
+        return {'ok': true};
       case 'moveDownloads':
         await _ensureDirectories();
         final requested = input['directory'] as String? ?? '';

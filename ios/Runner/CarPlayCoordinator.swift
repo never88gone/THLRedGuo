@@ -122,12 +122,28 @@ struct CarPlayEpisodeItem: Equatable {
   }
 }
 
+struct CarPlayCategoryItem: Equatable {
+  let id: String
+  let name: String
+
+  init?(dict: [String: Any]) {
+    let rawName = (dict["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !rawName.isEmpty else { return nil }
+    self.id = (dict["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    self.name = rawName
+  }
+}
+
 struct CarPlayDashboardPayload {
   var ready: Bool = false
   var locked: Bool = false
   var sourceName: String = "糖葫芦Haw"
   var history: [CarPlayWatchItem] = []
   var recommendations: [CarPlayDramaItem] = []
+  var recommendPage: Int = 1
+  var recommendHasMore: Bool = false
+  var recommendCategory: String = ""
+  var categories: [CarPlayCategoryItem] = []
   var favorites: [CarPlayDramaItem] = []
   var offlineDramas: [CarPlayOfflineItem] = []
 
@@ -140,6 +156,10 @@ struct CarPlayDashboardPayload {
     self.sourceName = source.isEmpty ? "糖葫芦Haw" : source
     self.history = (dict["history"] as? [[String: Any]] ?? []).compactMap(CarPlayWatchItem.init)
     self.recommendations = (dict["recommendations"] as? [[String: Any]] ?? []).compactMap(CarPlayDramaItem.init)
+    self.recommendPage = max(1, (dict["recommendPage"] as? NSNumber)?.intValue ?? 1)
+    self.recommendHasMore = (dict["recommendHasMore"] as? Bool) ?? false
+    self.recommendCategory = (dict["recommendCategory"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    self.categories = (dict["categories"] as? [[String: Any]] ?? []).compactMap(CarPlayCategoryItem.init)
     self.favorites = (dict["favorites"] as? [[String: Any]] ?? []).compactMap(CarPlayDramaItem.init)
     self.offlineDramas = (dict["offlineDramas"] as? [[String: Any]] ?? []).compactMap(CarPlayOfflineItem.init)
   }
@@ -274,6 +294,12 @@ final class CarPlayCoverLoader {
 
   private init() {
     cache.countLimit = 96
+  }
+
+  func clearCache() {
+    cache.removeAllObjects()
+    failed.removeAll()
+    session.configuration.urlCache?.removeAllCachedResponses()
   }
 
   func cachedImage(for rawCover: String, requestIfMissing: Bool = true) -> UIImage? {
@@ -698,8 +724,10 @@ final class CarPlayLocalProxyResourceLoader: NSObject, AVAssetResourceLoaderDele
 }
 
 @MainActor
-final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate {
+final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate, CPInterfaceControllerDelegate {
   static let shared = CarPlayCoordinator()
+
+  var onRequestSessionConfigurationRefresh: (() -> Void)?
 
   private var channel: FlutterMethodChannel?
   private weak var scene: CPTemplateApplicationScene?
@@ -713,6 +741,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private weak var activeEpisodeListTemplate: CPListTemplate?
   private var activeDetailDrama: CarPlayDramaItem?
   private var activeDetailEpisodes: [CarPlayEpisodeItem] = []
+  private var activeDetailPayload: CarPlayDramaDetailPayload?
+  private var activeDetailOfflineOnly: Bool = false
 
   private var dashboard = CarPlayDashboardPayload()
   private var isFetchingDashboard = false
@@ -721,6 +751,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var dashboardRetryCount = 0
   private var dashboardFetchGeneration = 0
   private var dashboardFetchTimeoutTask: Task<Void, Never>?
+  private var recommendPage: Int = 1
+  private var recommendCategory: String = ""
+  private var isLoadingRecommendPage = false
+  private var recommendPageTicket: UInt64 = 0
 
   private var player: AVPlayer?
   private var nowPlayingSessionStorage: AnyObject?
@@ -735,6 +769,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var itemStatusObservation: NSKeyValueObservation?
   private var itemEndObserver: NSObjectProtocol?
   private var audioInterruptionObserver: NSObjectProtocol?
+  private var appBecomeActiveObserver: NSObjectProtocol?
 
   private var currentDrama: CarPlayDramaItem?
   private var currentEpisodeNumber: Int = 0
@@ -797,6 +832,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     dashboardRetryTask?.cancel()
     dashboardRetryTask = nil
     dashboardRetryCount = 0
+    isLoadingRecommendPage = false
+    recommendPageTicket &+= 1
   }
 
   private func buildDiagnosticsState() -> [String: Any] {
@@ -837,6 +874,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     payload["recommendUsingCardRow"] = recIsCard
     payload["historyUsingCardRow"] = histIsCard
     payload["recommendCount"] = dashboard.recommendations.count
+    payload["recommendPage"] = dashboard.recommendPage
+    payload["recommendHasMore"] = dashboard.recommendHasMore
+    payload["recommendCategory"] = dashboard.recommendCategory
+    payload["categoryCount"] = dashboard.categories.count
     payload["historyCount"] = dashboard.history.count
     payload["favoritesCount"] = dashboard.favorites.count
     payload["offlineCount"] = dashboard.offlineDramas.count
@@ -943,8 +984,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   ) {
     self.scene = scene
     self.interfaceController = interfaceController
+    self.interfaceController?.delegate = self
     self.sessionConfiguration = sessionConfiguration
 
+    observeAppBecomingActiveIfNeeded()
     configureNowPlayingTemplate()
     setupRootTemplates(on: interfaceController)
 
@@ -968,6 +1011,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       CPNowPlayingTemplate.shared.remove(self)
       nowPlayingObserverAdded = false
     }
+    if let obs = appBecomeActiveObserver {
+      NotificationCenter.default.removeObserver(obs)
+      appBecomeActiveObserver = nil
+    }
+    self.interfaceController?.delegate = nil
     self.scene = nil
     self.interfaceController = nil
     self.sessionConfiguration = nil
@@ -976,12 +1024,26 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     self.recommendTemplate = nil
     self.libraryTemplate = nil
     self.activeEpisodeListTemplate = nil
+    self.activeDetailDrama = nil
+    self.activeDetailEpisodes = []
+    self.activeDetailPayload = nil
+    self.activeDetailOfflineOnly = false
+    if player == nil {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 
   func handleSessionConfigurationChanged(_ configuration: CPSessionConfiguration) {
+    let previousSupportsVideo = supportsVideoPlayback
     self.sessionConfiguration = configuration
     guard isConnected else { return }
     applyDashboardToTemplates()
+    refreshActiveDetailTemplateIfNeeded()
+    if !previousSupportsVideo && supportsVideoPlayback,
+       let controller = interfaceController,
+       controller.topTemplate === CPNowPlayingTemplate.shared {
+      controller.popTemplate(animated: true) { _, _ in }
+    }
   }
 
   private func configureNowPlayingTemplate() {
@@ -1073,18 +1135,19 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if let icon = UIImage(systemName: "arrow.clockwise") {
       return CPBarButton(image: icon) { [weak self] _ in
         Task { @MainActor in
-          self?.refreshDashboard()
+          self?.refreshDashboard(force: true)
         }
       }
     }
     return CPBarButton(title: "刷新") { [weak self] _ in
       Task { @MainActor in
-        self?.refreshDashboard()
+        self?.refreshDashboard(force: true)
       }
     }
   }
 
-  func refreshDashboard() {
+  func refreshDashboard(force: Bool = false) {
+    onRequestSessionConfigurationRefresh?()
     guard !isFetchingDashboard else { return }
     guard let channel else {
       pendingRefreshAfterBind = true
@@ -1094,6 +1157,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
     isFetchingDashboard = true
     let generation = dashboardFetchGeneration
+    let args: [String: Any] = [
+      "page": recommendPage,
+      "category": recommendCategory,
+      "force": force,
+    ]
     dashboardFetchTimeoutTask?.cancel()
     dashboardFetchTimeoutTask = Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 8_000_000_000)
@@ -1103,14 +1171,19 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       self.dashboardFetchTimeoutTask = nil
       self.scheduleDashboardRetry()
     }
-    channel.invokeMethod("getDashboard", arguments: nil) { [weak self] response in
+    channel.invokeMethod("getDashboard", arguments: args) { [weak self] response in
       Task { @MainActor in
         guard let self, self.dashboardFetchGeneration == generation else { return }
         self.isFetchingDashboard = false
         self.dashboardFetchTimeoutTask?.cancel()
         self.dashboardFetchTimeoutTask = nil
         if let dict = response as? [String: Any] {
-          self.dashboard = CarPlayDashboardPayload(dict: dict)
+          let payload = CarPlayDashboardPayload(dict: dict)
+          self.dashboard = payload
+          if payload.ready && !payload.locked {
+            self.recommendPage = payload.recommendPage
+            self.recommendCategory = payload.recommendCategory
+          }
           self.applyDashboardToTemplates()
           if !self.dashboard.ready && !self.dashboard.locked {
             self.scheduleDashboardRetry()
@@ -1167,14 +1240,16 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
 
     let maxItems = max(6, Int(CPListTemplate.maximumItemCount))
+    let maxSections = max(1, Int(CPListTemplate.maximumSectionCount))
+    let cardsPerRow = max(2, min(4, Int(CPMaximumNumberOfGridImages)))
     let videoBadge = supportsVideoPlayback ? "驻车视频模式" : "兼容车载播放"
 
-    // 1. 继续观看（海报卡片网格）
+    // 1. 继续观看（海报卡片网格 + 查看全部记录分页入口）
     if dashboard.history.isEmpty {
       let empty = makePlaceholderItem(title: "暂无观看记录", subtitle: "可在「推荐」或「片库」点选短剧卡片开始观看（\(videoBadge)）")
       historyTemplate?.updateSections([CPListSection(items: [empty])])
     } else {
-      let entries = dashboard.history.prefix(12).enumerated().map { idx, entry -> CarPlayCardEntry in
+      let allHistoryEntries = dashboard.history.enumerated().map { idx, entry -> CarPlayCardEntry in
         let isCurrent = currentDrama?.id == entry.drama.id && currentEpisodeNumber == entry.episode
         let badge = isCurrent && (player?.timeControlStatus == .playing)
           ? "播放中"
@@ -1198,21 +1273,105 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           )
         }
       }
-      historyTemplate?.updateSections([
-        makePosterCardSection(
-          sectionHeader: "继续观看 · \(videoBadge)",
-          entries: entries,
-          maxRowsBudget: maxItems
-        )
-      ])
+      let historyCanOverflow = allHistoryEntries.count > (maxItems * cardsPerRow)
+      let historyRowsBudget = max(1, historyCanOverflow && maxSections > 1 ? maxItems - 1 : maxItems)
+      let historyResult = makePosterCardSection(
+        sectionHeader: "继续观看 · \(videoBadge)",
+        entries: allHistoryEntries,
+        maxRowsBudget: historyRowsBudget
+      )
+      var historySections: [CPListSection] = [historyResult.section]
+      if historyResult.shownCount < allHistoryEntries.count && maxSections > 1 {
+        let moreItem = makeActionItem(
+          title: "查看全部观看记录（共 \(allHistoryEntries.count) 部）",
+          subtitle: "当前卡片展示前 \(historyResult.shownCount) 部，点击继续浏览更多",
+          symbolName: "list.bullet.rectangle.fill",
+          accentIndex: 2
+        ) { [weak self] completion in
+          self?.openPaginatedDramaList(
+            title: "全部观看记录",
+            entries: allHistoryEntries.map {
+              CarPlayPaginatedEntry(
+                drama: $0.drama,
+                subtitle: $0.subtitle,
+                offlineOnly: false,
+                onSelect: $0.onSelect
+              )
+            },
+            completion: completion
+          )
+        }
+        historySections.append(CPListSection(items: [moreItem], header: nil, sectionIndexTitle: nil))
+      }
+      historyTemplate?.updateSections(Array(historySections.prefix(maxSections)))
     }
 
-    // 2. 推荐短剧（海报卡片网格）
-    if dashboard.recommendations.isEmpty {
-      let empty = makePlaceholderItem(title: "暂无推荐内容", subtitle: "点击右上角刷新按钮重试")
-      recommendTemplate?.updateSections([CPListSection(items: [empty])])
+    // 2. 推荐短剧（多行海报卡片网格 + 分页翻页 + 分类筛选）
+    let activeCatName = activeRecommendCategoryName()
+    let recHeader = "\(dashboard.sourceName) · \(activeCatName) · 第 \(dashboard.recommendPage) 页"
+    var recActions: [CPListItem] = []
+    if isLoadingRecommendPage {
+      recActions.append(
+        makePlaceholderItem(title: "正在加载第 \(recommendPage) 页…", subtitle: "请稍候")
+      )
     } else {
-      let entries = dashboard.recommendations.prefix(16).enumerated().map { idx, drama -> CarPlayCardEntry in
+      if dashboard.recommendHasMore {
+        let nextPage = dashboard.recommendPage + 1
+        recActions.append(
+          makeActionItem(
+            title: "换一批 · 下一页（第 \(nextPage) 页）",
+            subtitle: "加载更多「\(activeCatName)」短剧",
+            symbolName: "arrow.right.circle.fill",
+            accentIndex: 0
+          ) { [weak self] completion in
+            self?.loadRecommendationsPage(page: nextPage, category: self?.recommendCategory ?? "", force: false, completion: completion)
+          }
+        )
+      }
+      if dashboard.recommendPage > 1 {
+        let prevPage = dashboard.recommendPage - 1
+        recActions.append(
+          makeActionItem(
+            title: "上一页（第 \(prevPage) 页）",
+            subtitle: "返回查看前一批推荐剧集",
+            symbolName: "arrow.left.circle.fill",
+            accentIndex: 1
+          ) { [weak self] completion in
+            self?.loadRecommendationsPage(page: prevPage, category: self?.recommendCategory ?? "", force: false, completion: completion)
+          }
+        )
+      }
+      if dashboard.categories.count > 1 {
+        recActions.append(
+          makeActionItem(
+            title: "切换分类 · \(activeCatName)",
+            subtitle: "共有 \(dashboard.categories.count) 个分类频道可选",
+            symbolName: "line.3.horizontal.decrease.circle.fill",
+            accentIndex: 3
+          ) { [weak self] completion in
+            self?.openCategoryPickerTemplate(completion: completion)
+          }
+        )
+      }
+    }
+
+    if dashboard.recommendations.isEmpty {
+      var sections: [CPListSection] = [
+        CPListSection(
+          items: [
+            makePlaceholderItem(
+              title: isLoadingRecommendPage ? "正在加载推荐内容…" : "本页暂无推荐内容",
+              subtitle: isLoadingRecommendPage ? "请稍候" : "可切换分类或点击右上角刷新重试"
+            )
+          ]
+        )
+      ]
+      if !recActions.isEmpty && maxSections > 1 {
+        sections.append(CPListSection(items: Array(recActions.prefix(max(1, maxItems - 1))), header: "分页与筛选", sectionIndexTitle: nil))
+      }
+      recommendTemplate?.updateSections(Array(sections.prefix(maxSections)))
+    } else {
+      let recEntries = dashboard.recommendations.enumerated().map { idx, drama -> CarPlayCardEntry in
         let isCurrent = (currentDrama?.id == drama.id) && (player?.timeControlStatus == .playing)
         let badge = isCurrent ? "播放中" : (drama.category.isEmpty ? "热播" : drama.category)
         return CarPlayCardEntry(
@@ -1229,20 +1388,59 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           self?.openDramaDetail(drama: drama, offlineOnly: false, completion: completion)
         }
       }
-      recommendTemplate?.updateSections([
-        makePosterCardSection(
-          sectionHeader: "\(dashboard.sourceName) · 热门短剧卡片",
-          entries: entries,
-          maxRowsBudget: maxItems
+
+      let reservedForAllEntry = recEntries.count > ((max(1, maxItems - recActions.count - 1)) * cardsPerRow) ? 1 : 0
+      let recCardBudget = max(1, maxItems - recActions.count - reservedForAllEntry)
+      let recResult = makePosterCardSection(
+        sectionHeader: recHeader,
+        entries: recEntries,
+        maxRowsBudget: recCardBudget
+      )
+
+      if recResult.shownCount < recEntries.count {
+        let remainingCount = recEntries.count - recResult.shownCount
+        recActions.append(
+          makeActionItem(
+            title: "本页更多清单（还有 \(remainingCount) 部）",
+            subtitle: "本页共 \(recEntries.count) 部短剧，点击列表分页查看",
+            symbolName: "square.grid.2x2.fill",
+            accentIndex: 4
+          ) { [weak self] completion in
+            self?.openPaginatedDramaList(
+              title: "第 \(self?.dashboard.recommendPage ?? 1) 页全部短剧",
+              entries: recEntries.map {
+                CarPlayPaginatedEntry(
+                  drama: $0.drama,
+                  subtitle: $0.subtitle,
+                  offlineOnly: false,
+                  onSelect: $0.onSelect
+                )
+              },
+              completion: completion
+            )
+          }
         )
-      ])
+      }
+
+      var recSections: [CPListSection] = [recResult.section]
+      let remainingItemBudget = max(0, maxItems - recResult.section.items.count)
+      if !recActions.isEmpty && remainingItemBudget > 0 && maxSections > 1 {
+        recSections.append(
+          CPListSection(
+            items: Array(recActions.prefix(remainingItemBudget)),
+            header: "翻页与筛选",
+            sectionIndexTitle: nil
+          )
+        )
+      }
+      recommendTemplate?.updateSections(Array(recSections.prefix(maxSections)))
     }
 
-    // 3. 收藏与离线（双卡片分区）
+    // 3. 收藏与离线（双卡片分区 + 查看全部入口）
     var librarySections: [CPListSection] = []
-    var remainingRows = maxItems
-    if !dashboard.offlineDramas.isEmpty {
-      let offlineEntries = dashboard.offlineDramas.prefix(12).enumerated().map { idx, off -> CarPlayCardEntry in
+    var remainingItems = maxItems
+    if !dashboard.offlineDramas.isEmpty && remainingItems > 0 {
+      let offlineEntries = dashboard.offlineDramas.enumerated().map { idx, off -> CarPlayCardEntry in
         CarPlayCardEntry(
           drama: off.drama,
           title: off.drama.title,
@@ -1257,18 +1455,44 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           self?.openDramaDetail(drama: off.drama, offlineOnly: true, completion: completion)
         }
       }
-      let rowBudget = max(1, dashboard.favorites.isEmpty ? remainingRows : remainingRows / 2)
-      let section = makePosterCardSection(
+      let reserveForFav = dashboard.favorites.isEmpty ? 0 : 2
+      let maxOfflineBudget = max(1, remainingItems - reserveForFav)
+      let offlineMayOverflow = offlineEntries.count > (maxOfflineBudget * cardsPerRow)
+      let offlineRowBudget = max(1, offlineMayOverflow ? maxOfflineBudget - 1 : maxOfflineBudget)
+      let offlineResult = makePosterCardSection(
         sectionHeader: "已下载离线视频",
         entries: offlineEntries,
-        maxRowsBudget: rowBudget
+        maxRowsBudget: offlineRowBudget
       )
-      remainingRows -= section.items.count
-      librarySections.append(section)
+      var offlineItems: [CPListTemplateItem] = offlineResult.section.items
+      if offlineResult.shownCount < offlineEntries.count && (remainingItems - offlineItems.count - reserveForFav) > 0 {
+        let moreOffline = makeActionItem(
+          title: "查看全部离线视频（共 \(offlineEntries.count) 部）",
+          subtitle: "卡片已展示前 \(offlineResult.shownCount) 部",
+          symbolName: "arrow.down.circle.fill",
+          accentIndex: 5
+        ) { [weak self] completion in
+          self?.openPaginatedDramaList(
+            title: "全部离线视频",
+            entries: offlineEntries.map {
+              CarPlayPaginatedEntry(
+                drama: $0.drama,
+                subtitle: $0.subtitle,
+                offlineOnly: true,
+                onSelect: $0.onSelect
+              )
+            },
+            completion: completion
+          )
+        }
+        offlineItems.append(moreOffline)
+      }
+      remainingItems -= offlineItems.count
+      librarySections.append(CPListSection(items: offlineItems, header: nil, sectionIndexTitle: nil))
     }
 
-    if !dashboard.favorites.isEmpty && remainingRows > 0 {
-      let favEntries = dashboard.favorites.prefix(12).enumerated().map { idx, drama -> CarPlayCardEntry in
+    if !dashboard.favorites.isEmpty && remainingItems > 0 && librarySections.count < maxSections {
+      let favEntries = dashboard.favorites.enumerated().map { idx, drama -> CarPlayCardEntry in
         CarPlayCardEntry(
           drama: drama,
           title: drama.title,
@@ -1283,13 +1507,37 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           self?.openDramaDetail(drama: drama, offlineOnly: false, completion: completion)
         }
       }
-      librarySections.append(
-        makePosterCardSection(
-          sectionHeader: "我的收藏",
-          entries: favEntries,
-          maxRowsBudget: max(1, remainingRows)
-        )
+      let favMayOverflow = favEntries.count > (remainingItems * cardsPerRow)
+      let favRowBudget = max(1, favMayOverflow && remainingItems > 1 ? remainingItems - 1 : remainingItems)
+      let favResult = makePosterCardSection(
+        sectionHeader: "我的收藏",
+        entries: favEntries,
+        maxRowsBudget: favRowBudget
       )
+      var favItems: [CPListTemplateItem] = favResult.section.items
+      if favResult.shownCount < favEntries.count && (remainingItems - favItems.count) > 0 {
+        let moreFav = makeActionItem(
+          title: "查看全部收藏（共 \(favEntries.count) 部）",
+          subtitle: "卡片已展示前 \(favResult.shownCount) 部",
+          symbolName: "heart.fill",
+          accentIndex: 1
+        ) { [weak self] completion in
+          self?.openPaginatedDramaList(
+            title: "全部收藏剧集",
+            entries: favEntries.map {
+              CarPlayPaginatedEntry(
+                drama: $0.drama,
+                subtitle: $0.subtitle,
+                offlineOnly: false,
+                onSelect: $0.onSelect
+              )
+            },
+            completion: completion
+          )
+        }
+        favItems.append(moreFav)
+      }
+      librarySections.append(CPListSection(items: favItems, header: nil, sectionIndexTitle: nil))
     }
 
     if librarySections.isEmpty {
@@ -1297,7 +1545,224 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         makePlaceholderItem(title: "暂无离线或收藏剧集", subtitle: "在手机端收藏或下载的短剧会自动以海报卡片同步到此处")
       ]))
     }
-    libraryTemplate?.updateSections(librarySections)
+    libraryTemplate?.updateSections(Array(librarySections.prefix(maxSections)))
+  }
+
+  private struct CarPlayPosterSectionResult {
+    let section: CPListSection
+    let shownCount: Int
+  }
+
+  private struct CarPlayPaginatedEntry {
+    let drama: CarPlayDramaItem
+    let subtitle: String
+    let offlineOnly: Bool
+    let onSelect: (@escaping () -> Void) -> Void
+  }
+
+  private func activeRecommendCategoryName() -> String {
+    if let matched = dashboard.categories.first(where: { $0.id == dashboard.recommendCategory }) {
+      return matched.name
+    }
+    return dashboard.recommendCategory.isEmpty ? "全部" : dashboard.recommendCategory
+  }
+
+  private func loadRecommendationsPage(
+    page: Int,
+    category: String,
+    force: Bool,
+    completion: @escaping () -> Void
+  ) {
+    let safePage = max(1, page)
+    let cleanCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let channel else {
+      completion()
+      return
+    }
+    recommendPage = safePage
+    recommendCategory = cleanCategory
+    isLoadingRecommendPage = true
+    recommendPageTicket &+= 1
+    let ticket = recommendPageTicket
+    applyDashboardToTemplates()
+    completion()
+
+    let args: [String: Any] = [
+      "page": safePage,
+      "category": cleanCategory,
+      "force": force,
+    ]
+    channel.invokeMethod("loadRecommendationsPage", arguments: args) { [weak self] response in
+      Task { @MainActor in
+        guard let self, self.recommendPageTicket == ticket else { return }
+        self.isLoadingRecommendPage = false
+        if let dict = response as? [String: Any] {
+          let items = (dict["items"] as? [[String: Any]] ?? []).compactMap(CarPlayDramaItem.init)
+          let loadedPage = max(1, (dict["page"] as? NSNumber)?.intValue ?? safePage)
+          let hasMore = (dict["hasMore"] as? Bool) ?? false
+          let loadedCat = (dict["category"] as? String ?? cleanCategory).trimmingCharacters(in: .whitespacesAndNewlines)
+          let cats = (dict["categories"] as? [[String: Any]] ?? []).compactMap(CarPlayCategoryItem.init)
+
+          self.dashboard.recommendations = items
+          self.dashboard.recommendPage = loadedPage
+          self.dashboard.recommendHasMore = hasMore
+          self.dashboard.recommendCategory = loadedCat
+          if !cats.isEmpty {
+            self.dashboard.categories = cats
+          }
+          self.recommendPage = loadedPage
+          self.recommendCategory = loadedCat
+          self.applyDashboardToTemplates()
+        } else if let err = response as? FlutterError {
+          self.applyDashboardToTemplates()
+          self.presentAlert(title: "翻页失败", message: err.message ?? "请稍后重试")
+        } else {
+          self.applyDashboardToTemplates()
+        }
+      }
+    }
+  }
+
+  private func openCategoryPickerTemplate(completion: @escaping () -> Void) {
+    guard let controller = interfaceController else {
+      completion()
+      return
+    }
+    let categories = dashboard.categories.isEmpty
+      ? [CarPlayCategoryItem(dict: ["id": "", "name": "全部"])].compactMap { $0 }
+      : dashboard.categories
+    let maxItems = max(6, Int(CPListTemplate.maximumItemCount))
+    let items: [CPListItem] = categories.prefix(maxItems).enumerated().map { idx, cat in
+      let isSelected = cat.id == recommendCategory
+      let badge = CarPlayArtworkFactory.makeBadgeImage(
+        symbolName: isSelected ? "checkmark.circle.fill" : "tag.fill",
+        size: CPListItem.maximumImageSize,
+        scale: carDisplayScale,
+        accentIndex: idx
+      )
+      let item = CPListItem(
+        text: cat.name,
+        detailText: isSelected ? "当前选中频道" : "点击切换到此频道",
+        image: badge,
+        accessoryImage: nil,
+        accessoryType: isSelected ? .none : .disclosureIndicator
+      )
+      item.handler = { [weak self] _, itemCompletion in
+        Task { @MainActor in
+          guard let self else {
+            itemCompletion()
+            return
+          }
+          controller.popTemplate(animated: true) { _, _ in }
+          self.loadRecommendationsPage(page: 1, category: cat.id, force: true, completion: itemCompletion)
+        }
+      }
+      return item
+    }
+    let picker = CPListTemplate(title: "选择推荐分类", sections: [CPListSection(items: items)])
+    if #available(iOS 18.4, *) {
+      picker.showsSpinnerWhileEmpty = false
+    }
+    controller.pushTemplate(picker, animated: true) { _, _ in
+      completion()
+    }
+  }
+
+  private func openPaginatedDramaList(
+    title: String,
+    entries: [CarPlayPaginatedEntry],
+    startIndex: Int = 0,
+    completion: @escaping () -> Void
+  ) {
+    guard let controller = interfaceController, startIndex < entries.count else {
+      completion()
+      return
+    }
+    let maxItems = max(6, Int(CPListTemplate.maximumItemCount))
+    let remaining = entries.count - startIndex
+    let hasMoreSlice = remaining > maxItems
+    let sliceLimit = hasMoreSlice ? max(1, maxItems - 1) : remaining
+    let endIndex = min(startIndex + sliceLimit, entries.count)
+
+    var items: [CPListItem] = (startIndex..<endIndex).map { idx in
+      let entry = entries[idx]
+      let badge = CarPlayArtworkFactory.makeBadgeImage(
+        symbolName: entry.offlineOnly ? "arrow.down.circle.fill" : "film.stack.fill",
+        size: CPListItem.maximumImageSize,
+        scale: carDisplayScale,
+        accentIndex: idx
+      )
+      let item = CPListItem(
+        text: entry.drama.title,
+        detailText: entry.subtitle,
+        image: badge,
+        accessoryImage: nil,
+        accessoryType: .disclosureIndicator
+      )
+      item.isPlaying = (currentDrama?.id == entry.drama.id) && (player?.timeControlStatus == .playing)
+      item.handler = { _, itemCompletion in
+        Task { @MainActor in
+          entry.onSelect(itemCompletion)
+        }
+      }
+      return item
+    }
+
+    if hasMoreSlice {
+      let leftCount = entries.count - endIndex
+      items.append(
+        makeActionItem(
+          title: "下一页（还有 \(leftCount) 部）",
+          subtitle: "点击浏览第 \(endIndex + 1)–\(min(endIndex + sliceLimit, entries.count)) 部",
+          symbolName: "chevron.right.circle.fill",
+          accentIndex: 0
+        ) { [weak self] nextCompletion in
+          self?.openPaginatedDramaList(
+            title: title,
+            entries: entries,
+            startIndex: endIndex,
+            completion: nextCompletion
+          )
+        }
+      )
+    }
+
+    let pageLabel = startIndex == 0 ? title : "\(title)（第 \(startIndex + 1)–\(endIndex) 部）"
+    let listTemplate = CPListTemplate(title: pageLabel, sections: [CPListSection(items: items)])
+    if #available(iOS 18.4, *) {
+      listTemplate.showsSpinnerWhileEmpty = false
+    }
+    controller.pushTemplate(listTemplate, animated: true) { _, _ in
+      completion()
+    }
+  }
+
+  private func makeActionItem(
+    title: String,
+    subtitle: String,
+    symbolName: String,
+    accentIndex: Int,
+    onSelect: @escaping (@escaping () -> Void) -> Void
+  ) -> CPListItem {
+    let icon = CarPlayArtworkFactory.makeBadgeImage(
+      symbolName: symbolName,
+      size: CPListItem.maximumImageSize,
+      scale: carDisplayScale,
+      accentIndex: accentIndex
+    )
+    let item = CPListItem(
+      text: title,
+      detailText: subtitle,
+      image: icon,
+      accessoryImage: nil,
+      accessoryType: .disclosureIndicator
+    )
+    item.handler = { _, completion in
+      Task { @MainActor in
+        onSelect(completion)
+      }
+    }
+    return item
   }
 
   private struct CarPlayCardEntry {
@@ -1320,77 +1785,75 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
     guard isConnected, dashboard.ready, !dashboard.locked else { return }
     applyDashboardToTemplates()
+    if activeDetailDrama?.cover == coverKey {
+      refreshActiveDetailTemplateIfNeeded()
+    }
   }
 
   private func makePosterCardSection(
     sectionHeader: String,
     entries: [CarPlayCardEntry],
     maxRowsBudget: Int
-  ) -> CPListSection {
-    if #available(iOS 26.0, *) {
-      let cardSize = CPListImageRowItemCardElement.maximumFullHeightImageSize
-      let cardElements = entries.map { entry -> CPListImageRowItemCardElement in
-        let cover = CarPlayCoverLoader.shared.cachedImage(for: entry.drama.cover)
-        let poster = CarPlayArtworkFactory.makePosterCardImage(
-          cover: cover,
-          title: entry.title,
-          badgeText: entry.badge,
-          footerText: nil,
-          size: cardSize,
-          scale: carDisplayScale,
-          accentIndex: entry.accentIndex
-        )
-        let card = CPListImageRowItemCardElement(
-          image: poster,
-          showsImageFullHeight: true,
-          title: entry.title,
-          subtitle: entry.subtitle,
-          tintColor: CarPlayArtworkFactory.cardTintColor(accentIndex: entry.accentIndex)
-        )
-        if #available(iOS 26.4, *), entry.directVideoPlay {
-          let isPlayingNow = entry.isCurrentPlaying && (player?.timeControlStatus == .playing)
-          let isFinished = entry.duration > 1 && entry.position >= entry.duration - 1
-          let action: CPPlaybackConfiguration.Action = isPlayingNow ? .pause : (isFinished ? .replay : .play)
-          card.playbackConfiguration = CPPlaybackConfiguration(
-            preferredPresentation: .video,
-            playbackAction: action,
-            elapsedTime: CMTime(seconds: max(0, entry.position), preferredTimescale: 600),
-            duration: CMTime(seconds: max(0, entry.duration), preferredTimescale: 600)
-          )
-        }
-        return card
-      }
-      let rowItem = CPListImageRowItem(
-        text: sectionHeader,
-        cardElements: cardElements,
-        allowsMultipleLines: true
-      )
-      rowItem.listImageRowHandler = { _, index, completion in
-        Task { @MainActor in
-          guard index >= 0 && index < entries.count else {
-            completion()
-            return
-          }
-          entries[index].onSelect(completion)
-        }
-      }
-      rowItem.handler = { _, completion in
-        Task { @MainActor in
-          guard let first = entries.first else {
-            completion()
-            return
-          }
-          first.onSelect(completion)
-        }
-      }
-      return CPListSection(items: [rowItem], header: nil, sectionIndexTitle: nil)
-    }
-
+  ) -> CarPlayPosterSectionResult {
     let perRow = max(2, min(4, Int(CPMaximumNumberOfGridImages)))
-    let gridSize = CPListImageRowItem.maximumImageSize
+    let rowLimit = max(1, maxRowsBudget)
     var rowItems: [CPListImageRowItem] = []
     var start = 0
-    while start < entries.count && rowItems.count < max(1, maxRowsBudget) {
+
+    if #available(iOS 26.0, *) {
+      let cardSize = CPListImageRowItemCardElement.maximumFullHeightImageSize
+      while start < entries.count && rowItems.count < rowLimit {
+        let end = min(start + perRow, entries.count)
+        let slice = Array(entries[start..<end])
+        let cardElements = slice.map { entry -> CPListImageRowItemCardElement in
+          let cover = CarPlayCoverLoader.shared.cachedImage(for: entry.drama.cover)
+          let poster = CarPlayArtworkFactory.makePosterCardImage(
+            cover: cover,
+            title: entry.title,
+            badgeText: entry.badge,
+            footerText: nil,
+            size: cardSize,
+            scale: carDisplayScale,
+            accentIndex: entry.accentIndex
+          )
+          let card = CPListImageRowItemCardElement(
+            image: poster,
+            showsImageFullHeight: true,
+            title: entry.title,
+            subtitle: entry.subtitle,
+            tintColor: CarPlayArtworkFactory.cardTintColor(accentIndex: entry.accentIndex)
+          )
+          if #available(iOS 26.4, *), entry.directVideoPlay {
+            let isPlayingNow = entry.isCurrentPlaying && (player?.timeControlStatus == .playing)
+            let isFinished = entry.duration > 1 && entry.position >= entry.duration - 1
+            let action: CPPlaybackConfiguration.Action = isPlayingNow ? .pause : (isFinished ? .replay : .play)
+            card.playbackConfiguration = CPPlaybackConfiguration(
+              preferredPresentation: .video,
+              playbackAction: action,
+              elapsedTime: CMTime(seconds: max(0, entry.position), preferredTimescale: 600),
+              duration: CMTime(seconds: max(0, entry.duration), preferredTimescale: 600)
+            )
+          }
+          return card
+        }
+        let rowTitle = start == 0 ? sectionHeader : ""
+        let rowItem = CPListImageRowItem(
+          text: rowTitle,
+          cardElements: cardElements,
+          allowsMultipleLines: true
+        )
+        attachCardHandlers(to: rowItem, slice: slice)
+        rowItems.append(rowItem)
+        start = end
+      }
+      return CarPlayPosterSectionResult(
+        section: CPListSection(items: rowItems, header: nil, sectionIndexTitle: nil),
+        shownCount: start
+      )
+    }
+
+    let gridSize = CPListImageRowItem.maximumImageSize
+    while start < entries.count && rowItems.count < rowLimit {
       let end = min(start + perRow, entries.count)
       let slice = Array(entries[start..<end])
       let images = slice.map { entry -> UIImage in
@@ -1413,28 +1876,35 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       } else {
         row = CPListImageRowItem(text: rowTitle, images: images)
       }
-      row.listImageRowHandler = { _, index, completion in
-        Task { @MainActor in
-          guard index >= 0 && index < slice.count else {
-            completion()
-            return
-          }
-          slice[index].onSelect(completion)
-        }
-      }
-      row.handler = { _, completion in
-        Task { @MainActor in
-          guard let first = slice.first else {
-            completion()
-            return
-          }
-          first.onSelect(completion)
-        }
-      }
+      attachCardHandlers(to: row, slice: slice)
       rowItems.append(row)
       start = end
     }
-    return CPListSection(items: rowItems, header: nil, sectionIndexTitle: nil)
+    return CarPlayPosterSectionResult(
+      section: CPListSection(items: rowItems, header: nil, sectionIndexTitle: nil),
+      shownCount: start
+    )
+  }
+
+  private func attachCardHandlers(to rowItem: CPListImageRowItem, slice: [CarPlayCardEntry]) {
+    rowItem.listImageRowHandler = { _, index, completion in
+      Task { @MainActor in
+        guard index >= 0 && index < slice.count else {
+          completion()
+          return
+        }
+        slice[index].onSelect(completion)
+      }
+    }
+    rowItem.handler = { _, completion in
+      Task { @MainActor in
+        guard let first = slice.first else {
+          completion()
+          return
+        }
+        first.onSelect(completion)
+      }
+    }
   }
 
   private func makeDramaNavigationItem(
@@ -1622,6 +2092,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         }
         self.activeDetailDrama = detail.drama
         self.activeDetailEpisodes = detail.episodes
+        self.activeDetailPayload = detail
+        self.activeDetailOfflineOnly = offlineOnly
         let listTemplate = self.buildDramaDetailTemplate(detail: detail, offlineOnly: offlineOnly)
         self.activeEpisodeListTemplate = listTemplate
         controller.pushTemplate(listTemplate, animated: true) { _, _ in }
@@ -1629,10 +2101,38 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
   }
 
+  private func refreshActiveDetailTemplateIfNeeded() {
+    guard isConnected,
+          let listTemplate = activeEpisodeListTemplate,
+          let detail = activeDetailPayload,
+          let controller = interfaceController,
+          controller.templates.contains(where: { $0 === listTemplate }) else {
+      return
+    }
+    listTemplate.updateSections(
+      buildDramaDetailSections(detail: detail, offlineOnly: activeDetailOfflineOnly)
+    )
+    if #available(iOS 26.4, *) {
+      listTemplate.listHeader = buildDramaDetailHeader(detail: detail, offlineOnly: activeDetailOfflineOnly)
+    }
+  }
+
   private func buildDramaDetailTemplate(
     detail: CarPlayDramaDetailPayload,
     offlineOnly: Bool
   ) -> CPListTemplate {
+    let sections = buildDramaDetailSections(detail: detail, offlineOnly: offlineOnly)
+    let listTemplate = CPListTemplate(title: detail.drama.title, sections: sections)
+    if #available(iOS 26.4, *) {
+      listTemplate.listHeader = buildDramaDetailHeader(detail: detail, offlineOnly: offlineOnly)
+    }
+    return listTemplate
+  }
+
+  private func buildDramaDetailSections(
+    detail: CarPlayDramaDetailPayload,
+    offlineOnly: Bool
+  ) -> [CPListSection] {
     let targetEpisode = detail.watchedEpisode > 0
       ? detail.watchedEpisode
       : (detail.episodes.first?.number ?? 1)
@@ -1731,53 +2231,60 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       sections.append(CPListSection(items: episodeItems, header: "全部剧集（共 \(detail.episodes.count) 集）", sectionIndexTitle: nil))
     }
 
-    let listTemplate = CPListTemplate(title: detail.drama.title, sections: sections)
-    if #available(iOS 26.4, *) {
-      let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: detail.drama.cover)
-      let thumbImage = CarPlayArtworkFactory.makePosterCardImage(
-        cover: cachedCover,
-        title: detail.drama.title,
-        badgeText: detail.drama.category,
-        footerText: nil,
-        size: CGSize(width: 160, height: 160),
-        scale: carDisplayScale,
-        accentIndex: 0
-      )
-      let thumbnail = CPThumbnailImage(image: thumbImage)
-      let buttonIcon = UIImage(systemName: "play.fill") ?? thumbImage
-      let playBtn = CPButton(image: buttonIcon) { [weak self] _ in
-        Task { @MainActor in
-          self?.startPlayback(
-            drama: detail.drama,
-            episodeNumber: targetEpisode,
-            preferOffline: offlineOnly,
-            completion: nil
-          )
-        }
-      }
-      playBtn.title = detail.watchedEpisode > 0 ? "续播第\(targetEpisode)集" : "播放第1集"
-      let header = CPListTemplateDetailsHeader(
-        thumbnail: thumbnail,
-        title: detail.drama.title,
-        subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
-        actionButtons: [playBtn]
-      )
-      header.wantsAdaptiveBackgroundStyle = true
-      header.playbackConfiguration = CPPlaybackConfiguration(
-        preferredPresentation: .video,
-        playbackAction: .play,
-        elapsedTime: CMTime(
-          seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
-          preferredTimescale: 600
-        ),
-        duration: CMTime(
-          seconds: detail.watchedEpisode == targetEpisode ? detail.watchedDuration : 0,
-          preferredTimescale: 600
+    return sections
+  }
+
+  @available(iOS 26.4, *)
+  private func buildDramaDetailHeader(
+    detail: CarPlayDramaDetailPayload,
+    offlineOnly: Bool
+  ) -> CPListTemplateDetailsHeader {
+    let targetEpisode = detail.watchedEpisode > 0
+      ? detail.watchedEpisode
+      : (detail.episodes.first?.number ?? 1)
+    let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: detail.drama.cover)
+    let thumbImage = CarPlayArtworkFactory.makePosterCardImage(
+      cover: cachedCover,
+      title: detail.drama.title,
+      badgeText: detail.drama.category,
+      footerText: nil,
+      size: CGSize(width: 160, height: 160),
+      scale: carDisplayScale,
+      accentIndex: 0
+    )
+    let thumbnail = CPThumbnailImage(image: thumbImage)
+    let buttonIcon = UIImage(systemName: "play.fill") ?? thumbImage
+    let playBtn = CPButton(image: buttonIcon) { [weak self] _ in
+      Task { @MainActor in
+        self?.startPlayback(
+          drama: detail.drama,
+          episodeNumber: targetEpisode,
+          preferOffline: offlineOnly,
+          completion: nil
         )
-      )
-      listTemplate.listHeader = header
+      }
     }
-    return listTemplate
+    playBtn.title = detail.watchedEpisode > 0 ? "续播第\(targetEpisode)集" : "播放第1集"
+    let header = CPListTemplateDetailsHeader(
+      thumbnail: thumbnail,
+      title: detail.drama.title,
+      subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
+      actionButtons: [playBtn]
+    )
+    header.wantsAdaptiveBackgroundStyle = true
+    header.playbackConfiguration = CPPlaybackConfiguration(
+      preferredPresentation: .video,
+      playbackAction: .play,
+      elapsedTime: CMTime(
+        seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
+        preferredTimescale: 600
+      ),
+      duration: CMTime(
+        seconds: detail.watchedEpisode == targetEpisode ? detail.watchedDuration : 0,
+        preferredTimescale: 600
+      )
+    )
+    return header
   }
 
   private func pushEpisodeBucket(
@@ -1861,14 +2368,20 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     preferOffline: Bool,
     completion: (() -> Void)?
   ) {
+    onRequestSessionConfigurationRefresh?()
     if currentDrama?.id == drama.id && currentEpisodeNumber == episodeNumber,
        let existingPlayer = player, existingPlayer.currentItem != nil {
+      if hostPlayerViewController?.view.window == nil {
+        attachVideoHostLayer(for: existingPlayer)
+      }
       if existingPlayer.timeControlStatus != .playing {
         configureCarPlayAudioSession()
         existingPlayer.playImmediately(atRate: currentPlaybackRate)
       }
       updateNowPlayingInfo()
-      presentNowPlayingIfNeeded()
+      if !supportsVideoPlayback {
+        presentNowPlayingIfNeeded()
+      }
       completion?()
       return
     }
@@ -2295,6 +2808,26 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if #available(iOS 13.0, *) {
       MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  private func observeAppBecomingActiveIfNeeded() {
+    guard appBecomeActiveObserver == nil else { return }
+    appBecomeActiveObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self,
+              let avPlayer = self.player,
+              avPlayer.currentItem != nil,
+              self.hostPlayerViewController?.view.window == nil else {
+          return
+        }
+        self.attachVideoHostLayer(for: avPlayer)
+      }
+    }
   }
 
   private func configureNowPlayingSessionIfNeeded(for avPlayer: AVPlayer) {
@@ -2639,6 +3172,23 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       }
     } else {
       openDramaDetail(drama: drama, offlineOnly: preferOfflineForCurrentDrama) {}
+    }
+  }
+
+  nonisolated func templateWillAppear(_ aTemplate: CPTemplate, animated: Bool) {
+    Task { @MainActor in
+      if let activeEpisodeListTemplate = self.activeEpisodeListTemplate,
+         let templates = self.interfaceController?.templates,
+         !templates.contains(where: { $0 === activeEpisodeListTemplate }) {
+        self.activeEpisodeListTemplate = nil
+        self.activeDetailDrama = nil
+        self.activeDetailEpisodes = []
+        self.activeDetailPayload = nil
+        self.activeDetailOfflineOnly = false
+      }
+      if !self.supportsVideoPlayback {
+        self.onRequestSessionConfigurationRefresh?()
+      }
     }
   }
 

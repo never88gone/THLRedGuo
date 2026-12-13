@@ -189,6 +189,7 @@ abstract class AppRepository {
   Future<PlaybackPlan> fallback(PlaybackPlan current);
   Future<void> cancelPlayback();
   Future<void> release(String session);
+  Future<void> clearCache() async {}
 }
 
 class NativeRepository extends AppRepository {
@@ -877,6 +878,12 @@ class NativeRepository extends AppRepository {
           'category': category,
         }),
       );
+  @override
+  Future<void> clearCache() async {
+    _recommendationPages.clear();
+    await _call({'action': 'clearCache'});
+  }
+
   @override
   Future<String> cover(Drama drama, {bool force = false}) async {
     final epoch = access?.profileEpoch;
