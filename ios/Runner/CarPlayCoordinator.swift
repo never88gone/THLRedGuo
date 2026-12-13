@@ -698,8 +698,10 @@ final class CarPlayLocalProxyResourceLoader: NSObject, AVAssetResourceLoaderDele
 }
 
 @MainActor
-final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate {
+final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearchTemplateDelegate, CPInterfaceControllerDelegate {
   static let shared = CarPlayCoordinator()
+
+  var onRequestSessionConfigurationRefresh: (() -> Void)?
 
   private var channel: FlutterMethodChannel?
   private weak var scene: CPTemplateApplicationScene?
@@ -713,6 +715,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private weak var activeEpisodeListTemplate: CPListTemplate?
   private var activeDetailDrama: CarPlayDramaItem?
   private var activeDetailEpisodes: [CarPlayEpisodeItem] = []
+  private var activeDetailPayload: CarPlayDramaDetailPayload?
+  private var activeDetailOfflineOnly: Bool = false
 
   private var dashboard = CarPlayDashboardPayload()
   private var isFetchingDashboard = false
@@ -735,6 +739,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var itemStatusObservation: NSKeyValueObservation?
   private var itemEndObserver: NSObjectProtocol?
   private var audioInterruptionObserver: NSObjectProtocol?
+  private var appBecomeActiveObserver: NSObjectProtocol?
 
   private var currentDrama: CarPlayDramaItem?
   private var currentEpisodeNumber: Int = 0
@@ -943,8 +948,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   ) {
     self.scene = scene
     self.interfaceController = interfaceController
+    self.interfaceController?.delegate = self
     self.sessionConfiguration = sessionConfiguration
 
+    observeAppBecomingActiveIfNeeded()
     configureNowPlayingTemplate()
     setupRootTemplates(on: interfaceController)
 
@@ -968,6 +975,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       CPNowPlayingTemplate.shared.remove(self)
       nowPlayingObserverAdded = false
     }
+    if let obs = appBecomeActiveObserver {
+      NotificationCenter.default.removeObserver(obs)
+      appBecomeActiveObserver = nil
+    }
+    self.interfaceController?.delegate = nil
     self.scene = nil
     self.interfaceController = nil
     self.sessionConfiguration = nil
@@ -976,12 +988,26 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     self.recommendTemplate = nil
     self.libraryTemplate = nil
     self.activeEpisodeListTemplate = nil
+    self.activeDetailDrama = nil
+    self.activeDetailEpisodes = []
+    self.activeDetailPayload = nil
+    self.activeDetailOfflineOnly = false
+    if player == nil {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 
   func handleSessionConfigurationChanged(_ configuration: CPSessionConfiguration) {
+    let previousSupportsVideo = supportsVideoPlayback
     self.sessionConfiguration = configuration
     guard isConnected else { return }
     applyDashboardToTemplates()
+    refreshActiveDetailTemplateIfNeeded()
+    if !previousSupportsVideo && supportsVideoPlayback,
+       let controller = interfaceController,
+       controller.topTemplate === CPNowPlayingTemplate.shared {
+      controller.popTemplate(animated: true) { _, _ in }
+    }
   }
 
   private func configureNowPlayingTemplate() {
@@ -1085,6 +1111,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   func refreshDashboard() {
+    onRequestSessionConfigurationRefresh?()
     guard !isFetchingDashboard else { return }
     guard let channel else {
       pendingRefreshAfterBind = true
@@ -1320,6 +1347,9 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
     guard isConnected, dashboard.ready, !dashboard.locked else { return }
     applyDashboardToTemplates()
+    if activeDetailDrama?.cover == coverKey {
+      refreshActiveDetailTemplateIfNeeded()
+    }
   }
 
   private func makePosterCardSection(
@@ -1622,6 +1652,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         }
         self.activeDetailDrama = detail.drama
         self.activeDetailEpisodes = detail.episodes
+        self.activeDetailPayload = detail
+        self.activeDetailOfflineOnly = offlineOnly
         let listTemplate = self.buildDramaDetailTemplate(detail: detail, offlineOnly: offlineOnly)
         self.activeEpisodeListTemplate = listTemplate
         controller.pushTemplate(listTemplate, animated: true) { _, _ in }
@@ -1629,10 +1661,38 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
   }
 
+  private func refreshActiveDetailTemplateIfNeeded() {
+    guard isConnected,
+          let listTemplate = activeEpisodeListTemplate,
+          let detail = activeDetailPayload,
+          let controller = interfaceController,
+          controller.templates.contains(where: { $0 === listTemplate }) else {
+      return
+    }
+    listTemplate.updateSections(
+      buildDramaDetailSections(detail: detail, offlineOnly: activeDetailOfflineOnly)
+    )
+    if #available(iOS 26.4, *) {
+      listTemplate.listHeader = buildDramaDetailHeader(detail: detail, offlineOnly: activeDetailOfflineOnly)
+    }
+  }
+
   private func buildDramaDetailTemplate(
     detail: CarPlayDramaDetailPayload,
     offlineOnly: Bool
   ) -> CPListTemplate {
+    let sections = buildDramaDetailSections(detail: detail, offlineOnly: offlineOnly)
+    let listTemplate = CPListTemplate(title: detail.drama.title, sections: sections)
+    if #available(iOS 26.4, *) {
+      listTemplate.listHeader = buildDramaDetailHeader(detail: detail, offlineOnly: offlineOnly)
+    }
+    return listTemplate
+  }
+
+  private func buildDramaDetailSections(
+    detail: CarPlayDramaDetailPayload,
+    offlineOnly: Bool
+  ) -> [CPListSection] {
     let targetEpisode = detail.watchedEpisode > 0
       ? detail.watchedEpisode
       : (detail.episodes.first?.number ?? 1)
@@ -1731,53 +1791,60 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       sections.append(CPListSection(items: episodeItems, header: "全部剧集（共 \(detail.episodes.count) 集）", sectionIndexTitle: nil))
     }
 
-    let listTemplate = CPListTemplate(title: detail.drama.title, sections: sections)
-    if #available(iOS 26.4, *) {
-      let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: detail.drama.cover)
-      let thumbImage = CarPlayArtworkFactory.makePosterCardImage(
-        cover: cachedCover,
-        title: detail.drama.title,
-        badgeText: detail.drama.category,
-        footerText: nil,
-        size: CGSize(width: 160, height: 160),
-        scale: carDisplayScale,
-        accentIndex: 0
-      )
-      let thumbnail = CPThumbnailImage(image: thumbImage)
-      let buttonIcon = UIImage(systemName: "play.fill") ?? thumbImage
-      let playBtn = CPButton(image: buttonIcon) { [weak self] _ in
-        Task { @MainActor in
-          self?.startPlayback(
-            drama: detail.drama,
-            episodeNumber: targetEpisode,
-            preferOffline: offlineOnly,
-            completion: nil
-          )
-        }
-      }
-      playBtn.title = detail.watchedEpisode > 0 ? "续播第\(targetEpisode)集" : "播放第1集"
-      let header = CPListTemplateDetailsHeader(
-        thumbnail: thumbnail,
-        title: detail.drama.title,
-        subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
-        actionButtons: [playBtn]
-      )
-      header.wantsAdaptiveBackgroundStyle = true
-      header.playbackConfiguration = CPPlaybackConfiguration(
-        preferredPresentation: .video,
-        playbackAction: .play,
-        elapsedTime: CMTime(
-          seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
-          preferredTimescale: 600
-        ),
-        duration: CMTime(
-          seconds: detail.watchedEpisode == targetEpisode ? detail.watchedDuration : 0,
-          preferredTimescale: 600
+    return sections
+  }
+
+  @available(iOS 26.4, *)
+  private func buildDramaDetailHeader(
+    detail: CarPlayDramaDetailPayload,
+    offlineOnly: Bool
+  ) -> CPListTemplateDetailsHeader {
+    let targetEpisode = detail.watchedEpisode > 0
+      ? detail.watchedEpisode
+      : (detail.episodes.first?.number ?? 1)
+    let cachedCover = CarPlayCoverLoader.shared.cachedImage(for: detail.drama.cover)
+    let thumbImage = CarPlayArtworkFactory.makePosterCardImage(
+      cover: cachedCover,
+      title: detail.drama.title,
+      badgeText: detail.drama.category,
+      footerText: nil,
+      size: CGSize(width: 160, height: 160),
+      scale: carDisplayScale,
+      accentIndex: 0
+    )
+    let thumbnail = CPThumbnailImage(image: thumbImage)
+    let buttonIcon = UIImage(systemName: "play.fill") ?? thumbImage
+    let playBtn = CPButton(image: buttonIcon) { [weak self] _ in
+      Task { @MainActor in
+        self?.startPlayback(
+          drama: detail.drama,
+          episodeNumber: targetEpisode,
+          preferOffline: offlineOnly,
+          completion: nil
         )
-      )
-      listTemplate.listHeader = header
+      }
     }
-    return listTemplate
+    playBtn.title = detail.watchedEpisode > 0 ? "续播第\(targetEpisode)集" : "播放第1集"
+    let header = CPListTemplateDetailsHeader(
+      thumbnail: thumbnail,
+      title: detail.drama.title,
+      subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
+      actionButtons: [playBtn]
+    )
+    header.wantsAdaptiveBackgroundStyle = true
+    header.playbackConfiguration = CPPlaybackConfiguration(
+      preferredPresentation: .video,
+      playbackAction: .play,
+      elapsedTime: CMTime(
+        seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
+        preferredTimescale: 600
+      ),
+      duration: CMTime(
+        seconds: detail.watchedEpisode == targetEpisode ? detail.watchedDuration : 0,
+        preferredTimescale: 600
+      )
+    )
+    return header
   }
 
   private func pushEpisodeBucket(
@@ -1861,14 +1928,20 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     preferOffline: Bool,
     completion: (() -> Void)?
   ) {
+    onRequestSessionConfigurationRefresh?()
     if currentDrama?.id == drama.id && currentEpisodeNumber == episodeNumber,
        let existingPlayer = player, existingPlayer.currentItem != nil {
+      if hostPlayerViewController?.view.window == nil {
+        attachVideoHostLayer(for: existingPlayer)
+      }
       if existingPlayer.timeControlStatus != .playing {
         configureCarPlayAudioSession()
         existingPlayer.playImmediately(atRate: currentPlaybackRate)
       }
       updateNowPlayingInfo()
-      presentNowPlayingIfNeeded()
+      if !supportsVideoPlayback {
+        presentNowPlayingIfNeeded()
+      }
       completion?()
       return
     }
@@ -2295,6 +2368,26 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     if #available(iOS 13.0, *) {
       MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  private func observeAppBecomingActiveIfNeeded() {
+    guard appBecomeActiveObserver == nil else { return }
+    appBecomeActiveObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self,
+              let avPlayer = self.player,
+              avPlayer.currentItem != nil,
+              self.hostPlayerViewController?.view.window == nil else {
+          return
+        }
+        self.attachVideoHostLayer(for: avPlayer)
+      }
+    }
   }
 
   private func configureNowPlayingSessionIfNeeded(for avPlayer: AVPlayer) {
@@ -2639,6 +2732,23 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       }
     } else {
       openDramaDetail(drama: drama, offlineOnly: preferOfflineForCurrentDrama) {}
+    }
+  }
+
+  nonisolated func templateWillAppear(_ aTemplate: CPTemplate, animated: Bool) {
+    Task { @MainActor in
+      if let activeEpisodeListTemplate = self.activeEpisodeListTemplate,
+         let templates = self.interfaceController?.templates,
+         !templates.contains(where: { $0 === activeEpisodeListTemplate }) {
+        self.activeEpisodeListTemplate = nil
+        self.activeDetailDrama = nil
+        self.activeDetailEpisodes = []
+        self.activeDetailPayload = nil
+        self.activeDetailOfflineOnly = false
+      }
+      if !self.supportsVideoPlayback {
+        self.onRequestSessionConfigurationRefresh?()
+      }
     }
   }
 
