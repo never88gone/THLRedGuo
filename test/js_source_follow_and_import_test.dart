@@ -72,6 +72,21 @@ class _EngineBackedRepository extends AppRepository {
     final res = await _callAction('jsSource.clearAll');
     return res['ok'] == true;
   }
+
+  @override
+  Future<List<CatalogCategory>> categories(
+    String source, {
+    bool force = false,
+  }) async {
+    final res = await _callAction('categories', {
+      'source': source,
+      'force': force,
+    });
+    return (res['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => CatalogCategory.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
 }
 
 class _DirectHttpOverrides extends HttpOverrides {}
@@ -296,5 +311,89 @@ const meta = {
       expect(await jsService.importFromUrl('$base/broken'), isFalse);
       expect(jsService.lastImportError, contains('meta'));
     }, _DirectHttpOverrides());
+  });
+
+  test('原有红果数据源初始化、元数据解析、追剧与严格同步校验完全不受影响', () async {
+    await jsService.initialize();
+    expect(jsService.activeSourceId, 'hongguo');
+    final hongguoMeta = jsService.sources.firstWhere((s) => s.id == 'hongguo');
+    expect(hongguoMeta.name, '官方免费短剧');
+    expect(
+      hongguoMeta.version,
+      JsSourceMeta.scriptVersion(
+        File('assets/sources/hongguo.js').readAsStringSync(),
+      ),
+    );
+    expect(
+      hongguoMeta.features,
+      containsAll(['search', 'categories', 'danmaku', 'seriesSeasons', 'account']),
+    );
+
+    expect(
+      await jsService.importScript('''
+const meta = {
+  id: "synth_gamma",
+  name: "合成源 Gamma",
+  version: "1.0.0"
+};
+''', 'synth_gamma.js'),
+      isTrue,
+    );
+
+    SharedPreferences.setMockInitialValues({
+      'profiles': jsonEncode([
+        {
+          'id': 'default',
+          'name': '管理员',
+          'admin': true,
+          'sources': <String>[],
+          'download': true,
+          'salt': '',
+          'pinHash': '',
+        },
+      ]),
+      'activeProfile': 'default',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final store = LocalStore(prefs);
+    await store.setSource('hongguo');
+
+    final hongguoDrama = const Drama(
+      id: 'hongguo:7345678901234567890',
+      source: 'hongguo',
+      sourceId: '7345678901234567890',
+      title: '红果原源测试剧集',
+      description: '验证红果追剧与严格校验正常',
+      episodes: 60,
+    );
+    await store.setFavorite(hongguoDrama, true);
+    expect(store.isFavorite('hongguo:7345678901234567890'), isTrue);
+
+    await store.setFollowStatus(hongguoDrama, FollowStatus.watching);
+    expect(
+      store.following('hongguo:7345678901234567890')?.status,
+      FollowStatus.watching,
+    );
+
+    await store.saveWatch(
+      WatchEntry(
+        drama: hongguoDrama,
+        episode: 3,
+        position: 20,
+        duration: 90,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    expect(store.watched('hongguo:7345678901234567890')?.episode, 3);
+
+    final parsedStrict = LanDocument.fromJson(store.lanDocument.toJson());
+    expect(parsedStrict.records.containsKey('hongguo:7345678901234567890'), isTrue);
+
+    await store.setFavorite(hongguoDrama, false);
+    expect(store.isFavorite('hongguo:7345678901234567890'), isFalse);
+
+    expect(await jsService.removeSource('synth_gamma'), isTrue);
+    expect(jsService.sources.any((s) => s.id == 'hongguo'), isTrue);
+    store.dispose();
   });
 }
