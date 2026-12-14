@@ -29,7 +29,7 @@ on:
         description: '同时构建并上传 App Store 版 (com.never88gone.thlredhaw)'
         type: boolean
         required: false
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -180,9 +180,7 @@ jobs:
 
   tvos-appstore:
     name: Apple tvOS App Store 正式版打包 (THLRedHaw)
-    if: >-
-      (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.build_appstore == true)
+    if: github.event_name != 'workflow_dispatch' || inputs.build_appstore == true
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -246,7 +244,8 @@ jobs:
           else
             python .github/ci/build_tvos.py --edition appstore --package
           fi
-      - name: 上传 App Store 版 tvOS 至 App Store Connect
+      - name: 上传 App Store 版 tvOS 至 App Store Connect (TestFlight)
+        if: github.event_name != 'pull_request'
         env:
           HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
@@ -274,10 +273,28 @@ jobs:
             python .github/ci/source_manifest.py verify-clean --ipa "$signed_ipa" --bundle-id com.never88gone.thlredhaw
             xcrun altool --upload-app -f "$signed_ipa" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
             echo "✅ App Store 版 tvOS (com.never88gone.thlredhaw) 已成功上传到 App Store Connect！"
+            echo "正在自动同步 TestFlight 更新说明..."
+            python .github/ci/set_testflight_notes.py --ipa "$signed_ipa" --notes-file tvos/release.md || echo "::warning::同步 TestFlight 更新说明提示非阻断异常"
           else
             echo "::error::未发现 App Store 版签名 IPA 产物，无法上传。"
             exit 1
           fi
+      - name: 发布 App Store 版 tvOS 至 TestFlight 公开组
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          ((github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish_public == true))
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || vars.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY_B64" ]; then
+            echo "::warning::【未配置 API 密钥】未检测到 APP_STORE_CONNECT_* Secrets，跳过 TestFlight 公开组发布。"
+            exit 0
+          fi
+          signed_ipa=$(find dist/tvos-appstore -type f -name "THLRedHaw-*-tvos-signed.ipa" | head -n1)
+          python .github/ci/publish_testflight.py --ipa "$signed_ipa" --notes-file tvos/release.md --report dist/tvos-appstore/testflight-appstore-release.json
       - name: 清理 App Store 构建钥匙串与临时凭证
         if: always()
         run: |

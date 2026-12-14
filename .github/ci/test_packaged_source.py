@@ -239,6 +239,66 @@ class PackagedSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             manifest.verify_clean_appstore(bundle=iphone_key_bundle)
 
+    def test_publish_testflight_supports_clean_thlredhaw_without_builtin_source(self):
+        import publish_testflight
+
+        clean_ipa = self.root / 'thlredhaw_pub.ipa'
+        with ZipFile(clean_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/THLRedHaw.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+                    'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                    'CFBundleVersion': '20261214192000',
+                    'CFBundleShortVersionString': '1.0.0',
+                }),
+            )
+            archive.writestr('Payload/THLRedHaw.app/PrivacyInfo.xcprivacy', b'<plist/>')
+            archive.writestr('Payload/THLRedHaw.app/Assets.car', b'synthetic')
+
+        info, platform, metadata = publish_testflight.validate_distribution_ipa(clean_ipa)
+        self.assertEqual(platform, 'TV_OS')
+        self.assertEqual(info['CFBundleIdentifier'], 'com.never88gone.thlredhaw')
+        self.assertEqual(metadata, {'mode': 'clean_appstore', 'bundleId': 'com.never88gone.thlredhaw'})
+
+        calls = []
+
+        def fake_request(path, method='GET', body=None):
+            calls.append((method, path, body))
+            if path == '/builds/b1/betaBuildLocalizations':
+                return {'data': []}
+            if path == '/builds/b1/buildBetaDetail':
+                return {'data': {'attributes': {'externalBuildState': 'IN_BETA_TESTING'}}}
+            if path == '/betaGroups/g1/relationships/builds?limit=200':
+                return {'data': [{'id': 'b1'}]}
+            return {'data': {}}
+
+        result = publish_testflight.distribute_build(
+            fake_request,
+            'b1',
+            {'id': 'g1', 'attributes': {'name': '外部测试', 'publicLink': 'https://testflight.apple.com/join/gXR6FFtw'}},
+            '20261214192000',
+            '1.0.0',
+            metadata,
+            platform='TV_OS',
+            notes='纯净版测试更新说明',
+        )
+        self.assertEqual(result['status'], 'published')
+        posted_notes = next(body['data']['attributes']['whatsNew'] for m, p, body in calls if p == '/betaBuildLocalizations')
+        self.assertEqual(posted_notes, '纯净版测试更新说明')
+
+        wrong_bundle_ipa = self.root / 'unknown.ipa'
+        with ZipFile(wrong_bundle_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/Other.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.example.other',
+                    'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                }),
+            )
+        with self.assertRaises(ValueError):
+            publish_testflight.validate_distribution_ipa(wrong_bundle_ipa)
+
 
 if __name__ == '__main__':
     unittest.main()
