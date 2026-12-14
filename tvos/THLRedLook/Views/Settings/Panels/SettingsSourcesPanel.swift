@@ -35,9 +35,15 @@ public struct SettingsSourcesPanel: View {
                 Text("站源管理")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundColor(TVColors.textPrimary)
+                #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                Text("本版本不内置影视数据源，可自行通过网络链接导入兼容 JS 插件。")
+                    .font(.subheadline)
+                    .foregroundColor(TVColors.textSecondary)
+                #else
                 Text("配置并选择当前要使用的影视数据源。内置支持官方标准短剧源，也可导入自定义 JS 插件。")
                     .font(.subheadline)
                     .foregroundColor(TVColors.textSecondary)
+                #endif
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -61,6 +67,7 @@ public struct SettingsSourcesPanel: View {
                 .focused($focusedButton, equals: .diagnostics)
                 .accessibilityIdentifier("settings.sourceDiagnostics")
 
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 TVButton(
                     title: "重置数据源与凭证",
                     icon: "arrow.counterclockwise.circle.fill",
@@ -103,11 +110,18 @@ public struct SettingsSourcesPanel: View {
                 }
                 .focused($focusedButton, equals: .officialSource)
                 .accessibilityIdentifier("settings.officialSource")
+                #endif
 
                 TVButton(
                     title: "网络链接导入",
                     icon: "plus.app.fill",
-                    isProminent: false,
+                    isProminent: {
+                        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                        return true
+                        #else
+                        return false
+                        #endif
+                    }(),
                     isExternalFocused: focusedButton == .importNetwork
                 ) {
                     showingImportAlert = true
@@ -115,10 +129,22 @@ public struct SettingsSourcesPanel: View {
                 .focused($focusedButton, equals: .importNetwork)
                 .accessibilityIdentifier("settings.importNetworkSource")
 
-                let hasCustomSources = jsService.sources.contains(where: { (($0["id"] as? String) ?? "").lowercased() != "hongguo" })
+                let hasCustomSources: Bool = {
+                    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                    return !jsService.sources.isEmpty
+                    #else
+                    return jsService.sources.contains(where: { (($0["id"] as? String) ?? "").lowercased() != "hongguo" })
+                    #endif
+                }()
                 if hasCustomSources {
                     TVButton(
-                        title: "清空自定义源",
+                        title: {
+                            #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                            return "清空数据源"
+                            #else
+                            return "清空自定义源"
+                            #endif
+                        }(),
                         icon: "trash.circle.fill",
                         isProminent: false,
                         isExternalFocused: focusedButton == .clearAll
@@ -140,6 +166,15 @@ public struct SettingsSourcesPanel: View {
             
             if jsService.sources.isEmpty {
                 VStack(alignment: .leading, spacing: 16) {
+                    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                    Text("暂无已导入的数据源。请点击「网络链接导入」添加您的自定义 JS 数据源插件。")
+                        .font(.system(size: 16))
+                        .foregroundColor(TVColors.textSecondary)
+
+                    TVButton(title: "网络链接导入", icon: "plus.app.fill", isProminent: true) {
+                        showingImportAlert = true
+                    }
+                    #else
                     Text("暂无任何数据源。推荐立即导入官方标准数据源，即刻开启全量短剧在线播放体验。")
                         .font(.system(size: 16))
                         .foregroundColor(TVColors.textSecondary)
@@ -154,6 +189,7 @@ public struct SettingsSourcesPanel: View {
                             }
                         }
                     }
+                    #endif
                 }
                 .padding(24)
                 .background(
@@ -213,7 +249,11 @@ public struct SettingsSourcesPanel: View {
                     let ok = await jsService.clearAllSources()
                     await MainActor.run {
                         if ok {
+                            #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                            saveNotice = "已成功清空所有自定义数据源。"
+                            #else
                             saveNotice = "已成功清空所有自定义数据源，并重置为官方默认源。"
+                            #endif
                         } else {
                             saveNotice = "清空数据源失败，请重试。"
                         }
@@ -221,7 +261,11 @@ public struct SettingsSourcesPanel: View {
                 }
             }
         } message: {
+            #if THL_APPSTORE_NO_BUILTIN_SOURCE
+            Text("确定要清空所有已导入的数据源吗？此操作不可撤销。")
+            #else
             Text("确定要清空所有自定义导入的 JS 数据源吗？官方内置数据源将保留，此操作不可撤销。")
+            #endif
         }
     }
 
@@ -238,9 +282,11 @@ public struct SettingsSourcesPanel: View {
                     .frame(width: 600)
                     .font(.system(size: 24))
                 
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 Text("提示：导入官方数据源时将默认自动选中并激活")
                     .font(.system(size: 16))
                     .foregroundColor(TVColors.textSecondary)
+                #endif
 
                 if isImporting {
                     ProgressView()
@@ -251,6 +297,7 @@ public struct SettingsSourcesPanel: View {
                         showingImportAlert = false
                     }
 
+                    #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                     TVButton(title: "直接导入内置官方源", icon: "sparkles.tv.fill") {
                         Task {
                             isImporting = true
@@ -262,6 +309,7 @@ public struct SettingsSourcesPanel: View {
                             }
                         }
                     }
+                    #endif
                     
                     TVButton(title: "从 URL 导入", icon: "arrow.down.doc", isProminent: true) {
                         importPlugin()

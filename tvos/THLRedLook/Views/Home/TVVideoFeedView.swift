@@ -3,6 +3,7 @@ import AVFoundation
 
 public struct TVVideoFeedView: View {
     @ObservedObject var viewModel: VideoFeedViewModel
+    @EnvironmentObject private var jsService: JSSourceService
     var isSidebarVisible: Bool = false
     @State private var playbackWakeTrigger: Int = 0
     let focusTrigger: Int
@@ -10,7 +11,11 @@ public struct TVVideoFeedView: View {
 
     public var body: some View {
         Group {
-            if let _ = viewModel.current {
+            if jsService.activeSourceId.isEmpty && jsService.sources.isEmpty {
+                TVSourceBlankStateView {
+                    Task { await viewModel.retry() }
+                }
+            } else if let _ = viewModel.current {
                 TVVideoFeedPlaybackView(
                     viewModel: viewModel,
                     isSidebarVisible: isSidebarVisible,
@@ -46,6 +51,7 @@ public struct TVVideoFeedView: View {
             if !isSidebarVisible {
                 playbackWakeTrigger += 1
             }
+            guard !jsService.activeSourceId.isEmpty else { return }
             Task {
                 await viewModel.start()
             }

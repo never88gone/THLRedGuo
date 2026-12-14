@@ -11,6 +11,11 @@ public final class JSSourceService: ObservableObject {
     private var initializationTask: Task<Void, Never>?
 
     private init() {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        let saved = LocalStore.shared.currentSourceId
+        self.activeSourceId = saved.lowercased() == "hongguo" ? "" : saved
+        self.sources = []
+        #else
         let saved = LocalStore.shared.currentSourceId
         let initial = saved.isEmpty ? "hongguo" : saved
         self.activeSourceId = initial
@@ -20,6 +25,7 @@ public final class JSSourceService: ObservableObject {
             "version": "1.0.0",
             "author": "THL"
         ]]
+        #endif
     }
 
     public func initialize() async {
@@ -44,16 +50,20 @@ public final class JSSourceService: ObservableObject {
             }
         }
 
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         // 2. 检查是否包含官方内置源，若缺失才补充导入
         if !self.sources.contains(where: { ($0["id"] as? String) == "hongguo" }) {
             _ = await importBuiltInHongguoSource(autoSelect: true)
         }
+        #endif
 
         await refresh()
 
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         if self.activeSourceId.isEmpty {
             await setActiveSource("hongguo")
         }
+        #endif
     }
 
     public func refresh() async {
@@ -104,6 +114,9 @@ public final class JSSourceService: ObservableObject {
     /// 导入官方规范的内置免费短剧数据源，导入时默认选中该数据源
     @discardableResult
     public func importBuiltInHongguoSource(autoSelect: Bool = true) async -> Bool {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
         let script = BuiltInHongguoJSContent
         let ok = (try? await repository.jsSourceSaveAndLoad(script: script, fileName: "hongguo.js", autoSelect: autoSelect)) ?? false
         if ok {
@@ -113,6 +126,7 @@ public final class JSSourceService: ObservableObject {
             }
         }
         return ok
+        #endif
     }
 
     public func importFromURL(_ urlString: String, autoSelect: Bool = true) async throws -> Bool {
@@ -148,12 +162,16 @@ public final class JSSourceService: ObservableObject {
 
     @discardableResult
     public func removeSource(_ id: String) async -> Bool {
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         guard id.lowercased() != "hongguo" else { return false }
+        #endif
         let ok = (try? await repository.jsSourceRemove(sourceId: id)) ?? false
         await refresh()
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         if self.activeSourceId == id || self.activeSourceId.isEmpty {
             await setActiveSource("hongguo")
         }
+        #endif
         return ok
     }
 
@@ -161,22 +179,31 @@ public final class JSSourceService: ObservableObject {
     public func clearAllSources() async -> Bool {
         let ok = (try? await repository.jsSourceClearAll()) ?? false
         await refresh()
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         await setActiveSource("hongguo")
+        #endif
         return ok
     }
 
     @discardableResult
     public func resetOfficialSourceAndSession() async -> Bool {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
         let ok = (try? await repository.jsSourceResetOfficial()) ?? false
         await refresh()
         await setActiveSource("hongguo")
         return ok
+        #endif
     }
 }
 
 /// 官方数据源脚本内容
 /// 优先从 App Bundle 动态读取，开发/测试期回退直接读取工程目录中的 assets/sources/hongguo.js，避免硬编码重复
 public var BuiltInHongguoJSContent: String {
+    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+    return ""
+    #else
     // 1. 优先从 App Bundle 资源中读取
     if let url = Bundle.main.url(forResource: "hongguo", withExtension: "js"),
        let content = try? String(contentsOf: url, encoding: .utf8),
@@ -211,4 +238,5 @@ public var BuiltInHongguoJSContent: String {
     }
 
     return ""
+    #endif
 }

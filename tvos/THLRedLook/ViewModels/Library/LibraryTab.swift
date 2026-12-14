@@ -7,6 +7,14 @@ public enum LibraryTab: String, CaseIterable, Identifiable {
     case anchors = "anchors"
     case reservations = "reservations"
 
+    public static var visibleTabs: [LibraryTab] {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return [.history, .follows]
+        #else
+        return allCases
+        #endif
+    }
+
     public var id: String { rawValue }
     public var label: String {
         switch self {

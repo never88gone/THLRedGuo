@@ -52,7 +52,7 @@ struct THLRedLookApp: App {
     }
 
     private func handleGlobalDeepLink(_ url: URL) {
-        guard let scheme = url.scheme?.lowercased(), scheme == "thlredlook" else { return }
+        guard let scheme = url.scheme?.lowercased(), scheme == "thlredlook" || scheme == "thlredhaw" else { return }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         let host = components.host?.lowercased() ?? ""
         if host == "search" {

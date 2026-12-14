@@ -16,11 +16,23 @@ public final class SourceDiagnosticRunner: ObservableObject {
         defer { running = false }
 
         let bridge = NativeBridge(diagnostics: recorder, diagnosticContext: context)
+        let activeSource: String = {
+            #if THL_APPSTORE_NO_BUILTIN_SOURCE
+            return JSSourceService.shared.activeSourceId
+            #else
+            return JSSourceService.shared.activeSourceId.isEmpty ? "hongguo" : JSSourceService.shared.activeSourceId
+            #endif
+        }()
+        if activeSource.isEmpty {
+            result = "检测失败：当前未导入任何自定义数据源"
+            await network
+            return
+        }
         var stage = "搜索第一页"
         do {
             let first = try await bridge.request(
                 action: "catalog",
-                payload: ["source": "hongguo", "query": "短剧", "page": 1]
+                payload: ["source": activeSource, "query": "短剧", "page": 1]
             )
             let items = first["items"] as? [[String: Any]] ?? []
             recorder.add(SourceDiagnosticEntry(
@@ -31,7 +43,7 @@ public final class SourceDiagnosticRunner: ObservableObject {
 
             guard !items.isEmpty else {
                 throw NSError(domain: "SourceDiagnostic", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "官方搜索返回空结果，未能验证分页与详情",
+                    NSLocalizedDescriptionKey: "搜索返回空结果，未能验证分页与详情",
                     "diagnosticCategory": DiagnosticCategory.invalidResponse.rawValue,
                     "diagnosticCode": "SEARCH_EMPTY"
                 ])
@@ -41,7 +53,7 @@ public final class SourceDiagnosticRunner: ObservableObject {
                 stage = "搜索分页"
                 let next = try await bridge.request(
                     action: "catalog",
-                    payload: ["source": "hongguo", "query": "短剧", "page": 2]
+                    payload: ["source": activeSource, "query": "短剧", "page": 2]
                 )
                 recorder.add(SourceDiagnosticEntry(
                     context: context,
@@ -60,7 +72,7 @@ public final class SourceDiagnosticRunner: ObservableObject {
                 stage = "播放流解析"
                 recorder.add(SourceDiagnosticEntry(context: context, stage: "检测分集", sessionStatus: "剧=\(drama["sourceId"] as? String ?? "")，集=1"))
                 result = "搜索与详情已通过，正在检查所选分集的播放解析…"
-                let plan = try await Self.resolvePlayback(bridge: bridge, payload: ["source": "hongguo", "drama": detail["drama"] as? [String: Any] ?? drama, "chapter": chapter, "index": 1])
+                let plan = try await Self.resolvePlayback(bridge: bridge, payload: ["source": activeSource, "drama": detail["drama"] as? [String: Any] ?? drama, "chapter": chapter, "index": 1])
                 guard let url = plan["url"] as? String, !url.isEmpty else {
                     throw NSError(domain: "SourceDiagnostic", code: 4, userInfo: [NSLocalizedDescriptionKey: "播放接口未返回可用地址", "diagnosticCode": "NO_STREAM_URL"])
                 }

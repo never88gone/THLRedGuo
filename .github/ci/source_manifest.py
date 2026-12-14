@@ -107,16 +107,78 @@ def inspect_ipa(path, require_manifest=True):
         return data, manifest, info
 
 
+def _validate_clean_appstore_metadata(info, files, expected_bundle_id, allowed_platforms=('AppleTVOS',)):
+    platforms = info.get('CFBundleSupportedPlatforms') or []
+    if len(platforms) != 1 or platforms[0] not in allowed_platforms:
+        raise ValueError(f'App Store clean check requires platform in {allowed_platforms}, got {platforms}')
+    if info.get('CFBundleIdentifier') != expected_bundle_id:
+        raise ValueError(
+            f'App Store bundle identifier mismatch: expected {expected_bundle_id}, got {info.get("CFBundleIdentifier")}'
+        )
+    if 'LSRequiresIPhoneOS' in info:
+        raise ValueError('tvOS App Store Info.plist must not declare LSRequiresIPhoneOS')
+    forbidden = [
+        name for name in files
+        if name.lower().endswith('.js') or Path(name).name == MANIFEST
+    ]
+    if forbidden:
+        raise ValueError(f'App Store package must not bundle any JS source or manifest: {forbidden}')
+    basenames = {Path(name).name for name in files}
+    if 'PrivacyInfo.xcprivacy' not in basenames:
+        raise ValueError('App Store package must include PrivacyInfo.xcprivacy')
+
+
+def verify_clean_appstore(bundle=None, ipa=None, expected_bundle_id='com.never88gone.thlredhaw'):
+    if ipa:
+        with ZipFile(ipa) as archive:
+            infos = [n for n in archive.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', n)]
+            if len(infos) != 1:
+                raise ValueError('IPA must contain exactly one app')
+            prefix = infos[0].rsplit('/', 1)[0] + '/'
+            info = plistlib.loads(archive.read(infos[0]))
+            app_files = [n[len(prefix):] for n in archive.namelist() if n.startswith(prefix) and not n.endswith('/')]
+            _validate_clean_appstore_metadata(info, app_files, expected_bundle_id, allowed_platforms=('AppleTVOS',))
+            if 'Assets.car' not in {Path(name).name for name in app_files}:
+                raise ValueError('App Store IPA must contain compiled Assets.car')
+            return info
+    if bundle:
+        bundle_path = Path(bundle)
+        info_path = bundle_path / 'Info.plist'
+        if not info_path.is_file():
+            raise ValueError(f'Missing Info.plist in bundle: {bundle_path}')
+        info = plistlib.loads(info_path.read_bytes())
+        app_files = [
+            path.relative_to(bundle_path).as_posix()
+            for path in bundle_path.rglob('*')
+            if path.is_file()
+        ]
+        _validate_clean_appstore_metadata(
+            info,
+            app_files,
+            expected_bundle_id,
+            allowed_platforms=('AppleTVOS', 'AppleTVSimulator'),
+        )
+        return info
+    raise ValueError('verify-clean requires --bundle or --ipa')
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['write', 'verify'])
+    parser.add_argument('action', choices=['write', 'verify', 'verify-clean'])
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--ipa', type=Path)
+    parser.add_argument('--bundle-id', default='com.never88gone.thlredhaw')
     args = parser.parse_args()
     if args.action == 'write':
         if not args.bundle:
             parser.error('write requires --bundle')
         write_bundle(args.bundle)
+        return
+    if args.action == 'verify-clean':
+        if not args.bundle and not args.ipa:
+            parser.error('verify-clean requires --bundle or --ipa')
+        info = verify_clean_appstore(bundle=args.bundle, ipa=args.ipa, expected_bundle_id=args.bundle_id)
+        print('Clean App Store package verified:', info.get('CFBundleIdentifier'), info.get('CFBundleShortVersionString'))
         return
     if args.ipa:
         data, manifest, info = inspect_ipa(args.ipa)

@@ -9,6 +9,11 @@ final class JSSourceRegistry {
 
     init(sourcesDirURL: URL) {
         self.sourcesDirURL = sourcesDirURL
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        self.installedSources = [:]
+        self.sourceScripts = [:]
+        self.activeSourceId = ""
+        #else
         self.sourceScripts["hongguo"] = BuiltInHongguoJSContent
         self.installedSources["hongguo"] = [
             "id": "hongguo",
@@ -16,11 +21,13 @@ final class JSSourceRegistry {
             "version": "1.0.0",
             "author": "THL"
         ]
+        #endif
     }
 
     func ensureInitialized() {
         try? FileManager.default.createDirectory(at: sourcesDirURL, withIntermediateDirectories: true)
 
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         let hongguoFile = sourcesDirURL.appendingPathComponent("hongguo.js")
         let needsUpdate: Bool
         if let currentScript = try? String(contentsOf: hongguoFile, encoding: .utf8) {
@@ -32,19 +39,26 @@ final class JSSourceRegistry {
             try? BuiltInHongguoJSContent.write(to: hongguoFile, atomically: true, encoding: .utf8)
             NSLog("🎬 [JSSourceRegistry] 已自动同步并更新最新内置官方数据源到沙盒: %@", hongguoFile.path)
         }
+        #endif
 
         scanSourcesDirectory()
 
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        if !installedSources.keys.contains(activeSourceId) {
+            activeSourceId = installedSources.keys.sorted().first ?? ""
+        }
+        #else
         if activeSourceId.isEmpty || activeSourceId == "hongguo" || !installedSources.keys.contains(activeSourceId) {
             activeSourceId = installedSources.keys.contains("hongguo") ? "hongguo" : (installedSources.keys.first ?? "")
         }
+        #endif
     }
 
     func scanSourcesDirectory() {
         installedSources.removeAll()
         sourceScripts.removeAll()
         let official = BuiltInHongguoJSContent
-        let bundledMeta = extractScriptMeta(script: official, fallbackId: "hongguo") ?? [:]
+        let bundledMeta = official.isEmpty ? [:] : (extractScriptMeta(script: official, fallbackId: "hongguo") ?? [:])
 
         let files = (try? FileManager.default.contentsOfDirectory(at: sourcesDirURL, includingPropertiesForKeys: nil)) ?? []
 
@@ -54,6 +68,7 @@ final class JSSourceRegistry {
             }
             if var meta = extractScriptMeta(script: script, fallbackId: file.deletingPathExtension().lastPathComponent) {
                 let sid = meta["id"] as? String ?? file.deletingPathExtension().lastPathComponent
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 if sid == "hongguo" && script != BuiltInHongguoJSContent &&
                     !isSourceVersionNewer(meta["version"] as? String ?? "", than: bundledMeta["version"] as? String ?? "") {
                     script = official
@@ -65,11 +80,13 @@ final class JSSourceRegistry {
                    !isSourceVersionNewer(meta["version"] as? String ?? "", than: existing["version"] as? String ?? "") {
                     continue
                 }
+                #endif
                 installedSources[sid] = meta
                 sourceScripts[sid] = script
             }
         }
 
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         if !official.isEmpty, sourceScripts["hongguo"] == nil {
             var meta = bundledMeta
             meta["sha256"] = SourceDiagnostics.fingerprint(official)
@@ -85,6 +102,11 @@ final class JSSourceRegistry {
         if !installedSources.keys.contains(activeSourceId) {
             activeSourceId = installedSources.keys.contains("hongguo") ? "hongguo" : (installedSources.keys.first ?? "")
         }
+        #else
+        if !installedSources.keys.contains(activeSourceId) {
+            activeSourceId = installedSources.keys.sorted().first ?? ""
+        }
+        #endif
     }
 
     func setActiveSourceId(_ id: String) -> Bool {
@@ -119,9 +141,15 @@ final class JSSourceRegistry {
 
     func removeSource(sourceId: String) -> (removed: Bool, active: String) {
         let trimmed = sourceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        guard !trimmed.isEmpty else {
+            return (false, activeSourceId)
+        }
+        #else
         guard !trimmed.isEmpty, trimmed.lowercased() != "hongguo" else {
             return (false, activeSourceId)
         }
+        #endif
 
         var removedAny = false
         let exactFile = sourcesDirURL.appendingPathComponent("\(trimmed).js")
@@ -133,7 +161,9 @@ final class JSSourceRegistry {
         if let files = try? FileManager.default.contentsOfDirectory(at: sourcesDirURL, includingPropertiesForKeys: nil) {
             for file in files where file.pathExtension.lowercased() == "js" {
                 let baseName = file.deletingPathExtension().lastPathComponent
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 if baseName == "hongguo" { continue }
+                #endif
                 if baseName == trimmed {
                     try? FileManager.default.removeItem(at: file)
                     removedAny = true
@@ -154,9 +184,15 @@ final class JSSourceRegistry {
         installedSources.removeValue(forKey: trimmed)
         sourceScripts.removeValue(forKey: trimmed)
         scanSourcesDirectory()
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        if activeSourceId == trimmed || !installedSources.keys.contains(activeSourceId) {
+            activeSourceId = installedSources.keys.sorted().first ?? ""
+        }
+        #else
         if activeSourceId == trimmed || !installedSources.keys.contains(activeSourceId) {
             activeSourceId = installedSources.keys.contains("hongguo") ? "hongguo" : (installedSources.keys.first ?? "")
         }
+        #endif
         return (removedAny, activeSourceId)
     }
 
@@ -164,19 +200,30 @@ final class JSSourceRegistry {
         if let files = try? FileManager.default.contentsOfDirectory(at: sourcesDirURL, includingPropertiesForKeys: nil) {
             for file in files where file.pathExtension.lowercased() == "js" {
                 let baseName = file.deletingPathExtension().lastPathComponent
+                #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                try? FileManager.default.removeItem(at: file)
+                #else
                 if baseName.lowercased() != "hongguo" {
                     try? FileManager.default.removeItem(at: file)
                 }
+                #endif
             }
         }
         installedSources.removeAll()
         sourceScripts.removeAll()
         scanSourcesDirectory()
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        activeSourceId = installedSources.keys.sorted().first ?? ""
+        #else
         activeSourceId = installedSources.keys.contains("hongguo") ? "hongguo" : ""
+        #endif
         return activeSourceId
     }
 
     func resetOfficial() -> String {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return activeSourceId
+        #else
         let hongguoFile = sourcesDirURL.appendingPathComponent("hongguo.js")
         let script = BuiltInHongguoJSContent
         if !script.isEmpty {
@@ -186,6 +233,7 @@ final class JSSourceRegistry {
         scanSourcesDirectory()
         activeSourceId = "hongguo"
         return activeSourceId
+        #endif
     }
 
     func getScript(sourceId: String) -> String? {

@@ -28,7 +28,11 @@ public actor NativeBridge {
     // JS 运行时上下文缓存
     private var jsContexts: [String: JSContext] = [:]
     private var accountRevision: UInt64 = 0
+    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+    private let executionQueue = DispatchQueue(label: "com.never88gone.thlredhaw.bridge.worker", qos: .userInitiated)
+    #else
     private let executionQueue = DispatchQueue(label: "com.never88gone.redlook.bridge.worker", qos: .userInitiated)
+    #endif
 
     public func applyLocalPlaybackProfileChange() {
         jsContexts.removeValue(forKey: "hongguo")
@@ -72,7 +76,11 @@ public actor NativeBridge {
         self.playbackProfileRevision = playbackProfileRevision
 
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        let baseDir = baseDirectory ?? cachesDir.appendingPathComponent("THLRedHaw_Data")
+        #else
         let baseDir = baseDirectory ?? cachesDir.appendingPathComponent("THLRedLook_Data")
+        #endif
         self.sourceRegistry = JSSourceRegistry(sourcesDirURL: baseDir.appendingPathComponent("sources"))
         self.polyfillService = JSPolyfillService(httpSession: self.httpSession, diagnostics: diagnostics, diagnosticContext: diagnosticContext, persistentDeviceSession: persistentDeviceSession, deviceDefaults: deviceDefaults, timeProvider: timeProvider, playbackProfileLoader: playbackProfileLoader, accountSnapshot: accountSnapshot)
         self.dramaParser = JSDramaParserService(diagnostics: diagnostics, diagnosticContext: diagnosticContext, timeProvider: timeProvider, deviceDefaults: deviceDefaults, persistentDeviceSession: persistentDeviceSession)
@@ -89,6 +97,9 @@ public actor NativeBridge {
 
     /// 获取或构建指定数据源的 CatPawOpen JS 运行时上下文
     public func accountRequest(_ action: String, payload: [String: String] = [:]) async throws -> [String: Any] {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        throw HongguoAccountError.invalid
+        #else
         sourceRegistry.setScript(sourceId: "__official_account", script: BuiltInHongguoJSContent)
         guard let context = getOrCreateContext(sourceId: "__official_account") else { throw HongguoAccountError.invalid }
         let expression = try dramaParser.spiderExpression("accountRequest", [action, payload])
@@ -102,9 +113,13 @@ public actor NativeBridge {
             throw HongguoAccountError.preparation(code.isEmpty ? "JS_EXECUTION" : code)
         }
         return result
+        #endif
     }
 
     public func accountParse(_ action: String, body: String) throws -> [String: Any] {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        throw HongguoAccountError.invalid
+        #else
         sourceRegistry.setScript(sourceId: "__official_account", script: BuiltInHongguoJSContent)
         guard let context = getOrCreateContext(sourceId: "__official_account") else { throw HongguoAccountError.invalid }
         let expression = try dramaParser.spiderExpression("accountParse", [action, body])
@@ -126,6 +141,7 @@ public actor NativeBridge {
         }
         if data["verification"] != nil { throw HongguoAccountError.challenge }
         return data
+        #endif
     }
 
     private func getOrCreateContext(sourceId: String) -> JSContext? {

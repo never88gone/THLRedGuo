@@ -14,7 +14,15 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
     }
 
     public func loadVideoFeed(page: Int, session: String) async throws -> VideoFeedPage {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        let sourceId = await JSSourceService.shared.activeSourceId
+        guard !sourceId.isEmpty else {
+            throw NSError(domain: "THLRedLook.Source", code: -1, userInfo: [NSLocalizedDescriptionKey: "当前未添加数据源插件，请先在设置中导入自定义 JS 插件"])
+        }
+        let result = try await feedBridge.request(action: "feed", payload: ["source": sourceId, "page": page, "session": session])
+        #else
         let result = try await feedBridge.request(action: "feed", payload: ["source": "hongguo", "page": page, "session": session])
+        #endif
         let data = try JSONSerialization.data(withJSONObject: result)
         return try JSONDecoder().decode(VideoFeedPage.self, from: data)
     }
@@ -197,23 +205,29 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
     }
 
     public func loadRankingPage(board: String, page: Int = 1) async throws -> DiscoveryPage<RankedDrama> {
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
         let lowerBoard = board.lowercased()
         if !lowerBoard.hasPrefix("hongguo") {
             return DiscoveryPage(items: [], page: page, hasMore: false)
         }
+        #endif
 
         let resp = try await bridge.request(action: "rankings", payload: [
             "board": board,
             "page": max(1, page)
         ])
         guard let items = resp["items"] as? [[String: Any]] else {
-            throw NSError(domain: "THLRedLook.Source", code: -1, userInfo: [NSLocalizedDescriptionKey: "官方榜单数据无效"])
+            throw NSError(domain: "THLRedLook.Source", code: -1, userInfo: [NSLocalizedDescriptionKey: "榜单数据无效"])
         }
         let data = try JSONSerialization.data(withJSONObject: items)
         
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        let rows = try JSONDecoder().decode([RankedDrama].self, from: data)
+        #else
         let rows = try JSONDecoder().decode([RankedDrama].self, from: data).filter {
             $0.drama.source.isEmpty || $0.drama.source.lowercased() == "hongguo"
         }
+        #endif
         return DiscoveryPage(items: rows, page: resp["page"] as? Int ?? page, hasMore: resp["hasMore"] as? Bool ?? false)
     }
 

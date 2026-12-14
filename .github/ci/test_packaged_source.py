@@ -185,6 +185,60 @@ class PackagedSourceTests(unittest.TestCase):
         self.assertEqual(tv_info['CFBundleSupportedPlatforms'], ['AppleTVOS'])
         self.assertEqual(manifest.verify_bytes(tv_data, tv_manifest_bytes, self.prepared)['id'], 'hongguo')
 
+    def test_verify_clean_appstore_enforces_no_builtin_source_and_compliance(self):
+        clean_ipa = self.root / 'thlredhaw_clean.ipa'
+        with ZipFile(clean_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/THLRedHaw.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+                    'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                    'CFBundleVersion': '20261214180000',
+                    'CFBundleShortVersionString': '1.0.1',
+                }),
+            )
+            archive.writestr('Payload/THLRedHaw.app/PrivacyInfo.xcprivacy', b'<plist/>')
+            archive.writestr('Payload/THLRedHaw.app/Assets.car', b'synthetic')
+
+        info = manifest.verify_clean_appstore(ipa=clean_ipa)
+        self.assertEqual(info['CFBundleShortVersionString'], '1.0.1')
+
+        dirty_js_ipa = self.root / 'thlredhaw_dirty_js.ipa'
+        with ZipFile(dirty_js_ipa, 'w') as archive:
+            archive.writestr(
+                'Payload/THLRedHaw.app/Info.plist',
+                plistlib.dumps({
+                    'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+                    'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                }),
+            )
+            archive.writestr('Payload/THLRedHaw.app/PrivacyInfo.xcprivacy', b'<plist/>')
+            archive.writestr('Payload/THLRedHaw.app/Assets.car', b'synthetic')
+            archive.writestr('Payload/THLRedHaw.app/hongguo.js', self.prepared)
+
+        with self.assertRaises(ValueError):
+            manifest.verify_clean_appstore(ipa=dirty_js_ipa)
+
+        missing_privacy_bundle = self.root / 'THLRedHaw_no_privacy.app'
+        missing_privacy_bundle.mkdir()
+        (missing_privacy_bundle / 'Info.plist').write_bytes(plistlib.dumps({
+            'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+            'CFBundleSupportedPlatforms': ['AppleTVOS'],
+        }))
+        with self.assertRaises(ValueError):
+            manifest.verify_clean_appstore(bundle=missing_privacy_bundle)
+
+        iphone_key_bundle = self.root / 'THLRedHaw_ios_key.app'
+        iphone_key_bundle.mkdir()
+        (iphone_key_bundle / 'Info.plist').write_bytes(plistlib.dumps({
+            'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+            'CFBundleSupportedPlatforms': ['AppleTVOS'],
+            'LSRequiresIPhoneOS': True,
+        }))
+        (iphone_key_bundle / 'PrivacyInfo.xcprivacy').write_bytes(b'<plist/>')
+        with self.assertRaises(ValueError):
+            manifest.verify_clean_appstore(bundle=iphone_key_bundle)
+
 
 if __name__ == '__main__':
     unittest.main()
