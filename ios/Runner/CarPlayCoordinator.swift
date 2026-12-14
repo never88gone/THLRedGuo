@@ -275,6 +275,29 @@ enum CarPlayEpisodeChunker {
   }
 }
 
+enum CarPlayCardGridLayout {
+  static func maxElementsPerRowItem(
+    supportsMultipleLines: Bool,
+    systemGridLimit: Int = Int(CPMaximumNumberOfGridImages)
+  ) -> Int {
+    if supportsMultipleLines {
+      return max(4, systemGridLimit)
+    }
+    return max(2, systemGridLimit)
+  }
+
+  static func rowItemBudget(
+    totalCount: Int,
+    maxItemBudget: Int,
+    elementsPerRowItem: Int
+  ) -> Int {
+    let safeBudget = max(1, maxItemBudget)
+    let safePerItem = max(1, elementsPerRowItem)
+    let canOverflow = totalCount > (safeBudget * safePerItem)
+    return max(1, canOverflow && safeBudget > 1 ? safeBudget - 1 : safeBudget)
+  }
+}
+
 @MainActor
 final class CarPlayCoverLoader {
   static let shared = CarPlayCoverLoader()
@@ -1241,7 +1264,15 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
 
     let maxItems = max(6, Int(CPListTemplate.maximumItemCount))
     let maxSections = max(1, Int(CPListTemplate.maximumSectionCount))
-    let cardsPerRow = max(2, min(4, Int(CPMaximumNumberOfGridImages)))
+    let supportsMultiLineCards: Bool
+    if #available(iOS 26.0, *) {
+      supportsMultiLineCards = true
+    } else {
+      supportsMultiLineCards = false
+    }
+    let cardsPerRowItem = CarPlayCardGridLayout.maxElementsPerRowItem(
+      supportsMultipleLines: supportsMultiLineCards
+    )
     let videoBadge = supportsVideoPlayback ? "驻车视频模式" : "兼容车载播放"
 
     // 1. 继续观看（海报卡片网格 + 查看全部记录分页入口）
@@ -1273,8 +1304,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           )
         }
       }
-      let historyCanOverflow = allHistoryEntries.count > (maxItems * cardsPerRow)
-      let historyRowsBudget = max(1, historyCanOverflow && maxSections > 1 ? maxItems - 1 : maxItems)
+      let historyRowsBudget = CarPlayCardGridLayout.rowItemBudget(
+        totalCount: allHistoryEntries.count,
+        maxItemBudget: maxItems,
+        elementsPerRowItem: cardsPerRowItem
+      )
       let historyResult = makePosterCardSection(
         sectionHeader: "继续观看 · \(videoBadge)",
         entries: allHistoryEntries,
@@ -1389,8 +1423,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         }
       }
 
-      let reservedForAllEntry = recEntries.count > ((max(1, maxItems - recActions.count - 1)) * cardsPerRow) ? 1 : 0
-      let recCardBudget = max(1, maxItems - recActions.count - reservedForAllEntry)
+      let recAvailableRows = max(1, maxItems - recActions.count)
+      let recCardBudget = CarPlayCardGridLayout.rowItemBudget(
+        totalCount: recEntries.count,
+        maxItemBudget: recAvailableRows,
+        elementsPerRowItem: cardsPerRowItem
+      )
       let recResult = makePosterCardSection(
         sectionHeader: recHeader,
         entries: recEntries,
@@ -1457,8 +1495,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       }
       let reserveForFav = dashboard.favorites.isEmpty ? 0 : 2
       let maxOfflineBudget = max(1, remainingItems - reserveForFav)
-      let offlineMayOverflow = offlineEntries.count > (maxOfflineBudget * cardsPerRow)
-      let offlineRowBudget = max(1, offlineMayOverflow ? maxOfflineBudget - 1 : maxOfflineBudget)
+      let offlineRowBudget = CarPlayCardGridLayout.rowItemBudget(
+        totalCount: offlineEntries.count,
+        maxItemBudget: maxOfflineBudget,
+        elementsPerRowItem: cardsPerRowItem
+      )
       let offlineResult = makePosterCardSection(
         sectionHeader: "已下载离线视频",
         entries: offlineEntries,
@@ -1507,8 +1548,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           self?.openDramaDetail(drama: drama, offlineOnly: false, completion: completion)
         }
       }
-      let favMayOverflow = favEntries.count > (remainingItems * cardsPerRow)
-      let favRowBudget = max(1, favMayOverflow && remainingItems > 1 ? remainingItems - 1 : remainingItems)
+      let favRowBudget = CarPlayCardGridLayout.rowItemBudget(
+        totalCount: favEntries.count,
+        maxItemBudget: remainingItems,
+        elementsPerRowItem: cardsPerRowItem
+      )
       let favResult = makePosterCardSection(
         sectionHeader: "我的收藏",
         entries: favEntries,
@@ -1795,15 +1839,15 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     entries: [CarPlayCardEntry],
     maxRowsBudget: Int
   ) -> CarPlayPosterSectionResult {
-    let perRow = max(2, min(4, Int(CPMaximumNumberOfGridImages)))
     let rowLimit = max(1, maxRowsBudget)
     var rowItems: [CPListImageRowItem] = []
     var start = 0
 
     if #available(iOS 26.0, *) {
+      let elementsPerItem = CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: true)
       let cardSize = CPListImageRowItemCardElement.maximumFullHeightImageSize
       while start < entries.count && rowItems.count < rowLimit {
-        let end = min(start + perRow, entries.count)
+        let end = min(start + elementsPerItem, entries.count)
         let slice = Array(entries[start..<end])
         let cardElements = slice.map { entry -> CPListImageRowItemCardElement in
           let cover = CarPlayCoverLoader.shared.cachedImage(for: entry.drama.cover)
@@ -1836,7 +1880,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
           }
           return card
         }
-        let rowTitle = start == 0 ? sectionHeader : ""
+        let rowTitle: String? = start == 0 ? sectionHeader : nil
         let rowItem = CPListImageRowItem(
           text: rowTitle,
           cardElements: cardElements,
@@ -1852,6 +1896,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       )
     }
 
+    let perRow = CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: false)
     let gridSize = CPListImageRowItem.maximumImageSize
     while start < entries.count && rowItems.count < rowLimit {
       let end = min(start + perRow, entries.count)
