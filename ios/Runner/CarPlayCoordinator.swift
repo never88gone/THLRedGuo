@@ -1828,7 +1828,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
             let isFinished = entry.duration > 1 && entry.position >= entry.duration - 1
             let action: CPPlaybackConfiguration.Action = isPlayingNow ? .pause : (isFinished ? .replay : .play)
             card.playbackConfiguration = CPPlaybackConfiguration(
-              preferredPresentation: .video,
+              preferredPresentation: supportsVideoPlayback ? .video : .audio,
               playbackAction: action,
               elapsedTime: CMTime(seconds: max(0, entry.position), preferredTimescale: 600),
               duration: CMTime(seconds: max(0, entry.duration), preferredTimescale: 600)
@@ -2273,7 +2273,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     )
     header.wantsAdaptiveBackgroundStyle = true
     header.playbackConfiguration = CPPlaybackConfiguration(
-      preferredPresentation: .video,
+      preferredPresentation: supportsVideoPlayback ? .video : .audio,
       playbackAction: .play,
       elapsedTime: CMTime(
         seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
