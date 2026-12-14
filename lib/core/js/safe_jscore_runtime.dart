@@ -24,6 +24,9 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
   final Set<Timer> _timers = {};
   bool _initialized = false;
   bool _isDisposed = false;
+  bool _nativeReleased = false;
+  bool _pendingDispose = false;
+  int _evalDepth = 0;
   int _promiseSequence = 0;
 
   bool get isDisposed => _isDisposed;
@@ -101,6 +104,18 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
 
   @override
   JsEvalResult evaluate(String js, {String? sourceUrl}) {
+    return _evaluateInternal(js, sourceUrl: sourceUrl, asJson: false);
+  }
+
+  JsEvalResult evaluateObjectAsJson(String js, {String? sourceUrl}) {
+    return _evaluateInternal(js, sourceUrl: sourceUrl, asJson: true);
+  }
+
+  JsEvalResult _evaluateInternal(
+    String js, {
+    String? sourceUrl,
+    required bool asJson,
+  }) {
     if (_isDisposed) {
       return JsEvalResult(
         'ERROR: runtime disposed',
@@ -117,6 +132,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         : nullptr;
     final exceptionPtr = calloc<Pointer>()..value = nullptr;
 
+    _evalDepth++;
     try {
       final jsValueRef = jSEvaluateScript(
         _globalContext,
@@ -129,32 +145,50 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
 
       final exceptionRef = exceptionPtr.value;
       if (exceptionRef != nullptr) {
-        if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
-          final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
-          final message = _readObjectStringProperty(exObj, 'message');
-          final stack = _readObjectStringProperty(exObj, 'stack');
+        jSValueProtect(_globalContext, exceptionRef);
+        try {
+          if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
+            final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
+            final message = _readObjectStringProperty(exObj, 'message');
+            final stack = _readObjectStringProperty(exObj, 'stack');
+            return JsEvalResult(
+              'ERROR: $message \n  at $stack',
+              exceptionRef,
+              isError: true,
+            );
+          }
           return JsEvalResult(
-            'ERROR: $message \n  at $stack',
+            'ERROR: ${_getJsValue(exceptionRef)}',
             exceptionRef,
             isError: true,
           );
+        } finally {
+          jSValueUnprotect(_globalContext, exceptionRef);
         }
-        return JsEvalResult(
-          'ERROR: ${_getJsValue(exceptionRef)}',
-          exceptionRef,
-          isError: true,
-        );
       }
 
-      final result = _getJsValue(jsValueRef);
-      final isPromise = _isPromiseValue(jsValueRef);
-      return JsEvalResult(
-        result,
-        jsValueRef,
-        isError: result.startsWith('ERROR:'),
-        isPromise: isPromise,
-      );
+      if (jsValueRef == nullptr) {
+        return JsEvalResult('null', nullptr);
+      }
+      jSValueProtect(_globalContext, jsValueRef);
+      try {
+        if (asJson) {
+          final jsonStr = _toJsonString(jsValueRef) ?? 'null';
+          return JsEvalResult(jsonStr, nullptr);
+        }
+        final result = _getJsValue(jsValueRef);
+        final isPromise = _isPromiseValue(jsValueRef);
+        return JsEvalResult(
+          result,
+          jsValueRef,
+          isError: result.startsWith('ERROR:'),
+          isPromise: isPromise,
+        );
+      } finally {
+        jSValueUnprotect(_globalContext, jsValueRef);
+      }
     } finally {
+      _evalDepth--;
       jSStringRelease(scriptJs);
       if (sourceUrlJs != nullptr) {
         jSStringRelease(sourceUrlJs);
@@ -164,6 +198,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         calloc.free(sourceUrlCString);
       }
       calloc.free(exceptionPtr);
+      _releaseNativeContextIfPending();
     }
   }
 
@@ -186,7 +221,24 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     }
     _timers.clear();
     JavascriptRuntime.channelFunctionsRegistered.remove(getEngineInstanceId());
-    if (!_initialized) return;
+    if (!_initialized || _nativeReleased) return;
+    if (_evalDepth > 0) {
+      _pendingDispose = true;
+      return;
+    }
+    _releaseNativeContext();
+  }
+
+  void _releaseNativeContextIfPending() {
+    if (_pendingDispose && _evalDepth == 0) {
+      _releaseNativeContext();
+    }
+  }
+
+  void _releaseNativeContext() {
+    if (!_initialized || _nativeReleased) return;
+    _pendingDispose = false;
+    _nativeReleased = true;
     _instances.remove(_globalContext.address);
     jSGlobalContextRelease(_globalContext);
     jSContextGroupRelease(_contextGroup);
@@ -364,6 +416,7 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     }
     final exceptionPtr = calloc<Pointer>()..value = nullptr;
     final thisArg = obj ?? nullptr;
+    _evalDepth++;
     try {
       final resultPtr = jSObjectCallAsFunction(
         _globalContext,
@@ -374,20 +427,37 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         exceptionPtr,
       );
       final exceptionRef = exceptionPtr.value;
-      if (exceptionRef != nullptr &&
-          jSValueIsObject(_globalContext, exceptionRef) == 1) {
-        final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
-        final message = _readObjectStringProperty(exObj, 'message');
-        throw Exception('ERROR: $message');
+      if (exceptionRef != nullptr) {
+        jSValueProtect(_globalContext, exceptionRef);
+        try {
+          if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
+            final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
+            final message = _readObjectStringProperty(exObj, 'message');
+            throw Exception('ERROR: $message');
+          }
+          throw Exception('ERROR: ${_getJsValue(exceptionRef)}');
+        } finally {
+          jSValueUnprotect(_globalContext, exceptionRef);
+        }
       }
-      final isPromise = _isPromiseValue(resultPtr);
-      return JsEvalResult(
-        _getJsValue(resultPtr),
-        resultPtr,
-        isPromise: isPromise,
-      );
+      if (resultPtr == nullptr) {
+        return JsEvalResult('null', nullptr);
+      }
+      jSValueProtect(_globalContext, resultPtr);
+      try {
+        final isPromise = _isPromiseValue(resultPtr);
+        return JsEvalResult(
+          _getJsValue(resultPtr),
+          resultPtr,
+          isPromise: isPromise,
+        );
+      } finally {
+        jSValueUnprotect(_globalContext, resultPtr);
+      }
     } finally {
+      _evalDepth--;
       calloc.free(exceptionPtr);
+      _releaseNativeContextIfPending();
     }
   }
 

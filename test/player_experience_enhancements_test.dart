@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +16,7 @@ import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/downloads/offline_player_page.dart';
 import 'package:THLRedLook/pages/player/player_pip_bounds.dart';
 import 'package:THLRedLook/views/feed/feed_player_overlay.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
@@ -564,6 +567,150 @@ void main() {
       interactions.cancel();
       expect(interactions.feedback, isEmpty);
     });
+
+    test(
+      '11. BackgroundAudioService 通道正确传递 setPolicy / start / update / stop(clearPolicy)',
+      () async {
+        final calls = <MethodCall>[];
+        const channel = MethodChannel('duanju/background_audio');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              calls.add(call);
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+
+        await BackgroundAudioService.instance.setPolicy(true);
+        await BackgroundAudioService.instance.start(
+          title: '测试短剧',
+          episode: '第 1 集',
+          isPlaying: true,
+          positionMs: 12000,
+          durationMs: 60000,
+        );
+        await BackgroundAudioService.instance.update(
+          isPlaying: false,
+          positionMs: 15000,
+          durationMs: 60000,
+        );
+        await BackgroundAudioService.instance.stop(clearPolicy: true);
+
+        expect(calls.map((c) => c.method).toList(), [
+          'setPolicy',
+          'start',
+          'update',
+          'stop',
+        ]);
+        expect((calls[0].arguments as Map)['enabled'], isTrue);
+        expect((calls[1].arguments as Map)['positionMs'], 12000);
+        expect((calls[1].arguments as Map)['durationMs'], 60000);
+        expect((calls[2].arguments as Map)['playing'], isFalse);
+        expect((calls[3].arguments as Map)['clearPolicy'], isTrue);
+      },
+      skip: !(Platform.isIOS || Platform.isMacOS),
+    );
+
+    testWidgets(
+      '12. 离线播放器开启后台收听时退后台不暂停播放且同步锁屏控制',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final store = LocalStore(prefs);
+        await store.setPlaybackPreferences(
+          const PlaybackPreferences(backgroundAudio: true),
+        );
+
+        final bgCalls = <MethodCall>[];
+        const bgChannel = MethodChannel('duanju/background_audio');
+        const deviceChannel = MethodChannel('duanju/device');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(bgChannel, (call) async {
+              bgCalls.add(call);
+              return null;
+            });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(deviceChannel, (call) async => null);
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(bgChannel, null);
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(deviceChannel, null);
+        });
+
+        final player = _MockPlaybackPlayer();
+        addTearDown(player.dispose);
+
+        final drama = Drama(
+          id: 'hongguo:9001',
+          source: 'hongguo',
+          title: '离线听剧测试',
+          cover: '',
+          description: '',
+          episodes: 2,
+        );
+        final jobs = [
+          DownloadJob(
+            id: 'job-1',
+            drama: drama,
+            episode: Episode({'currentEpisode': 1, 'title': '第1集'}, 1),
+            state: 'completed',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: OfflinePlayerPage(
+              drama: drama,
+              completedJobs: jobs,
+              initialIndex: 0,
+              repository: _ViewportMockRepo(),
+              store: store,
+              player: player,
+              videoBuilder: (context, controls) => controls,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        await tester.pump();
+
+        expect(player.pauseCount, 0);
+        if (Platform.isIOS || Platform.isMacOS) {
+          expect(
+            bgCalls.any(
+              (c) =>
+                  c.method == 'setPolicy' &&
+                  (c.arguments as Map)['enabled'] == true,
+            ),
+            isTrue,
+          );
+          expect(bgCalls.any((c) => c.method == 'start'), isTrue);
+        }
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        await tester.pump();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pump();
+        if (Platform.isIOS || Platform.isMacOS) {
+          expect(
+            bgCalls.any(
+              (c) =>
+                  c.method == 'stop' &&
+                  (c.arguments as Map)['clearPolicy'] == true,
+            ),
+            isTrue,
+          );
+        }
+      },
+    );
   });
 }
 
@@ -642,6 +789,13 @@ class _MockPlaybackPlayer implements Player {
       buffering: value,
     );
     _stream._bufferingController.add(value);
+  }
+
+  int pauseCount = 0;
+
+  @override
+  Future<void> pause() async {
+    pauseCount++;
   }
 
   @override

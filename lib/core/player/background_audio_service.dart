@@ -117,22 +117,41 @@ class BackgroundAudioService {
     _initialized = true;
   }
 
+  Future<void> setPolicy(bool enabled) async {
+    if (Platform.isIOS || Platform.isMacOS) {
+      _ensureAppleChannelBound();
+      try {
+        await _appleChannel.invokeMethod<void>('setPolicy', {
+          'enabled': enabled,
+        });
+      } catch (e) {
+        debugPrint('BackgroundAudioService Apple setPolicy failed: $e');
+      }
+      return;
+    }
+    await initIfNeeded();
+  }
+
   Future<void> start({
     required String title,
     required String episode,
     required bool isPlaying,
+    int? positionMs,
+    int? durationMs,
   }) async {
     _currentTitle = title;
     _currentEpisode = episode;
     _isPlaying = isPlaying;
 
-    await initIfNeeded();
     if (Platform.isIOS || Platform.isMacOS) {
+      _ensureAppleChannelBound();
       try {
         await _appleChannel.invokeMethod<void>('start', {
           'title': title,
           'episode': episode,
           'playing': isPlaying,
+          'positionMs': ?positionMs,
+          'durationMs': ?durationMs,
         });
         _running = true;
       } catch (e) {
@@ -140,6 +159,7 @@ class BackgroundAudioService {
       }
       return;
     }
+    await initIfNeeded();
     if (!Platform.isAndroid) return;
     if (_running) {
       await update(title: title, episode: episode, isPlaying: isPlaying);
@@ -191,6 +211,8 @@ class BackgroundAudioService {
     String? title,
     String? episode,
     bool? isPlaying,
+    int? positionMs,
+    int? durationMs,
   }) async {
     if (!_running) return;
     _currentTitle = title ?? _currentTitle;
@@ -203,6 +225,8 @@ class BackgroundAudioService {
           'title': _currentTitle,
           'episode': _currentEpisode,
           'playing': _isPlaying,
+          'positionMs': ?positionMs,
+          'durationMs': ?durationMs,
         });
       } catch (e) {
         debugPrint('BackgroundAudioService Apple update failed: $e');
@@ -229,15 +253,18 @@ class BackgroundAudioService {
     }
   }
 
-  Future<void> stop() async {
-    if (!_running) return;
+  Future<void> stop({bool clearPolicy = false}) async {
     if (Platform.isIOS || Platform.isMacOS) {
+      if (!_running && !clearPolicy) return;
       try {
-        await _appleChannel.invokeMethod<void>('stop');
+        await _appleChannel.invokeMethod<void>('stop', {
+          'clearPolicy': clearPolicy,
+        });
       } catch (_) {}
       _running = false;
       return;
     }
+    if (!_running) return;
     if (!Platform.isAndroid) return;
     try {
       await FlutterForegroundTask.stopService();

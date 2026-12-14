@@ -23,6 +23,14 @@ import UniformTypeIdentifiers
   private var backgroundAudioChannel: FlutterMethodChannel?
   private var backgroundAudioCommandsRegistered = false
   private var backgroundAudioCommandTokens: [(MPRemoteCommand, Any)] = []
+  private var backgroundAudioPolicyEnabled = false
+  private var backgroundAudioActive = false
+  private var backgroundLifecycleObservers: [NSObjectProtocol] = []
+  private struct DetachedBackgroundPlayerLayer {
+    weak var layer: AVPlayerLayer?
+    weak var player: AVPlayer?
+  }
+  private var detachedBackgroundPlayerLayers: [DetachedBackgroundPlayerLayer] = []
   private var headlessCarPlayEngine: FlutterEngine?
   private var hasMainImplicitEngine = false
   private var pipObservation: NSKeyValueObservation?
@@ -52,12 +60,19 @@ import UniformTypeIdentifiers
     if let observer = terminateObserver {
       NotificationCenter.default.removeObserver(observer)
     }
+    for observer in backgroundLifecycleObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    backgroundLifecycleObservers.removeAll()
   }
 
   func handleSceneTeardown() {
     THLAppLifecycleGuard.markEngineStopping()
     THLMpvLifecycleGuard.shutdownAllHandles()
     let tearDownMain = { [weak self] in
+      self?.backgroundAudioPolicyEnabled = false
+      self?.backgroundAudioActive = false
+      self?.detachedBackgroundPlayerLayers.removeAll()
       self?.cleanUpPip()
       self?.airPlayCastBridge.stop()
       self?.headlessCarPlayEngine?.destroyContext()
@@ -87,6 +102,7 @@ import UniformTypeIdentifiers
         self?.handleSceneTeardown()
       }
     }
+    installBackgroundAudioLifecycleObservers()
     do {
       try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
       try AVAudioSession.sharedInstance().setActive(true)
@@ -414,7 +430,20 @@ import UniformTypeIdentifiers
         }
         let args = call.arguments as? [String: Any]
         switch call.method {
+        case "setPolicy":
+          let enabled = args?["enabled"] as? Bool ?? false
+          self.backgroundAudioPolicyEnabled = enabled
+          if enabled {
+            self.ensureAudioSessionConfigured()
+            if UIApplication.shared.applicationState == .background {
+              self.detachActivePlayerLayersForBackgroundAudio()
+            }
+          } else if !self.backgroundAudioActive {
+            self.restoreDetachedPlayerLayersIfNeeded()
+          }
+          result(nil)
         case "start", "update":
+          self.backgroundAudioActive = true
           self.ensureAudioSessionConfigured()
           self.registerBackgroundAudioRemoteCommands()
           let title = args?["title"] as? String ?? "糖葫芦Haw"
@@ -423,13 +452,30 @@ import UniformTypeIdentifiers
           var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [String: Any]()
           info[MPMediaItemPropertyTitle] = episode.isEmpty ? title : "\(title) · \(episode)"
           info[MPMediaItemPropertyArtist] = "糖葫芦Haw 后台听剧"
+          info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
           info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
+          if let durationMs = (args?["durationMs"] as? NSNumber)?.doubleValue, durationMs > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = durationMs / 1000.0
+          }
+          if let positionMs = (args?["positionMs"] as? NSNumber)?.doubleValue, positionMs >= 0 {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = positionMs / 1000.0
+          }
           MPNowPlayingInfoCenter.default().nowPlayingInfo = info
           if #available(iOS 13.0, *) {
             MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
           }
+          if UIApplication.shared.applicationState == .background {
+            self.detachActivePlayerLayersForBackgroundAudio()
+          }
           result(nil)
         case "stop":
+          self.backgroundAudioActive = false
+          if args?["clearPolicy"] as? Bool == true {
+            self.backgroundAudioPolicyEnabled = false
+          }
+          if !self.backgroundAudioPolicyEnabled {
+            self.restoreDetachedPlayerLayersIfNeeded()
+          }
           MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
           if #available(iOS 13.0, *) {
             MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -557,11 +603,104 @@ import UniformTypeIdentifiers
   private func ensureAudioSessionConfigured() {
     do {
       let audioSession = AVAudioSession.sharedInstance()
-      try audioSession.setCategory(.playback, mode: .moviePlayback)
+      try audioSession.setCategory(.playback, mode: .moviePlayback, options: [])
       try audioSession.setActive(true)
     } catch {
       NSLog("[PiP] ensureAudioSessionConfigured failed: %@", error.localizedDescription)
     }
+  }
+
+  private func installBackgroundAudioLifecycleObservers() {
+    guard backgroundLifecycleObservers.isEmpty else { return }
+    let didEnterBg = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      guard let self else { return }
+      guard self.backgroundAudioPolicyEnabled || self.backgroundAudioActive else { return }
+      guard self.pipController?.isPictureInPictureActive != true else { return }
+      self.ensureAudioSessionConfigured()
+      self.detachActivePlayerLayersForBackgroundAudio()
+    }
+    let willEnterFg = NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.restoreDetachedPlayerLayersIfNeeded()
+    }
+    let didBecomeActive = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.restoreDetachedPlayerLayersIfNeeded()
+    }
+    backgroundLifecycleObservers = [didEnterBg, willEnterFg, didBecomeActive]
+  }
+
+  private func flutterViewControllers() -> [FlutterViewController] {
+    var controllers: [FlutterViewController] = []
+    for scene in UIApplication.shared.connectedScenes {
+      guard let windowScene = scene as? UIWindowScene else { continue }
+      for window in windowScene.windows {
+        collectFlutterViewControllers(from: window.rootViewController, into: &controllers)
+      }
+    }
+    return controllers
+  }
+
+  private func collectFlutterViewControllers(
+    from controller: UIViewController?,
+    into output: inout [FlutterViewController]
+  ) {
+    guard let controller else { return }
+    if let flutterVC = controller as? FlutterViewController {
+      output.append(flutterVC)
+    }
+    for child in controller.children {
+      collectFlutterViewControllers(from: child, into: &output)
+    }
+    if let presented = controller.presentedViewController {
+      collectFlutterViewControllers(from: presented, into: &output)
+    }
+  }
+
+  private func detachActivePlayerLayersForBackgroundAudio() {
+    guard pipController?.isPictureInPictureActive != true else { return }
+    var activeCarPlay = false
+    if Thread.isMainThread {
+      activeCarPlay = MainActor.assumeIsolated { CarPlayCoordinator.shared.isActivelyPlayingOrLoaded }
+    }
+    if activeCarPlay { return }
+    for flutterVC in flutterViewControllers() {
+      guard let sublayers = flutterVC.view.layer.sublayers else { continue }
+      for sublayer in sublayers {
+        guard let playerLayer = sublayer as? AVPlayerLayer else { continue }
+        if playerLayer === pipPlayerLayer { continue }
+        guard let avPlayer = playerLayer.player else { continue }
+        avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        let alreadyTracked = detachedBackgroundPlayerLayers.contains { $0.layer === playerLayer }
+        if !alreadyTracked {
+          detachedBackgroundPlayerLayers.append(
+            DetachedBackgroundPlayerLayer(layer: playerLayer, player: avPlayer)
+          )
+        }
+        playerLayer.player = nil
+      }
+    }
+  }
+
+  private func restoreDetachedPlayerLayersIfNeeded() {
+    guard !detachedBackgroundPlayerLayers.isEmpty else { return }
+    for entry in detachedBackgroundPlayerLayers {
+      guard let layer = entry.layer, let avPlayer = entry.player else { continue }
+      if layer.player == nil {
+        layer.player = avPlayer
+      }
+    }
+    detachedBackgroundPlayerLayers.removeAll()
   }
 
   private func registerBackgroundAudioRemoteCommands() {

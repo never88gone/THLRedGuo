@@ -329,6 +329,7 @@ class LunaExoPlayer implements Player {
     Uri? uri, {
     VideoFormat? formatHint,
     required Map<String, String> headers,
+    bool mixWithOthers = false,
   }) {
     final customBuilder = controllerBuilder;
     if (customBuilder != null) {
@@ -339,6 +340,7 @@ class LunaExoPlayer implements Player {
         httpHeaders: headers,
       );
     }
+    final effectiveMixWithOthers = !Platform.isIOS && mixWithOthers;
     if (url.startsWith('/') || (uri != null && uri.scheme == 'file')) {
       final filePath = uri != null && uri.scheme == 'file'
           ? uri.toFilePath()
@@ -346,7 +348,7 @@ class LunaExoPlayer implements Player {
       return _LunaVideoPlayerController.file(
         File(filePath),
         videoPlayerOptions: VideoPlayerOptions(
-          mixWithOthers: true,
+          mixWithOthers: effectiveMixWithOthers,
           allowBackgroundPlayback: true,
         ),
       );
@@ -356,7 +358,7 @@ class LunaExoPlayer implements Player {
       formatHint: formatHint,
       httpHeaders: headers,
       videoPlayerOptions: VideoPlayerOptions(
-        mixWithOthers: true,
+        mixWithOthers: effectiveMixWithOthers,
         allowBackgroundPlayback: true,
       ),
     );
@@ -417,6 +419,7 @@ class LunaExoPlayer implements Player {
           uri,
           formatHint: formatHint,
           headers: headers,
+          mixWithOthers: true,
         );
         await candidate.initialize().timeout(
           const Duration(seconds: 12),

@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/player/background_audio_service.dart';
 import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
@@ -157,12 +158,37 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           if (!playing) {
             _saveWatchProgress(force: true);
           }
+          if (BackgroundAudioService.instance.isRunning) {
+            unawaited(
+              BackgroundAudioService.instance.update(
+                isPlaying: playing,
+                positionMs: _player?.state.position.inMilliseconds,
+                durationMs: _player?.state.duration.inMilliseconds,
+              ),
+            );
+          }
           _syncPlaybackWakeLock();
         });
         _initPlayback();
       } else {
         _loading = false;
       }
+      BackgroundAudioService.instance.registerCallbacks(
+        onTogglePlayback: () => unawaited(_player?.playOrPause()),
+        onPrevious: () {
+          if (_currentIndex > 0) _switchEpisode(_currentIndex - 1);
+        },
+        onNext: () {
+          if (_currentIndex + 1 < widget.completedJobs.length) {
+            _switchEpisode(_currentIndex + 1);
+          }
+        },
+      );
+      unawaited(
+        BackgroundAudioService.instance.setPolicy(
+          widget.store.playbackPreferences.backgroundAudio,
+        ),
+      );
       _interactions = PlayerInteractions(
         player: _player!,
         available: () =>
@@ -216,11 +242,26 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       _foreground = false;
       _syncPlaybackWakeLock();
       _saveWatchProgress(force: true);
+      final bgAudio = widget.store.playbackPreferences.backgroundAudio;
+      final playing = _player?.state.playing ?? false;
+      if (bgAudio && playing) {
+        unawaited(
+          BackgroundAudioService.instance.start(
+            title: widget.drama.title,
+            episode: '第 ${_currentJob.episode.number} 集',
+            isPlaying: true,
+            positionMs: _player?.state.position.inMilliseconds,
+            durationMs: _player?.state.duration.inMilliseconds,
+          ),
+        );
+        return;
+      }
       unawaited(_player?.pause().catchError((Object _) {}) ?? Future<void>.value());
       return;
     }
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
+      unawaited(BackgroundAudioService.instance.stop());
       _syncPlaybackWakeLock();
       if (!_isDesktopHost && _isFullScreen) {
         _scheduleSystemUi(force: true);
@@ -384,6 +425,17 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           _hasOpenedOnce = true;
         });
         _syncPlaybackWakeLock();
+        if (BackgroundAudioService.instance.isRunning) {
+          unawaited(
+            BackgroundAudioService.instance.update(
+              title: widget.drama.title,
+              episode: '第 ${job.episode.number} 集',
+              isPlaying: player.state.playing,
+              positionMs: player.state.position.inMilliseconds,
+              durationMs: player.state.duration.inMilliseconds,
+            ),
+          );
+        }
       }
       _syncVideoAspectRatio();
     } catch (e) {
@@ -691,6 +743,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     ScreenWakeController.instance.setPlaybackAwakeSync(this, false);
     unawaited(ScreenWakeController.instance.setPlaybackAwake(this, false));
     CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
+    BackgroundAudioService.instance.unregisterCallbacks();
+    unawaited(BackgroundAudioService.instance.stop(clearPolicy: true));
     _saveWatchProgress(force: true);
     _loadTicket++;
     WidgetsBinding.instance.removeObserver(this);

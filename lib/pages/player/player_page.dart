@@ -483,7 +483,13 @@ class PlayerScreenState extends State<PlayerScreen>
     _subscriptions.add(
       _player.stream.playing.listen((playing) {
         if (!_closed && BackgroundAudioService.instance.isRunning) {
-          unawaited(BackgroundAudioService.instance.update(isPlaying: playing));
+          unawaited(
+            BackgroundAudioService.instance.update(
+              isPlaying: playing,
+              positionMs: _player.state.position.inMilliseconds,
+              durationMs: _player.state.duration.inMilliseconds,
+            ),
+          );
         }
         _syncPlaybackWakeLock();
       }),
@@ -518,7 +524,22 @@ class PlayerScreenState extends State<PlayerScreen>
               BackgroundAudioService.instance.update(
                 title: _detail.drama.title,
                 episode: '第 ${_detail.episodes[_index].number} 集',
-                isPlaying: true,
+                isPlaying: _player.state.playing || _playIntent,
+                positionMs: _player.state.position.inMilliseconds,
+                durationMs: _player.state.duration.inMilliseconds,
+              ),
+            );
+          } else if (!_foreground &&
+              (_listeningMode ||
+                  widget.store.playbackPreferences.backgroundAudio) &&
+              _playIntent) {
+            unawaited(
+              BackgroundAudioService.instance.start(
+                title: _detail.drama.title,
+                episode: '第 ${_detail.episodes[_index].number} 集',
+                isPlaying: _player.state.playing || _playIntent,
+                positionMs: _player.state.position.inMilliseconds,
+                durationMs: _player.state.duration.inMilliseconds,
               ),
             );
           }
@@ -562,6 +583,7 @@ class PlayerScreenState extends State<PlayerScreen>
         }
       },
     );
+    unawaited(BackgroundAudioService.instance.setPolicy(preferences.backgroundAudio));
     if (_profileEpoch != widget.store.profileEpoch ||
         handoff?.cancelled == true) {
       handoff?.fail('接收用户已变更，推送已取消');
@@ -836,20 +858,24 @@ class PlayerScreenState extends State<PlayerScreen>
     _health.reset();
     if (!visible) _interactions.cancel();
     final bgAudio = widget.store.playbackPreferences.backgroundAudio;
+    final keepBackgroundAudio = _listeningMode || bgAudio;
     final autoPip = _pipCoordinator.shouldAutoEnter;
+    final effectiveAutoPip = autoPip && !keepBackgroundAudio;
 
     if (!visible &&
         (_lifecycleState == AppLifecycleState.paused ||
             _lifecycleState == AppLifecycleState.hidden)) {
-      if ((_listeningMode || (bgAudio && !autoPip)) && _playIntent && !_closed) {
+      if (keepBackgroundAudio && _playIntent && !_closed) {
         unawaited(
           BackgroundAudioService.instance.start(
             title: _detail.drama.title,
             episode: '第 ${_detail.episodes[_index].number} 集',
             isPlaying: _player.state.playing,
+            positionMs: _player.state.position.inMilliseconds,
+            durationMs: _player.state.duration.inMilliseconds,
           ),
         );
-      } else if (autoPip) {
+      } else if (effectiveAutoPip) {
         Future.delayed(const Duration(milliseconds: 650), () {
           if (!mounted || _closed) return;
           if (!_pictureInPictureVisible &&
@@ -934,15 +960,23 @@ class PlayerScreenState extends State<PlayerScreen>
       if (!_player.state.playing && !_loading && _error == null) {
         unawaited(_player.play());
       }
+      unawaited(BackgroundAudioService.instance.setPolicy(true));
       unawaited(
         BackgroundAudioService.instance.start(
           title: _detail.drama.title,
           episode: '第 ${_detail.episodes[_index].number} 集',
           isPlaying: true,
+          positionMs: _player.state.position.inMilliseconds,
+          durationMs: _player.state.duration.inMilliseconds,
         ),
       );
       _interactions.hint('已进入后台听剧模式，可熄屏或切换应用继续收听');
     } else {
+      unawaited(
+        BackgroundAudioService.instance.setPolicy(
+          widget.store.playbackPreferences.backgroundAudio,
+        ),
+      );
       if (_foreground) {
         unawaited(BackgroundAudioService.instance.stop());
       }
@@ -1601,6 +1635,7 @@ class PlayerScreenState extends State<PlayerScreen>
         _autoPipTimer?.cancel();
         if (!_closed &&
             !_listeningMode &&
+            !widget.store.playbackPreferences.backgroundAudio &&
             !_pictureInPictureVisible &&
             _pipCoordinator.shouldAutoEnter) {
           _autoPipTimer = Timer(const Duration(milliseconds: 120), () {
@@ -1608,6 +1643,7 @@ class PlayerScreenState extends State<PlayerScreen>
             if (!mounted ||
                 _closed ||
                 _listeningMode ||
+                widget.store.playbackPreferences.backgroundAudio ||
                 _pictureInPictureVisible ||
                 _lifecycleState == AppLifecycleState.resumed ||
                 !_pipCoordinator.shouldAutoEnter) {
@@ -1621,6 +1657,7 @@ class PlayerScreenState extends State<PlayerScreen>
         _autoPipTimer = null;
         if (!_closed &&
             !_listeningMode &&
+            !widget.store.playbackPreferences.backgroundAudio &&
             !_pictureInPictureVisible &&
             _pipCoordinator.shouldAutoEnter) {
           unawaited(_pipCoordinator.enterPictureInPicture(autoTrigger: true));
@@ -2474,7 +2511,22 @@ class PlayerScreenState extends State<PlayerScreen>
               BackgroundAudioService.instance.update(
                 title: _detail.drama.title,
                 episode: '第 ${_detail.episodes[_index].number} 集',
-                isPlaying: true,
+                isPlaying: _player.state.playing || shouldStartPlay,
+                positionMs: _player.state.position.inMilliseconds,
+                durationMs: _player.state.duration.inMilliseconds,
+              ),
+            );
+          } else if (!_foreground &&
+              (_listeningMode ||
+                  widget.store.playbackPreferences.backgroundAudio) &&
+              _playIntent) {
+            unawaited(
+              BackgroundAudioService.instance.start(
+                title: _detail.drama.title,
+                episode: '第 ${_detail.episodes[_index].number} 集',
+                isPlaying: _player.state.playing || shouldStartPlay,
+                positionMs: _player.state.position.inMilliseconds,
+                durationMs: _player.state.duration.inMilliseconds,
               ),
             );
           }
@@ -2767,6 +2819,11 @@ class PlayerScreenState extends State<PlayerScreen>
     if (qualityChanged) _preloader.clear();
     _syncPreload();
     _menuRevision.value++;
+    unawaited(
+      BackgroundAudioService.instance.setPolicy(
+        _listeningMode || nextPreferences.backgroundAudio,
+      ),
+    );
     if (_listeningMode && !nextPreferences.backgroundAudio) {
       await _setListeningMode(false);
     }
@@ -3145,7 +3202,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _preloader.dispose();
     _generation++;
     BackgroundAudioService.instance.unregisterCallbacks();
-    unawaited(BackgroundAudioService.instance.stop());
+    unawaited(BackgroundAudioService.instance.stop(clearPolicy: true));
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktopWindowHost && !widget.feed) {
       windowManager.removeListener(this);

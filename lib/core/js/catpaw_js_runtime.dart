@@ -365,9 +365,11 @@ class CatPawJsRuntime {
     if (!_trustedAccountSource) {
       throw const HongguoAccountFailure('当前数据源不支持安全账号接入');
     }
-    final value = _rt.evaluate(
-      'JSON.stringify(spider.accountParse(${jsonEncode(action)}, ${jsonEncode(body)}))',
-    );
+    final runtime = _rt;
+    final expr = 'spider.accountParse(${jsonEncode(action)}, ${jsonEncode(body)})';
+    final value = runtime is SafeJavascriptCoreRuntime
+        ? runtime.evaluateObjectAsJson(expr)
+        : runtime.evaluate('JSON.stringify($expr)');
     if (value.isError) {
       if (value.stringResult.contains(
         'ACCOUNT_SECONDARY_VERIFICATION_REQUIRED',

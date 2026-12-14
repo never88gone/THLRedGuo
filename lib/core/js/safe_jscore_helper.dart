@@ -1,5 +1,4 @@
 import 'dart:ffi';
-import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_js/javascriptcore/jscore_bindings.dart';
@@ -11,61 +10,80 @@ abstract final class SafeJscoreHelper {
     Pointer objPtr,
     String name,
   ) {
-    if (objPtr == nullptr) return '';
+    if (globalContext == nullptr || objPtr == nullptr) return '';
     final nameC = name.toNativeUtf8();
     final nameJs = jSStringCreateWithUTF8CString(nameC);
+    final exceptionPtr = calloc<Pointer>()..value = nullptr;
     try {
       final propPtr =
-          jSObjectGetProperty(globalContext, objPtr, nameJs, nullptr);
+          jSObjectGetProperty(globalContext, objPtr, nameJs, exceptionPtr);
+      if (exceptionPtr.value != nullptr) return '';
       return getJsValue(globalContext, propPtr);
     } finally {
       jSStringRelease(nameJs);
       calloc.free(nameC);
+      calloc.free(exceptionPtr);
     }
   }
 
   static String? toJsonString(Pointer globalContext, Pointer valueRef) {
-    if (valueRef == nullptr) return null;
-    final jsonJs = jSValueCreateJSONString(globalContext, valueRef, 0, nullptr);
-    if (jsonJs == nullptr) return null;
+    if (globalContext == nullptr || valueRef == nullptr) return null;
+    if (jSValueIsNull(globalContext, valueRef) == 1 ||
+        jSValueIsUndefined(globalContext, valueRef) == 1) {
+      return null;
+    }
+    final exceptionPtr = calloc<Pointer>()..value = nullptr;
+    jSValueProtect(globalContext, valueRef);
     try {
-      return jsStringRefToDart(jsonJs);
+      final jsonJs =
+          jSValueCreateJSONString(globalContext, valueRef, 0, exceptionPtr);
+      if (exceptionPtr.value != nullptr || jsonJs == nullptr) return null;
+      try {
+        return jsStringRefToDart(jsonJs);
+      } finally {
+        jSStringRelease(jsonJs);
+      }
     } finally {
-      jSStringRelease(jsonJs);
+      jSValueUnprotect(globalContext, valueRef);
+      calloc.free(exceptionPtr);
     }
   }
 
   static String getJsValue(Pointer globalContext, Pointer jsValueRef) {
-    if (jsValueRef == nullptr ||
-        jSValueIsNull(globalContext, jsValueRef) == 1) {
+    if (globalContext == nullptr || jsValueRef == nullptr) {
       return 'null';
     }
-    if (jSValueIsUndefined(globalContext, jsValueRef) == 1) {
-      return 'undefined';
-    }
-    final resultJsString =
-        jSValueToStringCopy(globalContext, jsValueRef, nullptr);
-    if (resultJsString == nullptr) {
-      return 'null';
-    }
+    jSValueProtect(globalContext, jsValueRef);
+    final exceptionPtr = calloc<Pointer>()..value = nullptr;
     try {
-      return jsStringRefToDart(resultJsString) ?? 'null';
+      if (jSValueIsNull(globalContext, jsValueRef) == 1) {
+        return 'null';
+      }
+      if (jSValueIsUndefined(globalContext, jsValueRef) == 1) {
+        return 'undefined';
+      }
+      final resultJsString =
+          jSValueToStringCopy(globalContext, jsValueRef, exceptionPtr);
+      if (exceptionPtr.value != nullptr || resultJsString == nullptr) {
+        return 'null';
+      }
+      try {
+        return jsStringRefToDart(resultJsString) ?? 'null';
+      } finally {
+        jSStringRelease(resultJsString);
+      }
     } finally {
-      jSStringRelease(resultJsString);
+      jSValueUnprotect(globalContext, jsValueRef);
+      calloc.free(exceptionPtr);
     }
   }
 
   static String? jsStringRefToDart(Pointer jsStringRef) {
-    final cStr = jSStringGetCharactersPtr(jsStringRef);
+    if (jsStringRef == nullptr) return null;
     final length = jSStringGetLength(jsStringRef);
-    if (cStr == nullptr) return null;
     if (length <= 0) return '';
-    return String.fromCharCodes(
-      Uint16List.view(
-        cStr.cast<Uint16>().asTypedList(length).buffer,
-        0,
-        length,
-      ),
-    );
+    final cStr = jSStringGetCharactersPtr(jsStringRef);
+    if (cStr == nullptr) return null;
+    return String.fromCharCodes(cStr.cast<Uint16>().asTypedList(length));
   }
 }
