@@ -3,7 +3,7 @@ import THLTVTopShelf
 
 final class ContentProvider: THLTVTopShelfContentProvider {
     override var keychainAccessGroup: String? {
-        "876385K952.com.never88gone.redlook.topshelf.shared"
+        TopShelfKeychainAccessGroupResolver.resolve(sharedSuffix: "com.never88gone.redlook.topshelf.shared")
     }
 
     override var appDisplayName: String? {

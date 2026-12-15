@@ -187,6 +187,7 @@
 		5B21C4760ABA9004E902230E /* TVDanmakuPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244E2C3D4C5EF3C0CF8A98E8 /* TVDanmakuPlanner.swift */; };
 		5C5ACC2AEDAE5A4DCD5C875B /* TVGlobalPiPHostUIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04B7A3A1A01A95DD19AEB19 /* TVGlobalPiPHostUIView.swift */; };
 		5CBE22FA33654AA0F32B707D /* PlayerObserverManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BD0EE6851B573992F86E0B /* PlayerObserverManager.swift */; };
+		5CE356BBC218FE01B3DDB0EF /* DesktopIconAndTopShelfUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 829C7DD21D37004A6DBE8CF6 /* DesktopIconAndTopShelfUITests.swift */; };
 		5D7C83B2DDEB1AC8CF1DE9F8 /* TVBlankStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CD41F6258EF65DA45B44B3F /* TVBlankStateView.swift */; };
 		5EEA3A5F1395CD4C75BCF756 /* PlayerControlsVisibilityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CC2A4E4921507F63E6F95E3 /* PlayerControlsVisibilityCoordinator.swift */; };
 		5F4052BB062DC8335F7C1791 /* TVTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = CED44574606B1D5DD94E8063 /* TVTheme.swift */; };
@@ -437,6 +438,10 @@
 		C0BA049C4A1ECBE43F609469 /* HongguoTransientCookies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEEAD85A44181D2347E7000 /* HongguoTransientCookies.swift */; };
 		C1A3B602F4D3468399B31104 /* AccountPairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A3B602F4D3468399B31103 /* AccountPairingTests.swift */; };
 		C2B7CF820B657BAED4214CE9 /* FollowState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1738C0603D85C22658C08DD4 /* FollowState.swift */; };
+		AA0100010000000000000001 /* TopShelfKeychainAccessGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */; };
+		AA0100010000000000000002 /* TopShelfKeychainAccessGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */; };
+		AA0100010000000000000003 /* TopShelfKeychainAccessGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */; };
+		AA0100010000000000000004 /* TopShelfKeychainAccessGroupResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */; };
 		C2C90D06EF70B91A1F66FDE6 /* SettingsDesktopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B53140DD0585AF7D3926DCB1 /* SettingsDesktopPanel.swift */; };
 		C31CADA69FC0200A5F377E17 /* TVCapsuleButtonLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E992514D5448A129649008F /* TVCapsuleButtonLabel.swift */; };
 		C380ADA251FDA8CD2BAD70EE /* ContentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C9286F029FF110B572C4C48 /* ContentProvider.swift */; };
@@ -777,6 +782,7 @@
 		7EEBC77DC89FFAF39D8122BF /* DiagnosticsShareServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiagnosticsShareServer.swift; sourceTree = "<group>"; };
 		7FD63A3E5C460B5518C1F354 /* PreparedPlaybackResult.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PreparedPlaybackResult.swift; sourceTree = "<group>"; };
 		7FF3CB8EE2E3E5B6B811743E /* HongguoAccountLibraryCache.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HongguoAccountLibraryCache.swift; sourceTree = "<group>"; };
+		829C7DD21D37004A6DBE8CF6 /* DesktopIconAndTopShelfUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesktopIconAndTopShelfUITests.swift; sourceTree = "<group>"; };
 		82F1632C5B64FDFE3FC56CAE /* TVCapsuleButton.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVCapsuleButton.swift; sourceTree = "<group>"; };
 		839912911363C2D2309B759A /* PlayerWakeFocusArea.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlayerWakeFocusArea.swift; sourceTree = "<group>"; };
 		83BCC6215A7AF39C657B91E5 /* AnchorDetailView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnchorDetailView.swift; sourceTree = "<group>"; };
@@ -832,6 +838,7 @@
 		B189ABC50A848E8BC06886D2 /* HongguoBusinessRedirectDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HongguoBusinessRedirectDelegate.swift; sourceTree = "<group>"; };
 		B19AD37E2A83C88D172841EB /* SettingsSourcesPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsSourcesPanel.swift; sourceTree = "<group>"; };
 		B3AB8354A2408BBE7F55C7AF /* DetailViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DetailViewModel.swift; sourceTree = "<group>"; };
+		AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopShelfKeychainAccessGroupResolver.swift; sourceTree = "<group>"; };
 		B53140DD0585AF7D3926DCB1 /* SettingsDesktopPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsDesktopPanel.swift; sourceTree = "<group>"; };
 		B5923380BC0C5C0792A144A0 /* CENCMP4Decryptor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CENCMP4Decryptor.swift; sourceTree = "<group>"; };
 		B59FE846A145F5B0A5B0F6BC /* SourceAPIError.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SourceAPIError.swift; sourceTree = "<group>"; };
@@ -1026,6 +1033,7 @@
 			children = (
 				C388610AE1A84ACAB31D72BB /* AnchorAndLikeUITests.swift */,
 				FBED0FD0E5E9DBFB8CA8586C /* RemoteNavigationTests.swift */,
+				829C7DD21D37004A6DBE8CF6 /* DesktopIconAndTopShelfUITests.swift */,
 			);
 			path = THLRedLookUITests;
 			sourceTree = "<group>";
@@ -1234,6 +1242,7 @@
 				909E2E5D9A3882A0E9648677 /* Playback */,
 				3AF53D1A8C9C9BD6AA600B52 /* Store */,
 				7FB5B6287EA3F2F269E1D4E7 /* Sync */,
+				AA0100010000000000000000 /* TopShelfKeychainAccessGroupResolver.swift */,
 			);
 			name = Core;
 			path = Core;
@@ -2250,6 +2259,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C380ADA251FDA8CD2BAD70EE /* ContentProvider.swift in Sources */,
+				AA0100010000000000000001 /* TopShelfKeychainAccessGroupResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2258,6 +2268,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C3D8A1DD3EAB87FC5EB684A0 /* ContentProvider.swift in Sources */,
+				AA0100010000000000000002 /* TopShelfKeychainAccessGroupResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2267,6 +2278,7 @@
 			files = (
 				BF25C45B79344D87A24EB65F /* AnchorAndLikeUITests.swift in Sources */,
 				DFB5B536F10F369514C3C5B4 /* RemoteNavigationTests.swift in Sources */,
+				5CE356BBC218FE01B3DDB0EF /* DesktopIconAndTopShelfUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2532,6 +2544,7 @@
 				23E5F21D58155E7EDB5396D2 /* SettingsNavButton.swift in Sources */,
 				8EE3E8C125DAF77C29FE1B56 /* SettingsView.swift in Sources */,
 				323336EFC654A01436192942 /* SettingsDesktopPanel.swift in Sources */,
+				AA0100010000000000000003 /* TopShelfKeychainAccessGroupResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2797,6 +2810,7 @@
 				44B0EC07CA68FB7750171812 /* SettingsNavButton.swift in Sources */,
 				E0C11652FE06759FFA749A00 /* SettingsView.swift in Sources */,
 				C2C90D06EF70B91A1F66FDE6 /* SettingsDesktopPanel.swift in Sources */,
+				AA0100010000000000000004 /* TopShelfKeychainAccessGroupResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

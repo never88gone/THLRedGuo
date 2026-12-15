@@ -27,9 +27,11 @@ public struct SettingsDesktopPanel: View {
     }
 
     private var keychainAccessGroup: String {
-        isAppStoreEdition
-            ? "876385K952.com.never88gone.thlredhaw.topshelf.shared"
-            : "876385K952.com.never88gone.redlook.topshelf.shared"
+        TopShelfKeychainAccessGroupResolver.resolve(
+            sharedSuffix: isAppStoreEdition
+                ? "com.never88gone.thlredhaw.topshelf.shared"
+                : "com.never88gone.redlook.topshelf.shared"
+        )
     }
 
     private var urlScheme: String {
