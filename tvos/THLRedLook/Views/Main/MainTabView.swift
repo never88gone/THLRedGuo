@@ -142,6 +142,9 @@ public struct MainTabView: View {
             case "settings_playback":
                 initTab = .settings
                 initSettingsCategory = .playback
+            case "settings_desktop":
+                initTab = .settings
+                initSettingsCategory = .desktop
             case "settings_help":
                 initTab = .settings
                 initSettingsCategory = .help

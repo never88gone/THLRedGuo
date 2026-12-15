@@ -14,6 +14,8 @@
 	<dict>
 		<key>com.never88gone.redlook</key>
 		<string>thlredlook_tvOS_dis</string>
+		<key>com.never88gone.redlook.topshelf</key>
+		<string>thlredlook_topshelf_tvOS_dis</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>

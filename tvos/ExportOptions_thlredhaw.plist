@@ -14,6 +14,8 @@
 	<dict>
 		<key>com.never88gone.thlredhaw</key>
 		<string>thlredhaw_tvOS_dis</string>
+		<key>com.never88gone.thlredhaw.topshelf</key>
+		<string>thlredhaw_topshelf_tvOS_dis</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>

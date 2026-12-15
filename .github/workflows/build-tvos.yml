@@ -71,14 +71,17 @@ jobs:
           CERT_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 || vars.APPLE_CERTIFICATE_P12_BASE64 }}
           CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || vars.APPLE_CERTIFICATE_PASSWORD }}
           PROFILE_BASE64: ${{ secrets.TVOS_PROVISION_PROFILE_BASE64 || vars.TVOS_PROVISION_PROFILE_BASE64 }}
+          TOPSHELF_PROFILE_BASE64: ${{ secrets.TVOS_TOPSHELF_PROVISION_PROFILE_BASE64 || vars.TVOS_TOPSHELF_PROVISION_PROFILE_BASE64 }}
         run: |
           CERT_LEN=${#CERT_BASE64}
           PWD_LEN=${#CERT_PWD}
           PROFILE_LEN=${#PROFILE_BASE64}
+          TOPSHELF_LEN=${#TOPSHELF_PROFILE_BASE64}
           echo "==== 诊断 tvOS 签名凭证配置 ===="
           echo "  - APPLE_CERTIFICATE_P12_BASE64: $( [ $CERT_LEN -gt 0 ] && echo "已配置 ($CERT_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "  - APPLE_CERTIFICATE_PASSWORD: $( [ $PWD_LEN -gt 0 ] && echo "已配置" || echo "❌ 未配置或为空" )"
           echo "  - TVOS_PROVISION_PROFILE_BASE64: $( [ $PROFILE_LEN -gt 0 ] && echo "已配置 ($PROFILE_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "  - TVOS_TOPSHELF_PROVISION_PROFILE_BASE64: $( [ $TOPSHELF_LEN -gt 0 ] && echo "已配置 ($TOPSHELF_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "================================"
 
           if [ -n "$CERT_BASE64" ] && [ -n "$CERT_PWD" ]; then
@@ -94,15 +97,28 @@ jobs:
             rm -f cert.p12
 
             if [ -n "$PROFILE_BASE64" ]; then
-              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
               echo "$PROFILE_BASE64" | base64 --decode > /tmp/profile.mobileprovision
               UUID=$(security cms -D -i /tmp/profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
               if [ -n "$UUID" ]; then
                 cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${UUID}.mobileprovision
+                cp /tmp/profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${UUID}.mobileprovision
               fi
               cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredlook_tvOS_dis.mobileprovision
               cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/tvos_appstore.mobileprovision
               rm -f /tmp/profile.mobileprovision
+            fi
+
+            if [ -n "$TOPSHELF_PROFILE_BASE64" ]; then
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
+              echo "$TOPSHELF_PROFILE_BASE64" | base64 --decode > /tmp/topshelf_profile.mobileprovision
+              TS_UUID=$(security cms -D -i /tmp/topshelf_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+              if [ -n "$TS_UUID" ]; then
+                cp /tmp/topshelf_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+                cp /tmp/topshelf_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+              fi
+              cp /tmp/topshelf_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredlook_topshelf_tvOS_dis.mobileprovision
+              rm -f /tmp/topshelf_profile.mobileprovision
             fi
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
@@ -208,14 +224,17 @@ jobs:
           CERT_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 || vars.APPLE_CERTIFICATE_P12_BASE64 }}
           CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || vars.APPLE_CERTIFICATE_PASSWORD }}
           PROFILE_BASE64: ${{ secrets.TVOS_APPSTORE_PROVISION_PROFILE_BASE64 || vars.TVOS_APPSTORE_PROVISION_PROFILE_BASE64 }}
+          TOPSHELF_PROFILE_BASE64: ${{ secrets.TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64 || vars.TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64 }}
         run: |
           CERT_LEN=${#CERT_BASE64}
           PWD_LEN=${#CERT_PWD}
           PROFILE_LEN=${#PROFILE_BASE64}
+          TOPSHELF_LEN=${#TOPSHELF_PROFILE_BASE64}
           echo "==== 诊断 App Store tvOS 签名凭证配置 ===="
           echo "  - APPLE_CERTIFICATE_P12_BASE64: $( [ $CERT_LEN -gt 0 ] && echo "已配置 ($CERT_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "  - APPLE_CERTIFICATE_PASSWORD: $( [ $PWD_LEN -gt 0 ] && echo "已配置" || echo "❌ 未配置或为空" )"
           echo "  - TVOS_APPSTORE_PROVISION_PROFILE_BASE64: $( [ $PROFILE_LEN -gt 0 ] && echo "已配置 ($PROFILE_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "  - TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64: $( [ $TOPSHELF_LEN -gt 0 ] && echo "已配置 ($TOPSHELF_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "================================"
 
           if [ -n "$CERT_BASE64" ] && [ -n "$CERT_PWD" ] && [ -n "$PROFILE_BASE64" ]; then
@@ -230,14 +249,26 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci_temporal_pwd" build.keychain
             rm -f cert.p12
 
-            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
             echo "$PROFILE_BASE64" | base64 --decode > /tmp/appstore_profile.mobileprovision
             UUID=$(security cms -D -i /tmp/appstore_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
             if [ -n "$UUID" ]; then
               cp /tmp/appstore_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${UUID}.mobileprovision
+              cp /tmp/appstore_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${UUID}.mobileprovision
             fi
             cp /tmp/appstore_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredhaw_tvOS_dis.mobileprovision
             rm -f /tmp/appstore_profile.mobileprovision
+
+            if [ -n "$TOPSHELF_PROFILE_BASE64" ]; then
+              echo "$TOPSHELF_PROFILE_BASE64" | base64 --decode > /tmp/appstore_ts_profile.mobileprovision
+              TS_UUID=$(security cms -D -i /tmp/appstore_ts_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+              if [ -n "$TS_UUID" ]; then
+                cp /tmp/appstore_ts_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+                cp /tmp/appstore_ts_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+              fi
+              cp /tmp/appstore_ts_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredhaw_topshelf_tvOS_dis.mobileprovision
+              rm -f /tmp/appstore_ts_profile.mobileprovision
+            fi
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
             echo "::notice::未配置完整 App Store 签名证书 Secrets，本次构建仅生成未签名归档包。"

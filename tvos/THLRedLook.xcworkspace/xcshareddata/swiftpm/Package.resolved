@@ -1,0 +1,15 @@
+{
+  "originHash" : "f9ffb272727e9209ae143ebd1c24d764ba9a970021f6c9e5f71038d0a3c83e29",
+  "pins" : [
+    {
+      "identity" : "thltvtopshelf",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/never88gone/THLTVTopShelf.git",
+      "state" : {
+        "revision" : "518adf0da438e87668b75577deefc9c2ed966449",
+        "version" : "1.4.0"
+      }
+    }
+  ],
+  "version" : 3
+}
