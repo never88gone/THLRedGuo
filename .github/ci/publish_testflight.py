@@ -77,11 +77,13 @@ def read_ipa_info(ipa_path: Path):
         infos = [n for n in archive.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', n)]
         if len(infos) != 1:
             raise ValueError('IPA must contain exactly one app')
-        return plistlib.loads(archive.read(infos[0]))
+        prefix = infos[0].rsplit('/', 1)[0] + '/'
+        has_builtin_js = (prefix + 'hongguo.js') in archive.namelist()
+        return plistlib.loads(archive.read(infos[0])), has_builtin_js
 
 
 def validate_distribution_ipa(ipa_path: Path):
-    info = read_ipa_info(ipa_path)
+    info, has_builtin_js = read_ipa_info(ipa_path)
     bundle_id = info.get('CFBundleIdentifier')
     supported_platforms = info.get('CFBundleSupportedPlatforms') or []
     asc_platform = PLATFORM_MAP.get(supported_platforms[0]) if len(supported_platforms) == 1 else None
@@ -93,6 +95,10 @@ def validate_distribution_ipa(ipa_path: Path):
             metadata = verify_flutter_source(data, SOURCE.read_bytes())
         return inspected_info, asc_platform, metadata
     if bundle_id == 'com.never88gone.thlredhaw' and asc_platform == 'TV_OS':
+        if has_builtin_js:
+            data, manifest, inspected_info = inspect_ipa(ipa_path)
+            metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
+            return inspected_info, asc_platform, metadata
         clean_info = verify_clean_appstore(ipa=ipa_path, expected_bundle_id='com.never88gone.thlredhaw')
         return clean_info, asc_platform, {'mode': 'clean_appstore', 'bundleId': bundle_id}
     raise ValueError('Refusing to distribute a different app or platform')

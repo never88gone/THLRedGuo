@@ -1996,7 +1996,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "export TZ=\"Asia/Shanghai\"\nbuildNumber=${BUILD_NUMBER:-$(TZ=\"Asia/Shanghai\" date +%Y%m%d%H%M%S)}\nif [ \"$CONFIGURATION\" == \"Release\" ] || [ -n \"$BUILD_NUMBER\" ] || [ \"$FORCE_BUMP_BUILD\" == \"1\" ]; then\n    echo \"Bumping App Store build number to $buildNumber (Beijing Time)...\"\n    target_plist=\"${SRCROOT}/${INFOPLIST_FILE}\"\n    if [ -f \"$target_plist\" ]; then\n        /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $buildNumber\" \"$target_plist\"\n    fi\n    if [ -n \"$TARGET_BUILD_DIR\" ] && [ -n \"$INFOPLIST_PATH\" ] && [ -f \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" ]; then\n        /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $buildNumber\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" || true\n    fi\nelse\n    echo \"$CONFIGURATION build - Keep current build number.\"\nfi\n";
+			shellScript = "export TZ=\"Asia/Shanghai\"\nbuildNumber=${BUILD_NUMBER:-$(TZ=\"Asia/Shanghai\" date +%Y%m%d%H%M%S)}\nif [ \"$CONFIGURATION\" == \"Release\" ] || [ -n \"$BUILD_NUMBER\" ] || [ \"$FORCE_BUMP_BUILD\" == \"1\" ]; then\n    echo \"Bumping App Store build number to $buildNumber (Beijing Time)...\"\n    target_plist=\"${SRCROOT}/${INFOPLIST_FILE}\"\n    if [ -f \"$target_plist\" ]; then\n        /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $buildNumber\" \"$target_plist\"\n    fi\n    if [ -n \"$TARGET_BUILD_DIR\" ] && [ -n \"$INFOPLIST_PATH\" ] && [ -f \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" ]; then\n        /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $buildNumber\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" || true\n    fi\nelse\n    echo \"$CONFIGURATION build - Keep current build number.\"\nfi\n\nset -e\npython3 \"${SRCROOT}/../.github/ci/source_manifest.py\" write --bundle \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\npython3 \"${SRCROOT}/../tool/prepare_local_debug_source.py\" --bundle \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -2670,7 +2670,6 @@
 				PRODUCT_NAME = THLRedHaw;
 				PROVISIONING_PROFILE_SPECIFIER = thlredhaw_tvOS_dis;
 				"PROVISIONING_PROFILE_SPECIFIER[sdk=appletvos*]" = thlredhaw_tvOS_dis;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) THL_APPSTORE_NO_BUILTIN_SOURCE";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 			};
@@ -2729,7 +2728,6 @@
 				PRODUCT_NAME = THLRedHaw;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				"PROVISIONING_PROFILE_SPECIFIER[sdk=appletvos*]" = thlredhaw_tvOS_dev;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) THL_APPSTORE_NO_BUILTIN_SOURCE";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 			};

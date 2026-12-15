@@ -167,7 +167,7 @@ def main():
     parser.add_argument('action', choices=['write', 'verify', 'verify-clean'])
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--ipa', type=Path)
-    parser.add_argument('--bundle-id', default='com.never88gone.thlredhaw')
+    parser.add_argument('--bundle-id', default=None)
     args = parser.parse_args()
     if args.action == 'write':
         if not args.bundle:
@@ -177,12 +177,14 @@ def main():
     if args.action == 'verify-clean':
         if not args.bundle and not args.ipa:
             parser.error('verify-clean requires --bundle or --ipa')
-        info = verify_clean_appstore(bundle=args.bundle, ipa=args.ipa, expected_bundle_id=args.bundle_id)
+        expected_id = args.bundle_id or 'com.never88gone.thlredhaw'
+        info = verify_clean_appstore(bundle=args.bundle, ipa=args.ipa, expected_bundle_id=expected_id)
         print('Clean App Store package verified:', info.get('CFBundleIdentifier'), info.get('CFBundleShortVersionString'))
         return
     if args.ipa:
         data, manifest, info = inspect_ipa(args.ipa)
-        if info.get('CFBundleIdentifier') != 'com.never88gone.redlook' or info.get('CFBundleSupportedPlatforms') != ['AppleTVOS']:
+        allowed_ids = {args.bundle_id} if args.bundle_id else {'com.never88gone.redlook', 'com.never88gone.thlredhaw'}
+        if info.get('CFBundleIdentifier') not in allowed_ids or info.get('CFBundleSupportedPlatforms') != ['AppleTVOS']:
             raise ValueError('IPA is not the intended tvOS app')
     elif args.bundle:
         data, manifest = (args.bundle / 'hongguo.js').read_bytes(), (args.bundle / MANIFEST).read_bytes()

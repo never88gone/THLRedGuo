@@ -194,6 +194,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: 注入官方 JS 固定签名配置
+        if: github.event_name != 'pull_request'
+        env:
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
+        run: python .github/ci/prepare_official_source.py
       - name: 安装 tvOS CocoaPods 依赖
         run: |
           cd tvos && pod install
@@ -237,7 +242,7 @@ jobs:
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
             echo "::notice::未配置完整 App Store 签名证书 Secrets，本次构建仅生成未签名归档包。"
           fi
-      - name: 构建并打包纯净无源 App Store 版 tvOS 应用
+      - name: 构建并打包 App Store 版 tvOS 应用 (THLRedHaw)
         run: |
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ] && [ -f tvos/ExportOptions_thlredhaw.plist ]; then
             python .github/ci/build_tvos.py --edition appstore --package --export-options tvos/ExportOptions_thlredhaw.plist
@@ -270,7 +275,7 @@ jobs:
           signed_ipa=$(find dist/tvos-appstore -type f -name "THLRedHaw-*-tvos-signed.ipa" | head -n1)
           if [ -n "$signed_ipa" ] && [ -f "$signed_ipa" ]; then
             echo "校验并上传 App Store 版 tvOS 签名包: $signed_ipa"
-            python .github/ci/source_manifest.py verify-clean --ipa "$signed_ipa" --bundle-id com.never88gone.thlredhaw
+            python .github/ci/source_manifest.py verify --ipa "$signed_ipa" --bundle-id com.never88gone.thlredhaw
             xcrun altool --upload-app -f "$signed_ipa" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
             echo "✅ App Store 版 tvOS (com.never88gone.thlredhaw) 已成功上传到 App Store Connect！"
             echo "正在自动同步 TestFlight 更新说明..."

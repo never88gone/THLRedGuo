@@ -45,7 +45,8 @@ def edition_config(edition: str) -> dict:
             "output_dir": root / "dist" / "tvos-appstore",
             "checksum_file": "SHA256SUMS-appstore.txt",
             "update_short_version": False,
-            "inject_official_source": False,
+            "sync_flutter_version": False,
+            "inject_official_source": True,
         }
     return {
         "edition": "testflight",
@@ -60,13 +61,14 @@ def edition_config(edition: str) -> dict:
         "output_dir": root / "dist" / "tvos",
         "checksum_file": "SHA256SUMS.txt",
         "update_short_version": True,
+        "sync_flutter_version": True,
         "inject_official_source": True,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description="糖葫芦Haw Apple tvOS 自动化构建与打包脚本")
-    parser.add_argument("--edition", choices=["testflight", "appstore"], default="testflight", help="选择构建版本：testflight (原版 1.0.0 + 官方源) 或 appstore (纯净上架版)")
+    parser.add_argument("--edition", choices=["testflight", "appstore"], default="testflight", help="选择构建版本：testflight (原版 1.0.0 + 官方源) 或 appstore (独立上架版)")
     parser.add_argument("--clean", action="store_true", help="构建前清理构建产物")
     parser.add_argument("--release", action="store_true", help="构建 Release 配置")
     parser.add_argument("--device", action="store_true", help="构建真机版本 (默认构建真机版本)")
@@ -92,7 +94,8 @@ def main():
     cfg = edition_config(args.edition)
     if cfg["inject_official_source"]:
         with prepared_official_source(root):
-            sync_project_version(root, cfg["version"])
+            if cfg["sync_flutter_version"]:
+                sync_project_version(root, cfg["version"])
             build(args, cfg, xcodebuild, workspace_path, project_path)
     else:
         build(args, cfg, xcodebuild, workspace_path, project_path)
@@ -102,7 +105,7 @@ def verify_built_package(cfg: dict, bundle_path: Path = None, ipa_path: Path = N
     manifest_script = str(root / ".github/ci/source_manifest.py")
     if cfg["inject_official_source"]:
         target_args = ["--ipa", str(ipa_path)] if ipa_path else ["--bundle", str(bundle_path)]
-        run([sys.executable, manifest_script, "verify", *target_args])
+        run([sys.executable, manifest_script, "verify", "--bundle-id", cfg["bundle_id"], *target_args])
     else:
         target_args = ["--ipa", str(ipa_path)] if ipa_path else ["--bundle", str(bundle_path)]
         run([sys.executable, manifest_script, "verify-clean", "--bundle-id", cfg["bundle_id"], *target_args])

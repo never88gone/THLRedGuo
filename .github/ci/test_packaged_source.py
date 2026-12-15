@@ -299,6 +299,38 @@ class PackagedSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish_testflight.validate_distribution_ipa(wrong_bundle_ipa)
 
+    def test_publish_testflight_accepts_thlredhaw_with_builtin_official_source(self):
+        import publish_testflight
+
+        orig_source = manifest.SOURCE
+        orig_pub_source = publish_testflight.SOURCE
+        try:
+            manifest.SOURCE = self.source
+            publish_testflight.SOURCE = self.source
+            builtin_ipa = self.root / 'thlredhaw_builtin.ipa'
+            meta = json.dumps({'id': 'hongguo', 'sha256': manifest.digest(self.prepared)}).encode()
+            with ZipFile(builtin_ipa, 'w') as archive:
+                archive.writestr(
+                    'Payload/THLRedHaw.app/Info.plist',
+                    plistlib.dumps({
+                        'CFBundleIdentifier': 'com.never88gone.thlredhaw',
+                        'CFBundleSupportedPlatforms': ['AppleTVOS'],
+                        'CFBundleVersion': '20261215091000',
+                        'CFBundleShortVersionString': '1.0.0',
+                    }),
+                )
+                archive.writestr('Payload/THLRedHaw.app/PrivacyInfo.xcprivacy', b'<plist/>')
+                archive.writestr('Payload/THLRedHaw.app/hongguo.js', self.prepared)
+                archive.writestr(f'Payload/THLRedHaw.app/{manifest.MANIFEST}', meta)
+
+            info, platform, metadata = publish_testflight.validate_distribution_ipa(builtin_ipa)
+            self.assertEqual(platform, 'TV_OS')
+            self.assertEqual(info['CFBundleIdentifier'], 'com.never88gone.thlredhaw')
+            self.assertEqual(metadata['sha256'], manifest.digest(self.prepared))
+        finally:
+            manifest.SOURCE = orig_source
+            publish_testflight.SOURCE = orig_pub_source
+
 
 if __name__ == '__main__':
     unittest.main()
