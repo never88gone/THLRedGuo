@@ -1854,6 +1854,7 @@
 				7B5054B3705EB15F7F181EE6 /* Resources */,
 				6947EA18C360E5048455AD78 /* [CP] Embed Pods Frameworks */,
 				CEC2E4E87B1ADC5FA4ED5D5E /* Embed App Extensions */,
+				9CF14CA4882FBCE8EB22766B /* Normalize tvOS Alternate Icons */,
 			);
 			buildRules = (
 			);
@@ -1918,6 +1919,7 @@
 				C10000032C00000100000001 /* Resources */,
 				82A94FFB5E822811A5345159 /* [CP] Embed Pods Frameworks */,
 				D7B5C4F2790A2E2DFDEBFD1F /* Embed App Extensions */,
+				B3F9B2C12479BDF509E4A609 /* Normalize tvOS Alternate Icons */,
 			);
 			buildRules = (
 			);
@@ -2122,6 +2124,25 @@
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
+		9CF14CA4882FBCE8EB22766B /* Normalize tvOS Alternate Icons */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Normalize tvOS Alternate Icons";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -e\nBUILT_PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\n[ -f \"$BUILT_PLIST\" ] || exit 0\npython3 - \"$BUILT_PLIST\" <<'PY'\nimport plistlib, sys\nfrom pathlib import Path\np = Path(sys.argv[1])\ndata = plistlib.loads(p.read_bytes())\nicons = data.get(\"CFBundleIcons\")\nif isinstance(icons, dict) and isinstance(icons.get(\"CFBundleAlternateIcons\"), dict):\n    icons[\"CFBundleAlternateIcons\"] = sorted(icons[\"CFBundleAlternateIcons\"].keys())\n    p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))\n    print(\"Normalized CFBundleIcons.CFBundleAlternateIcons to tvOS array:\", icons[\"CFBundleAlternateIcons\"])\nPY\n";
+		};
 		9F739B8A8652E55E2B80BBA1 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -2143,6 +2164,25 @@
 			shellPath = /bin/sh;
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
+		};
+		B3F9B2C12479BDF509E4A609 /* Normalize tvOS Alternate Icons */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Normalize tvOS Alternate Icons";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -e\nBUILT_PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\n[ -f \"$BUILT_PLIST\" ] || exit 0\npython3 - \"$BUILT_PLIST\" <<'PY'\nimport plistlib, sys\nfrom pathlib import Path\np = Path(sys.argv[1])\ndata = plistlib.loads(p.read_bytes())\nicons = data.get(\"CFBundleIcons\")\nif isinstance(icons, dict) and isinstance(icons.get(\"CFBundleAlternateIcons\"), dict):\n    icons[\"CFBundleAlternateIcons\"] = sorted(icons[\"CFBundleAlternateIcons\"].keys())\n    p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))\n    print(\"Normalized CFBundleIcons.CFBundleAlternateIcons to tvOS array:\", icons[\"CFBundleAlternateIcons\"])\nPY\n";
 		};
 		E10000992C00000100000001 /* Modity buildNumber */ = {
 			isa = PBXShellScriptBuildPhase;

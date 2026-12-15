@@ -2,12 +2,12 @@
   "images" : [
     {
       "filename" : "icon-back.png",
-      "idiom" : "universal",
+      "idiom" : "tv",
       "scale" : "1x"
     },
     {
       "filename" : "icon-back@2x.png",
-      "idiom" : "universal",
+      "idiom" : "tv",
       "scale" : "2x"
     }
   ],
