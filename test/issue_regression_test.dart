@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/account/hongguo_account_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
@@ -21,6 +22,7 @@ import 'package:THLRedLook/core/enhancement/video_enhancement_preferences.dart';
 import 'package:THLRedLook/core/feed/video_feed_controller.dart';
 import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
+import 'package:THLRedLook/core/player/desktop_pip_controller.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
@@ -32,12 +34,14 @@ import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/models/feed/feed_models.dart';
 import 'package:THLRedLook/pages/account/account_page.dart';
+import 'package:THLRedLook/pages/downloads/downloads_page.dart';
 import 'package:THLRedLook/pages/settings/playback_settings_page.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/danmaku/danmaku_overlay.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
 import 'package:THLRedLook/views/home/home_loading_view.dart';
+import 'package:THLRedLook/views/player/desktop_pip_overlay.dart';
 import 'package:THLRedLook/views/player/episode_transition_view.dart';
 import 'package:THLRedLook/views/player/player_controls_view.dart';
 import 'package:THLRedLook/views/player/player_menu.dart';
@@ -1651,6 +1655,241 @@ var spider = {
       persistence.dispose();
     });
   });
+
+  group('Windows 无边框可调整尺寸画中画与非阻塞下载回归', () {
+    test('Windows 画中画进入时设置无边框并放宽最小尺寸、允许调整大小，退出时完整还原', () async {
+      final adapter = _FakeDesktopPipWindowAdapter();
+      final controller = DesktopPipController.instance;
+      controller.configureForTesting(
+        adapter: adapter,
+        isSupported: true,
+        isWindows: true,
+      );
+      addTearDown(controller.resetForTesting);
+
+      final entered = await controller.enterPip(aspectRatio: 16 / 9);
+      expect(entered, isTrue);
+      expect(controller.isActive, isTrue);
+      expect(adapter.asFramelessCalled, isTrue);
+      expect(adapter.hasShadow, isTrue);
+      expect(adapter.resizable, isTrue);
+      expect(adapter.minimumSize, DesktopPipController.minimumPipSize);
+      expect(adapter.size?.width, 480);
+      expect(adapter.size?.height, 270);
+      expect(adapter.alwaysOnTop, isTrue);
+      expect(
+        adapter.callOrder.indexOf('setMinimumSize'),
+        lessThan(adapter.callOrder.indexOf('setSize')),
+      );
+
+      await controller.startDragging();
+      await controller.startResizing(ResizeEdge.bottomRight);
+      expect(adapter.dragStartedCount, 1);
+      expect(adapter.resizingEdges, [ResizeEdge.bottomRight]);
+
+      final restored = await controller.restorePip();
+      expect(restored, isTrue);
+      expect(controller.isActive, isFalse);
+      expect(adapter.titleBarStyle, TitleBarStyle.normal);
+      expect(adapter.bounds, const Rect.fromLTWH(40, 60, 1280, 720));
+      expect(adapter.minimumSize, DesktopWindowPersistence.minimumWindowSize);
+      expect(adapter.alwaysOnTop, isFalse);
+    });
+
+    testWidgets('DesktopPipOverlay 支持八向边缘缩放与拖拽移动且不阻断播控点击', (tester) async {
+      final adapter = _FakeDesktopPipWindowAdapter();
+      final controller = DesktopPipController.instance;
+      controller.configureForTesting(
+        adapter: adapter,
+        isSupported: true,
+        isWindows: true,
+      );
+      addTearDown(controller.resetForTesting);
+      await controller.enterPip(aspectRatio: 9 / 16);
+
+      var toggled = 0;
+      var restored = 0;
+      var closed = 0;
+      final player = _IssueMockPlayer();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              height: 640,
+              child: DesktopPipOverlay(
+                player: player,
+                title: '合成无边框画中画测试剧',
+                onRestore: () async {
+                  restored++;
+                },
+                onBack: () => closed++,
+                onTogglePlayback: () => toggled++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      for (final edge in ResizeEdge.values) {
+        final finder = find.byKey(ValueKey('desktop-pip-resize-${edge.name}'));
+        expect(finder, findsOneWidget);
+      }
+
+      final initialBounds = adapter.bounds;
+      await tester.drag(
+        find.byKey(ValueKey('desktop-pip-resize-${ResizeEdge.right.name}')),
+        const Offset(24, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(adapter.bounds.width, greaterThan(initialBounds.width));
+
+      final afterRight = adapter.bounds;
+      await tester.drag(
+        find.byKey(
+          ValueKey('desktop-pip-resize-${ResizeEdge.bottomLeft.name}'),
+        ),
+        const Offset(-16, 16),
+      );
+      await tester.pumpAndSettle();
+      expect(adapter.bounds.left, lessThan(afterRight.left));
+      expect(adapter.bounds.height, greaterThan(afterRight.height));
+
+      await tester.drag(
+        find.byKey(const ValueKey('desktop-pip-surface')),
+        const Offset(30, 20),
+      );
+      expect(adapter.dragStartedCount, greaterThanOrEqualTo(1));
+
+      await tester.tap(find.byKey(const ValueKey('desktop-pip-surface')));
+      await tester.pump();
+      expect(toggled, 1);
+
+      await tester.tap(find.byKey(const ValueKey('desktop-pip-restore-btn')));
+      await tester.pump();
+      expect(restored, 1);
+
+      await tester.tap(find.byKey(const ValueKey('desktop-pip-close-btn')));
+      await tester.pump();
+      expect(closed, 1);
+    });
+
+    test('DownloadJobExecutor 在后台 Isolate 完成传输且不阻塞主事件循环', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      const totalBytes = 640 * 1024;
+      final payload = Uint8List.fromList(
+        List<int>.generate(totalBytes, (i) => i & 0xff),
+      );
+
+      server.listen((req) async {
+        final rangeHeader = req.headers.value('range');
+        if (rangeHeader != null) {
+          final m = RegExp(r'bytes=(\d+)-(\d+)?').firstMatch(rangeHeader);
+          if (m != null) {
+            final start = int.parse(m.group(1)!);
+            final rawEnd = m.group(2);
+            final end = rawEnd != null
+                ? int.parse(rawEnd).clamp(start, totalBytes - 1)
+                : totalBytes - 1;
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.headers.set(
+              'content-range',
+              'bytes $start-$end/$totalBytes',
+            );
+            req.response.headers.set('content-length', '${end - start + 1}');
+            req.response.add(payload.sublist(start, end + 1));
+            await req.response.close();
+            return;
+          }
+        }
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.set('content-length', '$totalBytes');
+        req.response.add(payload);
+        await req.response.close();
+      });
+
+      final tempDir = await Directory.systemTemp.createTemp('thl_dl_iso_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final client = http.Client();
+      addTearDown(client.close);
+      final task = DownloadActiveTask(client);
+      final job = <String, dynamic>{
+        'id': 'hongguo:iso_1',
+        'drama': {'id': 'hongguo:iso', 'source': 'hongguo', 'title': '合成下载剧'},
+        'chapter': {'id': 'ep1'},
+        'index': 1,
+        'state': 'downloading',
+        'bytes': 0,
+        'total': 0,
+        'progress': 0.0,
+        'quality': 0,
+        'revision': 1,
+      };
+
+      String? capturedScope;
+      var uiTicks = 0;
+      final ticker = Timer.periodic(
+        const Duration(milliseconds: 5),
+        (_) => uiTicks++,
+      );
+      addTearDown(ticker.cancel);
+
+      await DownloadJobExecutor.execute(
+        jobId: 'hongguo:iso_1',
+        job: job,
+        directory: tempDir.path,
+        activeTask: task,
+        resolvePlayback: (input) async {
+          capturedScope = input['scope']?.toString();
+          return {
+            'url': 'http://127.0.0.1:${server.port}/synthetic.mp4',
+            'headers': const <String, String>{},
+            'mimeType': 'video/mp4',
+            'quality': 1080,
+          };
+        },
+        onSave: () async {},
+      );
+      ticker.cancel();
+
+      expect(capturedScope, 'download');
+      expect(job['state'], 'completed');
+      expect(job['bytes'], totalBytes);
+      expect(uiTicks, greaterThan(0));
+      final outFile = File('${tempDir.path}/hongguo_iso/ep_1.mp4');
+      expect(await outFile.exists(), isTrue);
+      expect(await outFile.length(), totalBytes);
+    });
+
+    testWidgets('下载进行中界面筛选与多选交互立即响应', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalStore(prefs);
+      final repo = _ActiveDownloadRepo();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DownloadsScreen(repository: repo, store: store),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('下载中测试剧'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('download-filter-downloading')));
+      await tester.pump();
+      expect(find.text('下载中测试剧'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('download-filter-completed')));
+      await tester.pump();
+      expect(find.text('下载中测试剧'), findsNothing);
+    });
+  });
 }
 
 class _TestJsService extends JsSourceService {
@@ -1844,4 +2083,149 @@ class _FakeDesktopWindowAdapter implements DesktopWindowAdapter {
   Future<void> maximize() async {
     totalCalls++;
   }
+}
+
+class _FakeDesktopPipWindowAdapter implements DesktopPipWindowAdapter {
+  bool fullScreen = false;
+  bool maximized = false;
+  bool alwaysOnTop = false;
+  bool resizable = true;
+  bool asFramelessCalled = false;
+  bool hasShadow = false;
+  TitleBarStyle titleBarStyle = TitleBarStyle.normal;
+  Size minimumSize = DesktopWindowPersistence.minimumWindowSize;
+  Size? size;
+  Rect bounds = const Rect.fromLTWH(40, 60, 1280, 720);
+  int dragStartedCount = 0;
+  final List<ResizeEdge> resizingEdges = [];
+  final List<String> callOrder = [];
+
+  @override
+  Future<Rect> getBounds() async => bounds;
+
+  @override
+  Future<bool> isAlwaysOnTop() async => alwaysOnTop;
+
+  @override
+  Future<bool> isFullScreen() async => fullScreen;
+
+  @override
+  Future<bool> isMaximized() async => maximized;
+
+  @override
+  Future<bool> isResizable() async => resizable;
+
+  @override
+  Future<void> maximize() async {
+    maximized = true;
+  }
+
+  @override
+  Future<void> setAlignment(Alignment alignment) async {
+    callOrder.add('setAlignment');
+  }
+
+  @override
+  Future<void> setAlwaysOnTop(bool isAlwaysOnTop) async {
+    alwaysOnTop = isAlwaysOnTop;
+    callOrder.add('setAlwaysOnTop');
+  }
+
+  @override
+  Future<void> setAsFrameless() async {
+    asFramelessCalled = true;
+    callOrder.add('setAsFrameless');
+  }
+
+  @override
+  Future<void> setBounds(Rect bounds) async {
+    this.bounds = bounds;
+    size = bounds.size;
+  }
+
+  @override
+  Future<void> setFullScreen(bool isFullScreen) async {
+    fullScreen = isFullScreen;
+  }
+
+  @override
+  Future<void> setHasShadow(bool hasShadow) async {
+    this.hasShadow = hasShadow;
+  }
+
+  @override
+  Future<void> setMinimumSize(Size size) async {
+    minimumSize = size;
+    callOrder.add('setMinimumSize');
+  }
+
+  @override
+  Future<void> setResizable(bool isResizable) async {
+    resizable = isResizable;
+    callOrder.add('setResizable');
+  }
+
+  @override
+  Future<void> setSize(Size size) async {
+    this.size = size;
+    bounds = Rect.fromLTWH(bounds.left, bounds.top, size.width, size.height);
+    callOrder.add('setSize');
+  }
+
+  @override
+  Future<void> setTitleBarStyle(
+    TitleBarStyle titleBarStyle, {
+    bool windowButtonVisibility = true,
+  }) async {
+    this.titleBarStyle = titleBarStyle;
+    callOrder.add('setTitleBarStyle');
+  }
+
+  @override
+  Future<void> startDragging() async {
+    dragStartedCount++;
+  }
+
+  @override
+  Future<void> startResizing(ResizeEdge resizeEdge) async {
+    resizingEdges.add(resizeEdge);
+  }
+
+  @override
+  Future<void> unmaximize() async {
+    maximized = false;
+  }
+}
+
+class _ActiveDownloadRepo extends AppRepository {
+  @override
+  bool get supportsDownloads => true;
+
+  @override
+  Future<List<DownloadJob>> downloads() async => [
+    DownloadJob(
+      id: 'hongguo:active_dl_1',
+      drama: const Drama(
+        id: 'hongguo:active_dl',
+        source: 'hongguo',
+        title: '下载中测试剧',
+        category: '都市',
+      ),
+      episode: Episode(const {'id': 'ep_1', 'name': '第1集'}, 1),
+      state: 'downloading',
+      bytes: 512 * 1024,
+      total: 1024 * 1024,
+      progress: 0.5,
+      quality: 1080,
+      actualQuality: 1080,
+      error: '',
+      created: 1700000000,
+    ),
+  ];
+
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

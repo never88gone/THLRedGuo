@@ -278,6 +278,7 @@ class FFmpegExecutor implements MediaExecutor {
         '-hide_banner',
         '-loglevel',
         'error',
+        if (progress == null) '-nostats',
         '-nostdin',
         '-y',
         '-protocol_whitelist',

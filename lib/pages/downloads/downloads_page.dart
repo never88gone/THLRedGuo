@@ -49,7 +49,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   List<DownloadJob> _jobs = [];
   bool _loading = true, _refreshing = false, _opening = false;
   bool _selecting = false, _busy = false, _stopBatch = false;
-  String? _error, _retryCommand;
+  String? _error, _retryCommand, _lastJobsSignature;
   String _filter = 'all', _release = '', _operation = '';
 
   bool get _allowed =>
@@ -105,23 +105,43 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     super.dispose();
   }
 
+  String _jobsSignature(List<DownloadJob> jobs) {
+    if (jobs.isEmpty) return '';
+    return jobs
+        .map(
+          (j) =>
+              '${j.id}:${j.state}:${j.bytes}:${j.total}:${j.revision}:${j.archived}:${j.error}',
+        )
+        .join('|');
+  }
+
   Future<void> _refresh() async {
     if (_refreshing || !_allowed) return;
     _refreshing = true;
     try {
       final jobs = await widget.repository.downloads();
-      if (mounted && _allowed) {
+      final signature = _jobsSignature(jobs);
+      final changed =
+          _loading || _error != null || signature != _lastJobsSignature;
+      if (mounted && _allowed && changed) {
         setState(() {
           _jobs = jobs;
+          _lastJobsSignature = signature;
           _selected.retainAll(jobs.map((job) => job.id));
           _error = null;
+          _loading = false;
         });
       }
     } catch (error) {
-      if (mounted && _allowed) setState(() => _error = error.toString());
+      if (mounted && _allowed) {
+        setState(() {
+          _error = error.toString();
+          _loading = false;
+        });
+      }
     } finally {
       _refreshing = false;
-      if (mounted) setState(() => _loading = false);
+      if (mounted && _loading) setState(() => _loading = false);
     }
   }
 

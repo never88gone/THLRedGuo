@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -109,14 +110,12 @@ class DownloadManager {
         final currentFlush = shouldFlush || _pendingSaveFlush;
         _pendingSaveFlush = false;
         shouldFlush = false;
-        final list = _jobs.values.toList();
-        final content = jsonEncode(list);
-        final tmpFile = File(p.join(_directory, 'jobs.json.tmp'));
-        await tmpFile.writeAsString(content, flush: currentFlush);
-        if (await _jobsFile.exists()) {
-          await _jobsFile.delete();
-        }
-        await tmpFile.rename(_jobsFile.path);
+        final snapshot = _jobs.values
+            .map((job) => Map<String, dynamic>.from(job))
+            .toList();
+        await Isolate.run(
+          () => _persistJobsSnapshot(_directory, snapshot, currentFlush),
+        );
       } while (_hasPendingSave);
     } catch (_) {
     } finally {
@@ -497,6 +496,21 @@ class DownloadManager {
   String _cleanDramaDir(String id) {
     return id.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
   }
+}
+
+void _persistJobsSnapshot(
+  String directory,
+  List<Map<String, dynamic>> snapshot,
+  bool flush,
+) {
+  final content = jsonEncode(snapshot);
+  final tmpFile = File(p.join(directory, 'jobs.json.tmp'));
+  final jobsFile = File(p.join(directory, 'jobs.json'));
+  tmpFile.writeAsStringSync(content, flush: flush);
+  if (jobsFile.existsSync()) {
+    jobsFile.deleteSync();
+  }
+  tmpFile.renameSync(jobsFile.path);
 }
 
 /// 代理共享底层连接池的轻量客户端，单任务取消时仅标记关闭本身而不破坏公共连接池

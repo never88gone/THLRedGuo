@@ -1126,9 +1126,12 @@ class DartCoreEngine {
     final chapter = input['chapter'];
 
     Object? sourceFailure;
+    final requestedScope = input['scope']?.toString().trim();
     final rt = await _getSpiderRuntime(
       source,
-      scope: _scopeFor(input['action']?.toString() ?? 'resolve', input),
+      scope: (requestedScope != null && requestedScope.isNotEmpty)
+          ? requestedScope
+          : _scopeFor(input['action']?.toString() ?? 'resolve', input),
       detailId: sourceId,
     );
     if (rt != null) {

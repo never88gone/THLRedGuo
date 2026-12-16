@@ -275,7 +275,6 @@ class PlayerPipCoordinator {
       if (!isMounted() || isClosed()) return;
       if (success) {
         setStatus(supported: true, active: true, requested: false);
-        onNotice('已进入桌面置顶小窗播放（按 P 键还原）');
       } else {
         onNotice('进入桌面小窗失败');
       }
