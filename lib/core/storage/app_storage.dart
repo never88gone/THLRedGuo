@@ -2,8 +2,10 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
+import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 
 const MethodChannel _deviceStorageChannel = MethodChannel('duanju/device');
 
@@ -158,6 +160,11 @@ class AppCacheStorage {
 
     if (includeVideoEnhancement) {
       await addDir(await _resolvedChildDirectory(applicationCache, ['video_enhancement']));
+    }
+    if (!kIsWeb &&
+        Platform.isWindows &&
+        WindowsPortableStorage.instance.isActivated) {
+      await addDir(await _resolvedChildDirectory(applicationCache, ['webview2']));
     }
 
     final tempDir = temporaryDirectory;

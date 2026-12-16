@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../core/account/hongguo_verification.dart';
 import '../../core/diagnostics/source_diagnostics.dart';
 import '../../core/account/hongguo_verification_sdk.dart';
+import '../../core/storage/windows_portable_storage.dart';
 
 class HongguoVerificationScreen extends StatefulWidget {
   const HongguoVerificationScreen({super.key, required this.challenge});
@@ -18,6 +21,25 @@ class _HongguoVerificationScreenState extends State<HongguoVerificationScreen> {
   bool loading = true, finished = false;
   String? error;
   Timer? expiry, loadProbe;
+  late final Future<WebViewEnvironment?> _webViewEnvironment =
+      _createWebViewEnvironment();
+
+  Future<WebViewEnvironment?> _createWebViewEnvironment() async {
+    if (kIsWeb ||
+        !Platform.isWindows ||
+        !WindowsPortableStorage.instance.isActivated) {
+      return null;
+    }
+    try {
+      final folder = WindowsPortableStorage.instance.webViewUserDataDirectory;
+      await Directory(folder).create(recursive: true);
+      return await WebViewEnvironment.create(
+        settings: WebViewEnvironmentSettings(userDataFolder: folder),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
   InAppWebViewController? verificationWebView;
   late final Future<String> sdk;
   @override
@@ -166,8 +188,12 @@ class _HongguoVerificationScreenState extends State<HongguoVerificationScreen> {
           if (error != null)
             Padding(padding: const EdgeInsets.all(16), child: Text(error!)),
           Expanded(
-            child: FutureBuilder<String>(
-              future: sdk,
+            child: FutureBuilder<(String, WebViewEnvironment?)>(
+              future: (() async {
+                final script = await sdk;
+                final env = await _webViewEnvironment;
+                return (script, env);
+              })(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Center(
@@ -177,8 +203,10 @@ class _HongguoVerificationScreenState extends State<HongguoVerificationScreen> {
                   );
                 }
                 if (!snapshot.hasData) return const SizedBox.shrink();
+                final (sdkScript, webViewEnv) = snapshot.data!;
                 return InAppWebView(
                   key: ValueKey(pageID),
+                  webViewEnvironment: webViewEnv,
                   initialSettings: InAppWebViewSettings(
                     incognito: true,
                     cacheEnabled: false,
@@ -193,7 +221,7 @@ class _HongguoVerificationScreenState extends State<HongguoVerificationScreen> {
                     disableContextMenu: true,
                   ),
                   initialData: InAppWebViewInitialData(
-                    data: widget.challenge.html(pageID, snapshot.data!),
+                    data: widget.challenge.html(pageID, sdkScript),
                     baseUrl: WebUri(HongguoVerificationChallenge.origin),
                   ),
                   onWebViewCreated: (controller) {

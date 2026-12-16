@@ -469,6 +469,14 @@ class DownloadManager {
     };
   }
 
+  Future<void> pauseAllAndWait() async {
+    await control('pauseAll');
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    while (_runningJobIds.isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
   Future<String> moveDownloads(String targetDir) async {
     final trimmed = targetDir.trim();
     if (trimmed.isEmpty) {
@@ -479,11 +487,7 @@ class DownloadManager {
       return _directory;
     }
 
-    await control('pauseAll');
-    final deadline = DateTime.now().add(const Duration(seconds: 2));
-    while (_runningJobIds.isNotEmpty && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
+    await pauseAllAndWait();
 
     await DownloadStorageMigrator.moveDirectoryContents(_directory, normalized);
 

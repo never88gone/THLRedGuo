@@ -34,10 +34,12 @@ import 'package:THLRedLook/pages/privacy/privacy_lock_page.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  await WindowsPortableStorage.instance.activate();
   CarPlayBridgeService.instance.bindChannelEarly();
   unawaited(CatPawJsRuntime.preloadDeviceSession());
   DiaryService.add(

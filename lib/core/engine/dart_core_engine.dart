@@ -14,6 +14,7 @@ import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/core/download/download_manager.dart';
+import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/utils/settings/resource_settings.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
 
@@ -73,6 +74,9 @@ class DartCoreEngine {
       if (await configFile.exists()) {
         final configured = (await configFile.readAsString()).trim();
         if (configured.isNotEmpty) {
+          if (WindowsPortableStorage.instance.isActivated) {
+            return WindowsPortableStorage.instance.resolvePath(configured);
+          }
           return configured;
         }
       }
@@ -85,7 +89,10 @@ class DartCoreEngine {
     if (trimmed.isEmpty) {
       throw const FormatException('目标下载目录不能为空');
     }
-    final requested = Directory(p.normalize(trimmed));
+    final resolvedInput = WindowsPortableStorage.instance.isActivated
+        ? WindowsPortableStorage.instance.resolvePath(trimmed)
+        : p.normalize(trimmed);
+    final requested = Directory(resolvedInput);
     final baseName = p.basename(requested.path);
     if (baseName == 'downloads' || baseName == 'THLRedLookDownloads') {
       return requested.path;
@@ -135,6 +142,57 @@ class DartCoreEngine {
         resolvePlayback: (input) => _resolvePlayback(input),
       );
     }
+  }
+
+  Future<String> _switchDataDirectory(String requestedDir) async {
+    final portable = WindowsPortableStorage.instance;
+    if (!portable.isActivated) {
+      throw UnsupportedError('当前平台不支持切换便携数据目录');
+    }
+    await _ensureDirectories();
+    final oldRoot = portable.rootDirectory;
+    final currentDownloads = p.normalize(_downloadsDir);
+    final downloadsInsideOldRoot = WindowsPortableStorage.isSameOrWithinBase(
+      currentDownloads,
+      baseDirectory: oldRoot,
+    );
+    final downloadsRelativeToOldRoot = downloadsInsideOldRoot
+        ? p.relative(currentDownloads, from: oldRoot)
+        : '';
+
+    await _downloadManager.pauseAllAndWait();
+    final newRoot = await portable.switchRootDirectory(requestedDir);
+
+    _baseDir = p.join(portable.cacheDirectory, 'pure_core');
+    _sourcesDir = p.join(_baseDir, 'sources');
+    _coversDir = p.join(_baseDir, 'covers');
+    _storageDir = p.join(_baseDir, 'source_storage');
+
+    if (downloadsInsideOldRoot) {
+      final updatedDownloads = downloadsRelativeToOldRoot == '.'
+          ? newRoot
+          : p.normalize(p.join(newRoot, downloadsRelativeToOldRoot));
+      final configFile = _downloadDirectoryConfigFile;
+      if (await configFile.exists()) {
+        await configFile.writeAsString(
+          portable.encodePath(updatedDownloads),
+          flush: true,
+        );
+      }
+      _downloadsDir = updatedDownloads;
+    }
+
+    _clearCatalogCache();
+    _spiderPool.clearTransientCaches();
+    await Directory(_sourcesDir).create(recursive: true);
+    await Directory(_coversDir).create(recursive: true);
+    await Directory(_downloadsDir).create(recursive: true);
+    await Directory(_storageDir).create(recursive: true);
+    await _downloadManager.init(
+      _downloadsDir,
+      resolvePlayback: (input) => _resolvePlayback(input),
+    );
+    return newRoot;
   }
 
   String _scopeFor(String action, Map<String, dynamic> input) =>
@@ -493,11 +551,16 @@ class DartCoreEngine {
         final resolvedTarget = await _prepareMoveTargetDirectory(requested);
         final actualDir = await _downloadManager.moveDownloads(resolvedTarget);
         _downloadsDir = actualDir;
+        final persistedPath = WindowsPortableStorage.instance.isActivated
+            ? WindowsPortableStorage.instance.encodePath(actualDir)
+            : actualDir;
         await _downloadDirectoryConfigFile.writeAsString(
-          actualDir,
+          persistedPath,
           flush: true,
         );
         return {'directory': actualDir};
+      case 'switchDataDirectory':
+        return {'root': await _switchDataDirectory(input['directory'] as String? ?? '')};
       case 'localPlayback':
         await _ensureDirectories();
         final drama = Map<String, dynamic>.from(input['drama'] as Map? ?? {});

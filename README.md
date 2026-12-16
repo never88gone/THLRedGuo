@@ -105,9 +105,11 @@
 fvm flutter pub get
 fvm flutter run
 
-# 构建 Windows x64 发布包 (产物位于 build/windows/x64/runner/Release/)
+# 构建 Windows x64 绿色便携发布包 (产物位于 build/windows/x64/runner/Release/)
 fvm flutter build windows --release
 ```
+
+Windows 端为纯绿色免安装便携版本：所有设置、账号凭证、数据源、WebView2 缓存与下载默认保存在程序同级的 `THLData/` 目录中（不写入系统注册表或 `%APPDATA%` / `%LOCALAPPDATA%`），并在 `设置 -> 存储管理` 中支持切换数据/缓存目录与下载目录到当前程序目录或自定义目录；当路径位于程序目录下时会自动记录为相对路径，可直接拷贝至 U 盘在多台电脑间随插随用。
 
 ### 鸿蒙原生端 (HarmonyOS NEXT)
 
