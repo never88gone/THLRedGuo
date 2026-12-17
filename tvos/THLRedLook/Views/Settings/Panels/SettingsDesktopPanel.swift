@@ -295,7 +295,7 @@ public struct SettingsDesktopPanel: View {
                     Text("Apple TV 桌面 Top Shelf")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundColor(TVColors.textPrimary)
-                    Text("支持「使用 App 原版」及 22 套糖葫芦全屏高清横幅，点选卡片即自动保存并刷新主屏。")
+                    Text("支持「使用 App 原版」及 17 套糖葫芦全屏高清横幅，点选卡片即自动保存并刷新主屏。")
                         .font(.system(size: 16))
                         .foregroundColor(TVColors.textSecondary)
                 }
