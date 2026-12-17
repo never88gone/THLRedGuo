@@ -334,4 +334,31 @@ final class RunnerTests: XCTestCase {
     let moduleName = Bundle.main.infoDictionary?["CFBundleExecutable"] as? String ?? "Runner"
     XCTAssertNotNil(NSClassFromString("\(moduleName).CarPlaySceneDelegate"))
   }
+
+  func testCarPlayAudioModeAndCardGridLayout() async {
+    let supportsVideo = await MainActor.run {
+      CarPlayCoordinator.shared.supportsVideoPlayback
+    }
+    XCTAssertFalse(supportsVideo)
+    XCTAssertEqual(
+      CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: true, systemGridLimit: 24),
+      24
+    )
+    XCTAssertEqual(
+      CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: true, systemGridLimit: 2),
+      4
+    )
+    XCTAssertEqual(
+      CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: false, systemGridLimit: 8),
+      8
+    )
+    XCTAssertEqual(
+      CarPlayCardGridLayout.rowItemBudget(totalCount: 20, maxItemBudget: 8, elementsPerRowItem: 24),
+      8
+    )
+    XCTAssertEqual(
+      CarPlayCardGridLayout.rowItemBudget(totalCount: 100, maxItemBudget: 4, elementsPerRowItem: 24),
+      3
+    )
+  }
 }

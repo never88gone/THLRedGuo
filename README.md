@@ -66,9 +66,9 @@
 | :---: | :---: |
 | <img src="assets/screenshots/carplay_continue.png" width="380" alt="CarPlay继续观看" /> | <img src="assets/screenshots/carplay_detail.png" width="380" alt="CarPlay剧集详情与选集" /> |
 
-| CarPlay 离线视频与收藏片库 | CarPlay 驻车视频播放与控制层 |
+| CarPlay 离线剧集与收藏片库 | CarPlay 车载音频播放与控制层 |
 | :---: | :---: |
-| <img src="assets/screenshots/carplay_offline.png" width="380" alt="CarPlay离线与收藏" /> | <img src="assets/screenshots/carplay_player.png" width="380" alt="CarPlay驻车视频播放" /> |
+| <img src="assets/screenshots/carplay_offline.png" width="380" alt="CarPlay离线与收藏" /> | <img src="assets/screenshots/carplay_player.png" width="380" alt="CarPlay车载音频播放" /> |
 
 ---
 
@@ -77,7 +77,7 @@
 | 平台 | 架构与特性 | 交付产物 |
 | :--- | :--- | :--- |
 | **Android / Android TV** | 适配手机、折叠屏与电视大屏，支持竖屏滑动手势、画中画（PiP）浮窗与遥控器焦点导航 | 原生 Flutter + NDK，输出 APK / AAB |
-| **iOS / iPadOS / CarPlay** | 原生画中画（PiP）、Apple CarPlay 车载驻车视频播放与选集控制、后台续播、深色模式自适应、双屏折叠设备适配与 iCloud 进度同步 | 支持 TestFlight 一键安装 / IPA |
+| **iOS / iPadOS / CarPlay** | 原生画中画（PiP）、Apple CarPlay 车载音频听剧与选集播控、后台续播、深色模式自适应、双屏折叠设备适配与 iCloud 进度同步 | 支持 TestFlight 一键安装 / IPA |
 | **HarmonyOS NEXT** | 华为纯血鸿蒙原生工程（`harmonyos/`），纯 ArkTS + ArkUI 架构，集成 OpenSSL CENC 硬件级流式解密与 AVPlayer 硬解 | 签名 HAP 安装包 |
 | **Apple tvOS** | 独立原生大屏工程（`tvos/`），SwiftUI + Siri Remote 焦点引擎 + AVKit 原生渲染 | 独立 Xcode 工程，输出 tvOS IPA |
 | **Windows / macOS** | 桌面端大屏自适应分栏视窗，支持 libmpv 硬件解码与键盘方向键快捷操作 | 免安装绿色便携包 / PKG |
@@ -88,7 +88,7 @@
 
 - 📺 **全端硬件级解码**：iOS / tvOS / HarmonyOS 原生支持加密短剧边下边解流式播放，多清晰度自适应切换、实时弹幕与连播预加载。
 - 📱 **多端手势与画中画**：手机竖屏上下滑换集、长按 3 倍速快进；横屏手势精准调节音量/亮度/进度；支持 iOS 与 Android 系统级画中画（PiP）小窗后台接续。
-- 🚗 **车载驻车观影 (Apple CarPlay)**：适配 iOS CarPlay 视频播放能力，支持车机大屏浏览观看历史、推荐搜索、智能区间选集及无网离线缓存剧集，安全驻车状态下直接投送视频画面，支持倍速切换、方向盘按键切集与播放进度同步。
+- 🚗 **车载听剧播控 (Apple CarPlay)**：适配 iOS CarPlay 音频应用能力，支持车机大屏浏览观看历史、推荐搜索、智能区间选集及无网离线缓存剧集，以车载音频模式连播剧集，支持倍速切换、方向盘按键切集与播放进度同步。
 - 🔍 **分类检索与无限分页**：真人剧、漫剧、AI短剧多分类无缝切换；触底流式无限分页；支持实时联想搜索与本地历史管理。
 - 🎬 **剧集详情与多季聚合**：官方系列多季短剧智能聚合展示与快速选集，正序/倒序轻松切换。
 - 🗂️ **本地追剧与断点续播**：纯端侧保存追剧收藏，秒级断点续播，支持最近观看记录管理。

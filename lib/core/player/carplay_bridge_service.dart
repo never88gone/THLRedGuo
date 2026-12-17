@@ -782,7 +782,7 @@ class CarPlayBridgeService {
     final prefs = store.playbackPreferences;
 
     DiaryService.add(
-      '[CarPlay] 启动车载视频播放: 剧=${resolvedDrama.title}, 集=${targetEpisode.number}, local=${effectivePlan.local}',
+      '[CarPlay] 启动车载音频播放: 剧=${resolvedDrama.title}, 集=${targetEpisode.number}, local=${effectivePlan.local}',
     );
 
     return {
