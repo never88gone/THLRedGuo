@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/never88gone/THLTVTopShelf.git",
       "state" : {
-        "revision" : "518adf0da438e87668b75577deefc9c2ed966449",
-        "version" : "1.4.0"
+        "revision" : "93adba56c1176e1d6aad583527af9da106f8152c",
+        "version" : "2.0.4"
       }
     }
   ],

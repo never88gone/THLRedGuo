@@ -5,22 +5,13 @@ import UIKit
 // MARK: - 桌面图标与 Top Shelf 配置面板
 public struct SettingsDesktopPanel: View {
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var store = LocalStore.shared
 
     @State private var currentIconName: String? = UIApplication.shared.alternateIconName
     @State private var activeSelection: THLTVTopShelfSelection?
+    @State private var showingAppIconPicker = false
     @State private var showingTopShelfPicker = false
     @State private var statusMessage: String?
     @State private var isErrorStatus = false
-    @FocusState private var focusedIconOptionId: String?
-
-    private struct DesktopIconOption: Identifiable {
-        let id: String
-        let iconName: String?
-        let title: String
-        let subtitle: String
-        let previewAssetName: String
-    }
 
     private var isAppStoreEdition: Bool {
         Bundle.main.bundleIdentifier == "com.never88gone.thlredhaw"
@@ -42,30 +33,37 @@ public struct SettingsDesktopPanel: View {
         isAppStoreEdition ? "IconPreviewDefault" : "IconPreviewDefaultTF"
     }
 
-    private var iconOptions: [DesktopIconOption] {
-        [
-            DesktopIconOption(
-                id: "default",
-                iconName: nil,
-                title: "默认主图标",
+    private var appIconOptions: [THLTVAppIconOption] {
+        var options: [THLTVAppIconOption] = [
+            THLTVAppIconOption(
+                id: "icon.host_default",
+                title: isAppStoreEdition ? "默认主图标（红果）" : "默认主图标（TF 版）",
                 subtitle: isAppStoreEdition ? "经典霓虹糖葫芦" : "TestFlight 专属标记",
-                previewAssetName: defaultPreviewAsset
+                alternateIconName: nil,
+                previewImageName: defaultPreviewAsset
             ),
-            DesktopIconOption(
-                id: "AppIconAltNeonGlass",
-                iconName: "AppIconAltNeonGlass",
+            THLTVAppIconOption(
+                id: "icon.neon_glass",
                 title: "流光幻彩玻璃",
-                subtitle: "来自 THLTVTopShelf 图库",
-                previewAssetName: "IconPreviewNeonGlass"
-            ),
-            DesktopIconOption(
-                id: "AppIconAltEmerald",
-                iconName: "AppIconAltEmerald",
-                title: "翡翠琉璃糖葫芦",
-                subtitle: "来自 THLTVTopShelf 图库",
-                previewAssetName: "IconPreviewEmerald"
-            ),
+                subtitle: "紫蓝渐变立体流光糖葫芦",
+                alternateIconName: "AppIconAltNeonGlass",
+                previewImageName: "IconPreviewNeonGlass",
+                bundledPreviewImageName: "icon_preview_primary.jpg"
+            )
         ]
+        options.append(
+            contentsOf: THLTVAppIconBuiltInCatalog.builtInDemoOptions().filter {
+                $0.alternateIconName != nil
+            }
+        )
+        return options
+    }
+
+    private var currentIconOption: THLTVAppIconOption {
+        if let matched = appIconOptions.first(where: { $0.alternateIconName == currentIconName }) {
+            return matched
+        }
+        return appIconOptions[0]
     }
 
     private var pickerTheme: THLTVTopShelfTheme {
@@ -78,6 +76,7 @@ public struct SettingsDesktopPanel: View {
         let textPrimary = UIColor(TVColors.textPrimary).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         let textSecondary = UIColor(TVColors.textSecondary).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
         let border = UIColor(TVColors.borderSubtle).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        let isLight = (colorScheme == .light)
 
         return THLTVTopShelfTheme(
             backgroundColor: bg,
@@ -89,21 +88,26 @@ public struct SettingsDesktopPanel: View {
             accentColor: accent,
             accentTextColor: .white,
             borderColor: border,
-            focusedBorderColor: colorScheme == .light ? accent : UIColor.white.withAlphaComponent(0.92),
+            focusedBorderColor: isLight ? accent : UIColor.white.withAlphaComponent(0.92),
             badgeBackgroundColor: accent.withAlphaComponent(0.16),
-            badgeTextColor: colorScheme == .light ? accent : .white,
+            badgeTextColor: isLight ? accent : .white,
             buttonBackgroundColor: accent,
-            buttonFocusedBackgroundColor: colorScheme == .light ? textPrimary : .white,
+            buttonFocusedBackgroundColor: isLight ? textPrimary : .white,
             buttonTextColor: .white,
-            buttonFocusedTextColor: colorScheme == .light ? .white : UIColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 1.0),
+            buttonFocusedTextColor: isLight ? .white : UIColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 1.0),
             secondaryButtonBackgroundColor: cardFocused,
-            secondaryButtonFocusedBackgroundColor: colorScheme == .light ? textPrimary : .white,
+            secondaryButtonFocusedBackgroundColor: isLight ? textPrimary : .white,
             chipBackgroundColor: cardBg,
             chipSelectedBackgroundColor: accent.withAlphaComponent(0.20),
-            chipFocusedBackgroundColor: colorScheme == .light ? textPrimary : .white,
-            chipFocusedTextColor: colorScheme == .light ? .white : UIColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 1.0),
+            chipFocusedBackgroundColor: isLight ? textPrimary : .white,
+            chipFocusedTextColor: isLight ? .white : UIColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 1.0),
+            shadowColor: UIColor.black.withAlphaComponent(isLight ? 0.22 : 0.58),
             previewContainerBackgroundColor: secondaryBg,
-            previewScreenBackgroundColor: bg
+            previewScreenBackgroundColor: bg,
+            dividerColor: border,
+            toastBackgroundColor: isLight
+                ? UIColor(red: 0.86, green: 0.96, blue: 0.90, alpha: 0.98)
+                : UIColor(red: 0.12, green: 0.28, blue: 0.20, alpha: 0.95)
         )
     }
 
@@ -112,18 +116,34 @@ public struct SettingsDesktopPanel: View {
             keychainAccessGroup: keychainAccessGroup,
             appDisplayName: "糖葫芦Haw",
             urlScheme: urlScheme,
-            pageTitle: "桌面 Top Shelf 配置",
-            pageSubtitle: "默认可使用 App 原版，或随时选用内置 21 套糖葫芦系列风格并立即生效",
+            pageTitle: "选择 Top Shelf 图标",
+            pageSubtitle: "点击任意卡片即可立即保存并应用到 Apple TV 主屏幕顶部栏",
+            appIconPageTitle: "选择 App 图标",
+            appIconPageSubtitle: "点击任意图标即可立即切换并保存桌面应用图标",
             defaultSectionTitle: "糖葫芦精选",
+            defaultStyle: .carousel,
             theme: pickerTheme,
             originalTopShelfPreviewImageName: "OriginalTopShelfPreview",
             includeBuiltInPresets: true,
-            maxSelectedItems: 10
-        ) { saved in
-            activeSelection = saved
-            isErrorStatus = false
-            statusMessage = "已保存并应用「\(saved.style.displayName)」Top Shelf"
-        }
+            appIconOptions: appIconOptions,
+            maxSelectedItems: 10,
+            onSelectionSaved: { saved in
+                activeSelection = saved
+                isErrorStatus = false
+                if saved.style == .appOriginal {
+                    statusMessage = "已切换并保存为「App 原版 Top Shelf」"
+                } else if let selectedTitle = saved.selectedItems.first?.title {
+                    statusMessage = "已保存并应用「\(selectedTitle)」Top Shelf"
+                } else {
+                    statusMessage = "已保存并应用「\(saved.style.displayName)」Top Shelf"
+                }
+            },
+            onAppIconChanged: { icon in
+                currentIconName = icon.alternateIconName
+                isErrorStatus = false
+                statusMessage = "桌面图标已切换为「\(icon.title)」，返回主屏幕即可查看"
+            }
+        )
     }
 
     public init() {}
@@ -136,8 +156,8 @@ public struct SettingsDesktopPanel: View {
                 statusBanner(text: msg, isError: isErrorStatus)
             }
 
-            topShelfCardView
             appIconCardView
+            topShelfCardView
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
@@ -146,6 +166,10 @@ public struct SettingsDesktopPanel: View {
                 keychainAccessGroup: keychainAccessGroup
             )
         }
+        .thlTVAppIconPicker(
+            isPresented: $showingAppIconPicker,
+            configuration: topShelfConfiguration
+        )
         .thlTVTopShelfPicker(
             isPresented: $showingTopShelfPicker,
             configuration: topShelfConfiguration
@@ -157,7 +181,7 @@ public struct SettingsDesktopPanel: View {
             Text("桌面与图标")
                 .font(.system(size: 38, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
-            Text("默认保留原版桌面图标与 Top Shelf，您也可按需选用 THLTVTopShelf 提供的多种糖葫芦主题风格。")
+            Text("默认保留原版桌面图标与 Top Shelf，您也可按需选用 THLTVTopShelf 内置糖葫芦系列（点击即自动保存并生效）。")
                 .font(.system(size: 20))
                 .foregroundColor(TVColors.textSecondary)
         }
@@ -179,15 +203,90 @@ public struct SettingsDesktopPanel: View {
         .cornerRadius(12)
     }
 
+    private var appIconCardView: some View {
+        let activeIcon = currentIconOption
+        return VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Apple TV 桌面图标")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(TVColors.textPrimary)
+                    Text("内置 \(appIconOptions.count) 套 3D 分层桌面图标，进入选择器后点选卡片即自动更换并保存。")
+                        .font(.system(size: 16))
+                        .foregroundColor(TVColors.textSecondary)
+                }
+                Spacer()
+                Text(activeIcon.title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(TVColors.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(TVColors.primary.opacity(0.14))
+                    .cornerRadius(10)
+            }
+
+            HStack(spacing: 24) {
+                currentIconPreviewView(for: activeIcon)
+                    .frame(width: 220, height: 132)
+                    .background(TVColors.subtleSurfaceHigh)
+                    .cornerRadius(14)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(TVColors.borderSubtle, lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    metricBadge(title: "当前图标", value: activeIcon.title)
+                    Text(activeIcon.subtitle.isEmpty ? "支持随时恢复默认主图标" : activeIcon.subtitle)
+                        .font(.system(size: 16))
+                        .foregroundColor(TVColors.textSecondary)
+                }
+                Spacer()
+            }
+
+            TVButton(
+                title: "选择桌面图标",
+                icon: "app.badge.fill",
+                isProminent: true,
+                accessibilityID: "settings.desktop.openAppIconPicker"
+            ) {
+                showingAppIconPicker = true
+            }
+        }
+        .padding(24)
+        .background(TVColors.surfaceCard)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
+        .cornerRadius(20)
+    }
+
+    @ViewBuilder
+    private func currentIconPreviewView(for option: THLTVAppIconOption) -> some View {
+        if let localName = option.previewImageName, !localName.isEmpty {
+            Image(localName)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .clipped()
+        } else if let bundledName = option.bundledPreviewImageName,
+                  !bundledName.isEmpty,
+                  let img = THLTVTopShelfResourceBundle.shared.image(named: bundledName) {
+            Image(uiImage: img)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .clipped()
+        } else {
+            Image(defaultPreviewAsset)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .clipped()
+        }
+    }
+
     private var topShelfCardView: some View {
-        let styleText = activeSelection?.style.displayName ?? "使用 App 原版"
-        let shapeText: String = {
-            guard let sel = activeSelection, sel.style != .appOriginal else { return "原生静态大图" }
-            return sel.imageShape.displayName
+        let modeText: String = {
+            guard let sel = activeSelection else { return "使用 App 原版" }
+            if sel.style == .appOriginal { return "使用 App 原版" }
+            return sel.style.displayName
         }()
-        let itemText: String = {
-            guard let sel = activeSelection, sel.style != .appOriginal else { return "原版默认" }
-            return "\(sel.selectedItems.count) 项精选"
+        let artworkText: String = {
+            guard let sel = activeSelection, sel.style != .appOriginal else { return "原生静态大图" }
+            return sel.selectedItems.first?.title ?? "糖葫芦精选"
         }()
 
         return VStack(alignment: .leading, spacing: 22) {
@@ -196,12 +295,12 @@ public struct SettingsDesktopPanel: View {
                     Text("Apple TV 桌面 Top Shelf")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundColor(TVColors.textPrimary)
-                    Text("聚焦桌面图标上方时展示的大幅海报与推荐横幅，支持切回「使用 App 原版」。")
+                    Text("支持「使用 App 原版」及 22 套糖葫芦全屏高清横幅，点选卡片即自动保存并刷新主屏。")
                         .font(.system(size: 16))
                         .foregroundColor(TVColors.textSecondary)
                 }
                 Spacer()
-                Text(styleText)
+                Text(modeText)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(TVColors.primary)
                     .padding(.horizontal, 14)
@@ -211,14 +310,13 @@ public struct SettingsDesktopPanel: View {
             }
 
             HStack(spacing: 32) {
-                metricBadge(title: "当前模式", value: styleText)
-                metricBadge(title: "画面比例", value: shapeText)
-                metricBadge(title: "展示条目", value: itemText)
+                metricBadge(title: "当前模式", value: modeText)
+                metricBadge(title: "当前封面", value: artworkText)
             }
 
             HStack(spacing: 18) {
                 TVButton(
-                    title: "配置 Top Shelf 与封面",
+                    title: "选择 Top Shelf 图标",
                     icon: "sparkles.tv.fill",
                     isProminent: true,
                     accessibilityID: "settings.desktop.openTopShelfPicker"
@@ -257,122 +355,5 @@ public struct SettingsDesktopPanel: View {
         .padding(.vertical, 12)
         .background(TVColors.subtleSurfaceHigh)
         .cornerRadius(12)
-    }
-
-    private var appIconCardView: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Apple TV 桌面图标")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundColor(TVColors.textPrimary)
-                    Text("默认使用原始应用图标，您也可以随时切换为 THLTVTopShelf 内置糖葫芦玻璃图标。")
-                        .font(.system(size: 16))
-                        .foregroundColor(TVColors.textSecondary)
-                }
-                Spacer()
-                Text(currentIconLabel)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(TVColors.textSecondary)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 28) {
-                    ForEach(iconOptions) { option in
-                        let isSelected = currentIconName == option.iconName
-                        let isFocused = focusedIconOptionId == option.id
-                        Button {
-                            applyAlternateIcon(option)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Image(option.previewAssetName)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: 280, height: 168)
-                                    .clipped()
-                                    .cornerRadius(14)
-
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(option.title)
-                                            .font(.system(size: 20, weight: .bold))
-                                            .foregroundColor(TVColors.textPrimary)
-                                        Text(option.subtitle)
-                                            .font(.system(size: 14))
-                                            .foregroundColor(TVColors.textSecondary)
-                                    }
-                                    Spacer()
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 24))
-                                            .foregroundColor(TVColors.primary)
-                                    }
-                                }
-                            }
-                            .padding(16)
-                            .frame(width: 312, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .fill(isFocused ? TVColors.surfaceFocused : TVColors.subtleSurfaceHigh)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .stroke(
-                                        isFocused
-                                            ? TVColors.primary
-                                            : (isSelected ? TVColors.primary.opacity(0.65) : TVColors.borderSubtle),
-                                        lineWidth: isFocused ? 3.5 : (isSelected ? 2 : 1)
-                                    )
-                            )
-                            .scaleEffect(isFocused ? 1.05 : 1.0)
-                            .shadow(
-                                color: isFocused ? TVColors.primary.opacity(0.45) : TVColors.cardShadow,
-                                radius: isFocused ? 16 : 6,
-                                x: 0,
-                                y: isFocused ? 6 : 2
-                            )
-                            .animation(TVTheme.focusSpringAnimation, value: isFocused)
-                        }
-                        .buttonStyle(TVZeroHighlightButtonStyle())
-                        .focusEffectDisabled()
-                        .focused($focusedIconOptionId, equals: option.id)
-                        .accessibilityIdentifier("settings.desktop.icon.\(option.id)")
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
-            }
-        }
-        .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
-    }
-
-    private var currentIconLabel: String {
-        if let active = iconOptions.first(where: { $0.iconName == currentIconName }) {
-            return "当前图标: \(active.title)"
-        }
-        return "当前图标: 默认主图标"
-    }
-
-    private func applyAlternateIcon(_ option: DesktopIconOption) {
-        guard UIApplication.shared.supportsAlternateIcons else {
-            isErrorStatus = true
-            statusMessage = "当前系统环境不支持更换备用桌面图标"
-            return
-        }
-        UIApplication.shared.setAlternateIconName(option.iconName) { error in
-            DispatchQueue.main.async {
-                if let error {
-                    isErrorStatus = true
-                    statusMessage = "切换图标失败：\(error.localizedDescription)"
-                } else {
-                    currentIconName = option.iconName
-                    isErrorStatus = false
-                    statusMessage = "桌面图标已切换为「\(option.title)」，返回主屏幕即可查看"
-                }
-            }
-        }
     }
 }

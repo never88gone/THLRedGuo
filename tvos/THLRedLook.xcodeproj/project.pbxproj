@@ -2142,6 +2142,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
 			name = "Normalize tvOS Alternate Icons";
 			outputFileListPaths = (
@@ -2183,6 +2184,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
 			name = "Normalize tvOS Alternate Icons";
 			outputFileListPaths = (
@@ -3308,7 +3310,7 @@
 			repositoryURL = "https://github.com/never88gone/THLTVTopShelf.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.4.0;
+				minimumVersion = 2.0.4;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
