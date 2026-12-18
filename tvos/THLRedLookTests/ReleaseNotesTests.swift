@@ -1,5 +1,5 @@
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 final class ReleaseNotesTests: XCTestCase {
     func testMarkdownParsing() {

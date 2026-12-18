@@ -1,7 +1,7 @@
 import XCTest
 import AVFoundation
 import UIKit
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class StartupPerformanceTests: XCTestCase {

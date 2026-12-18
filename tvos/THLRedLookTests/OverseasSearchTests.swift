@@ -1,6 +1,6 @@
 import XCTest
 import Foundation
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 private final class SearchFixtureProtocol: URLProtocol {
     private static let lock = NSLock()

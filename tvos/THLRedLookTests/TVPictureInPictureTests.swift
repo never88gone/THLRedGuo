@@ -1,7 +1,7 @@
 import XCTest
 import AVKit
 import SwiftUI
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class TVPictureInPictureTests: XCTestCase {

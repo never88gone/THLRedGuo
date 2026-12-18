@@ -1,5 +1,5 @@
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 private final class MemoryICloudStore: ICloudKeyValueStore {
     var values: [String: String] = [:]

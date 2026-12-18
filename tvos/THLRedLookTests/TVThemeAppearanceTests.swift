@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class TVThemeAppearanceTests: XCTestCase {

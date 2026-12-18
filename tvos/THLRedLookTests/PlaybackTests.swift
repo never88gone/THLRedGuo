@@ -3,7 +3,7 @@ import AVFoundation
 import UIKit
 import SwiftUI
 import JavaScriptCore
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class PlaybackTests: XCTestCase {

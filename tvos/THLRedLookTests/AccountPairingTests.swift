@@ -1,7 +1,7 @@
 import XCTest
 import CryptoKit
 import Security
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class AccountPairingTests: XCTestCase {
