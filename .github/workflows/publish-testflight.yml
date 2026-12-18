@@ -13,6 +13,14 @@ name: Publish Uploaded TestFlight Builds
         type: string
         required: true
         default: '1.0.0'
+      bundle_id:
+        description: '目标应用 Bundle ID（redlook 或 thlredhaw）'
+        type: choice
+        options:
+          - com.never88gone.redlook
+          - com.never88gone.thlredhaw
+        required: true
+        default: com.never88gone.redlook
       tvos_build:
         description: 'tvOS 构建号（留空则不发布 tvOS）'
         type: string
@@ -53,6 +61,7 @@ jobs:
       - name: 发布指定构建并核对公开测试状态
         env:
           PUBLISH_PUBLIC: ${{ inputs.publish_public && 'true' || 'false' }}
+          APP_BUNDLE_ID: ${{ inputs.bundle_id }}
           APP_VERSION: ${{ inputs.version }}
           TVOS_BUILD: ${{ inputs.tvos_build }}
           IOS_BUILD: ${{ inputs.ios_build }}
@@ -84,7 +93,8 @@ jobs:
               return api_request('https://api.appstoreconnect.apple.com/v1' + path, make_jwt(key, issuer, private), method=method, data=body)
           def request(path, method='GET', body=None):
               return request_with_retry(operation, path, method, body)
-          apps = request('/apps?' + urlencode({'filter[bundleId]': 'com.never88gone.redlook'}))['data']
+          bundle_id = os.environ.get('APP_BUNDLE_ID', 'com.never88gone.redlook').strip() or 'com.never88gone.redlook'
+          apps = request('/apps?' + urlencode({'filter[bundleId]': bundle_id}))['data']
           if len(apps) != 1:
               raise SystemExit('Expected exactly one matching app')
           app = apps[0]['id']

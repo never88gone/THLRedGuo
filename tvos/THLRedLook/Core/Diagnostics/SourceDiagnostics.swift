@@ -34,11 +34,19 @@ public final class SourceDiagnostics: ObservableObject {
     }
 
     public static var sourceRevision: String {
-        "应用提交 " + String((sourceManifest["appCommit"] ?? "未记录").prefix(7)) + " · JS " + String(sourceHash.prefix(12)) + " · 源提交 " + (sourceManifest["sourceCommit"] ?? "未记录")
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return "纯净版（未内置数据源）"
+        #else
+        return "应用提交 " + String((sourceManifest["appCommit"] ?? "未记录").prefix(7)) + " · JS " + String(sourceHash.prefix(12)) + " · 源提交 " + (sourceManifest["sourceCommit"] ?? "未记录")
+        #endif
     }
 
     public static var sourceBundleStatus: String {
-        sourceManifest["sha256"] == sourceHash ? "本包 JS 校验通过" : "本包 JS 版本信息缺失或校验异常"
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return "仅使用用户自行导入的数据源"
+        #else
+        return sourceManifest["sha256"] == sourceHash ? "本包 JS 校验通过" : "本包 JS 版本信息缺失或校验异常"
+        #endif
     }
 
     public var sourceRuntimeLines: [String] {
@@ -57,10 +65,14 @@ public final class SourceDiagnostics: ObservableObject {
         let values = Array(sourceRuntimes.values)
         lock.unlock()
         if values.isEmpty { return "运行 JS 尚未加载" }
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return values.allSatisfy(\.ready) ? "自定义 JS 运行正常" : "自定义 JS 加载异常"
+        #else
         guard values.allSatisfy({ $0.ready && ($0.hash == Self.sourceHash || $0.importedVersion != nil) }) else {
             return "运行 JS 加载或版本校验异常，请导出诊断"
         }
         return values.contains { $0.importedVersion != nil } ? "已加载导入的更新版 JS" : "运行 JS 与本包一致"
+        #endif
     }
 
     public var networkEgress: NetworkEgressResult? {

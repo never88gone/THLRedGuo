@@ -11,6 +11,7 @@ import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/storage/app_storage.dart';
+import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/views/drama/cached_cover_image.dart';
 import 'package:THLRedLook/views/settings/settings_group_view.dart';
 
@@ -28,10 +29,14 @@ class StorageScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.store,
+    this.portableStorage,
+    this.directoryPicker,
   });
 
   final AppRepository repository;
   final LocalStore store;
+  final WindowsPortableStorage? portableStorage;
+  final Future<String?> Function(String dialogTitle)? directoryPicker;
 
   @override
   State<StorageScreen> createState() => _StorageScreenState();
@@ -165,40 +170,116 @@ class _StorageScreenState extends State<StorageScreen> {
     }
   }
 
-  Future<void> _move() async {
-    String? parent;
-    if (Platform.isAndroid || Platform.isIOS) {
-      final support = await getApplicationCacheDirectory();
-      final defaultDownloads = p.join(support.path, 'pure_core', 'downloads');
-      final directories = <String, String>{defaultDownloads: '应用内部存储'};
-      if (Platform.isAndroid) {
-        final external = await getExternalStorageDirectories() ?? [];
-        for (var i = 0; i < external.length; i++) {
-          directories[p.join(external[i].path, 'THLRedLookDownloads')] = i == 0
-              ? '设备共享存储（应用目录）'
-              : 'SD 卡 ${i + 1}（应用目录）';
-        }
-      } else {
-        final documents = await getApplicationDocumentsDirectory();
-        directories[p.join(documents.path, 'THLRedLookDownloads')] =
-            '文件 App 可见目录';
-      }
-      if (!mounted) return;
-      parent = await showDialog<String>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('选择下载位置'),
-          children: [
-            for (final entry in directories.entries)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, entry.key),
-                child: Text(entry.value),
-              ),
-          ],
+  WindowsPortableStorage get _portable =>
+      widget.portableStorage ?? WindowsPortableStorage.instance;
+
+  bool get _showPortableControls =>
+      widget.portableStorage != null || WindowsPortableStorage.instance.isActivated;
+
+  Future<String?> _pickDirectory(String dialogTitle) {
+    final customPicker = widget.directoryPicker;
+    if (customPicker != null) return customPicker(dialogTitle);
+    return FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
+  }
+
+  Future<void> _switchDataCacheDirectory({String? targetDirectory}) async {
+    final chosen =
+        targetDirectory ?? await _pickDirectory('选择数据与缓存目录（支持当前程序目录 / U 盘）');
+    if (chosen == null || !mounted) return;
+    final resolvedTarget = _portable.resolvePath(chosen);
+    final currentRoot = _portable.rootDirectory;
+    if (p.equals(p.normalize(resolvedTarget), p.normalize(currentRoot))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('当前数据与缓存已在该目录，无需迁移'),
+          behavior: SnackBarBehavior.floating,
         ),
       );
-    } else {
-      parent = await FilePicker.getDirectoryPath(dialogTitle: '选择下载保存位置');
+      return;
+    }
+    final portableHint = WindowsPortableStorage.isSameOrWithinBase(
+      resolvedTarget,
+      baseDirectory: _portable.executableDirectory,
+    )
+        ? '\n便携路径：${_portable.encodePath(resolvedTarget)}（可随 U 盘移动）'
+        : '\n自定义路径（更换电脑盘符后可能需要重新定位）';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('迁移数据与缓存目录？'),
+        content: Text(
+          '将设置、账号凭证、片源与运行缓存迁移到：\n$resolvedTarget$portableHint\n\n迁移期间会先暂停进行中的下载任务，迁移完成后自动清理旧目录。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认迁移'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.switchDataDirectory(resolvedTarget);
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('数据与缓存目录迁移完成'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _move({String? targetDirectory}) async {
+    String? parent = targetDirectory;
+    if (parent == null) {
+      if (Platform.isAndroid || Platform.isIOS) {
+        final support = await getApplicationCacheDirectory();
+        final defaultDownloads = p.join(support.path, 'pure_core', 'downloads');
+        final directories = <String, String>{defaultDownloads: '应用内部存储'};
+        if (Platform.isAndroid) {
+          final external = await getExternalStorageDirectories() ?? [];
+          for (var i = 0; i < external.length; i++) {
+            directories[p.join(external[i].path, 'THLRedLookDownloads')] =
+                i == 0 ? '设备共享存储（应用目录）' : 'SD 卡 ${i + 1}（应用目录）';
+          }
+        } else {
+          final documents = await getApplicationDocumentsDirectory();
+          directories[p.join(documents.path, 'THLRedLookDownloads')] =
+              '文件 App 可见目录';
+        }
+        if (!mounted) return;
+        parent = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('选择下载位置'),
+            children: [
+              for (final entry in directories.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, entry.key),
+                  child: Text(entry.value),
+                ),
+            ],
+          ),
+        );
+      } else {
+        parent = await _pickDirectory('选择下载保存位置');
+      }
     }
     if (parent == null || !mounted) return;
     final currentDir = _info?['directory'] as String? ?? '';
@@ -392,7 +473,82 @@ class _StorageScreenState extends State<StorageScreen> {
                   ],
                 ),
 
-                // 3. 当前下载保存目录
+                // 3. 绿色便携与数据缓存目录
+                if (_showPortableControls)
+                  SettingsGroupCard(
+                    title: '绿色便携与数据缓存目录',
+                    icon: Icons.usb_rounded,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '程序当前目录',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              _portable.executableDirectory,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              '数据与缓存目录（设置、账号、片源与缓存）',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              _portable.rootDirectory,
+                              key: const ValueKey('storage-data-root-path'),
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _portable.isUsingExecutableDirectoryTree
+                                  ? '纯绿色便携模式 · 相对路径：${_portable.configuredRelativeOrAbsolutePath}（可直接拷入 U 盘跨电脑使用）'
+                                  : '自定义目录 · 当前不随程序目录移动，可一键切回当前程序目录',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.textTheme.bodySmall?.color,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.store.profile.admin &&
+                          widget.repository.supportsDownloads) ...[
+                        ListTile(
+                          key: const ValueKey('storage-set-current-data-dir-button'),
+                          leading: const Icon(Icons.drive_folder_upload_outlined),
+                          title: const Text('设为当前程序目录（U 盘/绿色便携）'),
+                          subtitle: Text(
+                            '保存到 ${_portable.defaultRootDirectory}（相对路径 ./THLData）',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: _busy
+                              ? null
+                              : () => _switchDataCacheDirectory(
+                                  targetDirectory: _portable.defaultRootDirectory,
+                                ),
+                        ),
+                        ListTile(
+                          key: const ValueKey('storage-pick-data-dir-button'),
+                          leading: const Icon(Icons.folder_open_rounded),
+                          title: const Text('自定义数据与缓存目录'),
+                          subtitle: const Text('选择当前目录或其任意位置保存配置与缓存'),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: _busy ? null : () => _switchDataCacheDirectory(),
+                        ),
+                      ],
+                    ],
+                  ),
+
+                // 4. 当前下载保存目录
                 if (_info != null)
                   SettingsGroupCard(
                     title: '下载保存目录',
@@ -416,6 +572,18 @@ class _StorageScreenState extends State<StorageScreen> {
                               ),
                               style: theme.textTheme.bodyMedium,
                             ),
+                            if (_showPortableControls &&
+                                (_info!['directory'] as String? ?? '').isNotEmpty &&
+                                WindowsPortableStorage.isSameOrWithinBase(
+                                  _info!['directory'] as String,
+                                  baseDirectory: _portable.executableDirectory,
+                                )) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'U 盘便携相对路径：${_portable.encodePath(_info!['directory'] as String)}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -439,7 +607,27 @@ class _StorageScreenState extends State<StorageScreen> {
                         },
                       ),
                       if (widget.store.profile.admin &&
-                          widget.repository.supportsDownloads)
+                          widget.repository.supportsDownloads) ...[
+                        if (_showPortableControls)
+                          ListTile(
+                            key: const ValueKey(
+                              'storage-set-current-download-dir-button',
+                            ),
+                            leading: const Icon(Icons.download_for_offline_outlined),
+                            title: const Text('下载到当前程序目录（便携模式）'),
+                            subtitle: Text(
+                              '保存到 ${p.join(_portable.executableDirectory, 'THLRedLookDownloads')}（相对路径 ./THLRedLookDownloads）',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: _busy
+                                ? null
+                                : () => _move(
+                                    targetDirectory: p.join(
+                                      _portable.executableDirectory,
+                                      'THLRedLookDownloads',
+                                    ),
+                                  ),
+                          ),
                         ListTile(
                           leading: const Icon(Icons.drive_file_move_outlined),
                           title: const Text('更改并迁移目录'),
@@ -447,6 +635,7 @@ class _StorageScreenState extends State<StorageScreen> {
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _busy ? null : _move,
                         ),
+                      ],
                     ],
                   ),
               ],

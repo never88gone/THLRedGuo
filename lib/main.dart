@@ -34,10 +34,12 @@ import 'package:THLRedLook/pages/privacy/privacy_lock_page.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  await WindowsPortableStorage.instance.activate();
   CarPlayBridgeService.instance.bindChannelEarly();
   unawaited(CatPawJsRuntime.preloadDeviceSession());
   DiaryService.add(
@@ -138,8 +140,8 @@ class _AppBootstrapState extends State<AppBootstrap>
     unawaited(MpvLifecycleGuard.disposeAll());
     final windowPersistence = DesktopWindowPersistence.instance;
     if (windowPersistence != null) {
-      windowManager.removeListener(windowPersistence);
       windowPersistence.dispose();
+      windowManager.removeListener(windowPersistence);
       DesktopWindowPersistence.instance = null;
     }
     super.dispose();
@@ -173,6 +175,7 @@ class _AppBootstrapState extends State<AppBootstrap>
       }
     }
     if (state == AppLifecycleState.detached) {
+      DesktopWindowPersistence.instance?.dispose();
       unawaited(MpvLifecycleGuard.disposeAll());
     }
     if (!Platform.isIOS) return;

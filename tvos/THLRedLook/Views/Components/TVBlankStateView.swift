@@ -25,16 +25,25 @@ public struct TVSourceBlankStateView: View {
             VStack(spacing: 14) {
                 Text("当前未添加数据源插件")
                     .font(.system(size: 40, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
 
-                Text("当前未激活数据源，可直接一键导入官方短剧源\n或添加自定义 JS 插件网络订阅。")
+                #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                Text("当前未安装内置数据源，请通过网络链接\n导入兼容的 JS 数据源插件后开始使用。")
                     .font(.system(size: 22))
-                    .foregroundColor(TVColors.white.opacity(0.65))
+                    .foregroundColor(TVColors.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(6)
+                #else
+                Text("当前未激活数据源，可直接一键导入官方短剧源\n或添加自定义 JS 插件网络订阅。")
+                    .font(.system(size: 22))
+                    .foregroundColor(TVColors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(6)
+                #endif
             }
 
             HStack(spacing: 24) {
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 TVButton(title: "导入官方数据源", icon: "sparkles.tv.fill", isProminent: true) {
                     Task {
                         isImporting = true
@@ -48,8 +57,15 @@ public struct TVSourceBlankStateView: View {
                     }
                 }
                 .frame(width: 320)
+                #endif
 
-                TVButton(title: "网络链接导入", icon: "link.badge.plus") {
+                TVButton(title: "网络链接导入", icon: "link.badge.plus", isProminent: {
+                    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+                    return true
+                    #else
+                    return false
+                    #endif
+                }()) {
                     showingImportAlert = true
                 }
                 .frame(width: 240)
@@ -85,7 +101,7 @@ public struct TVSourceBlankStateView: View {
             VStack(spacing: 32) {
                 Text("导入数据源插件")
                     .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(TVColors.white)
+                    .foregroundColor(TVColors.textPrimary)
 
                 TextField("请输入 JS 插件链接 (URL)", text: $importURLString)
                     .frame(width: 600)
@@ -94,7 +110,7 @@ public struct TVSourceBlankStateView: View {
                 if isImporting {
                     ProgressView("正在下载并校验插件...")
                         .font(.headline)
-                        .foregroundColor(TVColors.white)
+                        .foregroundColor(TVColors.textPrimary)
                 }
 
                 HStack(spacing: 24) {
@@ -102,6 +118,7 @@ public struct TVSourceBlankStateView: View {
                         showingImportAlert = false
                     }
 
+                    #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                     TVButton(title: "直接导入内置官方源", icon: "sparkles.tv.fill") {
                         Task {
                             isImporting = true
@@ -113,6 +130,7 @@ public struct TVSourceBlankStateView: View {
                             }
                         }
                     }
+                    #endif
 
                     TVButton(title: "从 URL 导入", icon: "arrow.down.doc", isProminent: true) {
                         importPlugin()

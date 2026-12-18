@@ -3,11 +3,14 @@ import json
 import socket
 import time
 from pathlib import Path
+import plistlib
+import re
 from urllib.parse import urlencode
 from urllib.error import HTTPError, URLError
+from zipfile import ZipFile
 
 from set_testflight_notes import api_request, get_credentials, make_jwt, resolve_notes
-from source_manifest import SOURCE, inspect_ipa, verify_bytes, verify_flutter_source
+from source_manifest import SOURCE, inspect_ipa, verify_bytes, verify_clean_appstore, verify_flutter_source
 
 BASE = 'https://api.appstoreconnect.apple.com/v1'
 PLATFORM_MAP = {
@@ -69,13 +72,46 @@ def group_contains_build(request, group_id, build_id):
     return False
 
 
+def read_ipa_info(ipa_path: Path):
+    with ZipFile(ipa_path) as archive:
+        infos = [n for n in archive.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', n)]
+        if len(infos) != 1:
+            raise ValueError('IPA must contain exactly one app')
+        prefix = infos[0].rsplit('/', 1)[0] + '/'
+        has_builtin_js = (prefix + 'hongguo.js') in archive.namelist()
+        return plistlib.loads(archive.read(infos[0])), has_builtin_js
+
+
+def validate_distribution_ipa(ipa_path: Path):
+    info, has_builtin_js = read_ipa_info(ipa_path)
+    bundle_id = info.get('CFBundleIdentifier')
+    supported_platforms = info.get('CFBundleSupportedPlatforms') or []
+    asc_platform = PLATFORM_MAP.get(supported_platforms[0]) if len(supported_platforms) == 1 else None
+    if bundle_id == 'com.never88gone.redlook' and asc_platform:
+        data, manifest, inspected_info = inspect_ipa(ipa_path)
+        if asc_platform == 'TV_OS':
+            metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
+        else:
+            metadata = verify_flutter_source(data, SOURCE.read_bytes())
+        return inspected_info, asc_platform, metadata
+    if bundle_id == 'com.never88gone.thlredhaw' and asc_platform == 'TV_OS':
+        if has_builtin_js:
+            data, manifest, inspected_info = inspect_ipa(ipa_path)
+            metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
+            return inspected_info, asc_platform, metadata
+        clean_info = verify_clean_appstore(ipa=ipa_path, expected_bundle_id='com.never88gone.thlredhaw')
+        return clean_info, asc_platform, {'mode': 'clean_appstore', 'bundleId': bundle_id}
+    raise ValueError('Refusing to distribute a different app or platform')
+
+
 def distribute_build(request, build_id, group, number, version, metadata, platform='TV_OS', notes=None, sleep=time.sleep):
-    suffix = 'JS ' + metadata['sha256'][:12]
+    sha256 = metadata.get('sha256') if isinstance(metadata, dict) else None
+    suffix = f'\nJS {sha256[:12]}' if sha256 else ''
     base_notes = (notes or '').strip() or resolve_notes()
-    max_base = 3999 - len(suffix)
+    max_base = 4000 - len(suffix)
     if len(base_notes) > max_base:
         base_notes = base_notes[:max_base].rstrip()
-    final_notes = f'{base_notes}\n{suffix}'
+    final_notes = f'{base_notes}{suffix}'
     localizations = request(f'/builds/{build_id}/betaBuildLocalizations')['data']
     chinese = next((row for row in localizations if row['attributes']['locale'] == 'zh-Hans'), None)
     if chinese:
@@ -111,15 +147,7 @@ def main():
     parser.add_argument('--wait-seconds', type=int, default=900)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
-    data, manifest, info = inspect_ipa(args.ipa)
-    supported_platforms = info.get('CFBundleSupportedPlatforms') or []
-    asc_platform = PLATFORM_MAP.get(supported_platforms[0]) if len(supported_platforms) == 1 else None
-    if info.get('CFBundleIdentifier') != 'com.never88gone.redlook' or not asc_platform:
-        raise ValueError('Refusing to distribute a different app or platform')
-    if asc_platform == 'TV_OS':
-        metadata = verify_bytes(data, manifest, SOURCE.read_bytes())
-    else:
-        metadata = verify_flutter_source(data, SOURCE.read_bytes())
+    info, asc_platform, metadata = validate_distribution_ipa(args.ipa)
     number, version = str(info['CFBundleVersion']), info['CFBundleShortVersionString']
     key_id, issuer, key = get_credentials()
     if not all([key_id, issuer, key]):

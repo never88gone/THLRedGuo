@@ -1,6 +1,4 @@
 import AVFoundation
-import AVKit
-import AVRouting
 import CarPlay
 import CoreMedia
 import Flutter
@@ -782,17 +780,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private var player: AVPlayer?
   private var nowPlayingSessionStorage: AnyObject?
   private var activeResourceLoader: CarPlayLocalProxyResourceLoader?
-  private var hostPlayerViewController: AVPlayerViewController?
-  private let videoHostLayer = AVPlayerLayer()
-  private var videoHostContainerView: UIView?
-  private var externalPlaybackObservation: NSKeyValueObservation?
-  private var fallbackNowPlayingTask: Task<Void, Never>?
   private var timeObserverToken: Any?
   private var timeControlObservation: NSKeyValueObservation?
   private var itemStatusObservation: NSKeyValueObservation?
   private var itemEndObserver: NSObjectProtocol?
   private var audioInterruptionObserver: NSObjectProtocol?
-  private var appBecomeActiveObserver: NSObjectProtocol?
 
   private var currentDrama: CarPlayDramaItem?
   private var currentEpisodeNumber: Int = 0
@@ -822,10 +814,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   var supportsVideoPlayback: Bool {
-    if #available(iOS 26.4, *) {
-      return sessionConfiguration?.supportsVideoPlayback ?? false
-    }
-    return false
+    false
   }
 
   private var carDisplayScale: CGFloat {
@@ -888,7 +877,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     var payload: [String: Any] = [:]
     payload["connected"] = isConnected
     payload["osVersion"] = UIDevice.current.systemVersion
-    payload["carPlayVideoOsSupported"] = carPlayVideoOs
+    payload["carPlayVideoOsSupported"] = false
     payload["supportsVideoPlayback"] = supportsVideoPlayback
     payload["dashboardReady"] = dashboard.ready
     payload["locked"] = dashboard.locked
@@ -920,8 +909,8 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       payload["nowPlayingSessionActive"] = false
       payload["nowPlayingSessionCanBecomeActive"] = false
     }
-    payload["videoHostAttachedToWindow"] = (hostPlayerViewController?.view.window != nil) || (videoHostContainerView?.window != nil)
-    payload["videoHostReadyForDisplay"] = (hostPlayerViewController?.isReadyForDisplay ?? false) || videoHostLayer.isReadyForDisplay
+    payload["videoHostAttachedToWindow"] = false
+    payload["videoHostReadyForDisplay"] = false
     payload["hasVideoTrack"] = hasTrack
     payload["videoNaturalWidth"] = videoWidth
     payload["videoNaturalHeight"] = videoHeight
@@ -1010,7 +999,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     self.interfaceController?.delegate = self
     self.sessionConfiguration = sessionConfiguration
 
-    observeAppBecomingActiveIfNeeded()
     configureNowPlayingTemplate()
     setupRootTemplates(on: interfaceController)
 
@@ -1034,10 +1022,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       CPNowPlayingTemplate.shared.remove(self)
       nowPlayingObserverAdded = false
     }
-    if let obs = appBecomeActiveObserver {
-      NotificationCenter.default.removeObserver(obs)
-      appBecomeActiveObserver = nil
-    }
     self.interfaceController?.delegate = nil
     self.scene = nil
     self.interfaceController = nil
@@ -1057,16 +1041,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   }
 
   func handleSessionConfigurationChanged(_ configuration: CPSessionConfiguration) {
-    let previousSupportsVideo = supportsVideoPlayback
     self.sessionConfiguration = configuration
     guard isConnected else { return }
     applyDashboardToTemplates()
     refreshActiveDetailTemplateIfNeeded()
-    if !previousSupportsVideo && supportsVideoPlayback,
-       let controller = interfaceController,
-       controller.topTemplate === CPNowPlayingTemplate.shared {
-      controller.popTemplate(animated: true) { _, _ in }
-    }
   }
 
   private func configureNowPlayingTemplate() {
@@ -1273,11 +1251,10 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let cardsPerRowItem = CarPlayCardGridLayout.maxElementsPerRowItem(
       supportsMultipleLines: supportsMultiLineCards
     )
-    let videoBadge = supportsVideoPlayback ? "驻车视频模式" : "兼容车载播放"
+    let audioBadge = "车载音频模式"
 
-    // 1. 继续观看（海报卡片网格 + 查看全部记录分页入口）
     if dashboard.history.isEmpty {
-      let empty = makePlaceholderItem(title: "暂无观看记录", subtitle: "可在「推荐」或「片库」点选短剧卡片开始观看（\(videoBadge)）")
+      let empty = makePlaceholderItem(title: "暂无收听记录", subtitle: "可在「推荐」或「片库」点选短剧卡片开始听剧（\(audioBadge)）")
       historyTemplate?.updateSections([CPListSection(items: [empty])])
     } else {
       let allHistoryEntries = dashboard.history.enumerated().map { idx, entry -> CarPlayCardEntry in
@@ -1310,7 +1287,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         elementsPerRowItem: cardsPerRowItem
       )
       let historyResult = makePosterCardSection(
-        sectionHeader: "继续观看 · \(videoBadge)",
+        sectionHeader: "继续观看 · \(audioBadge)",
         entries: allHistoryEntries,
         maxRowsBudget: historyRowsBudget
       )
@@ -1482,7 +1459,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         CarPlayCardEntry(
           drama: off.drama,
           title: off.drama.title,
-          subtitle: "已缓存 \(off.downloadedCount) 集 · 免流视频",
+          subtitle: "已缓存 \(off.downloadedCount) 集 · 免流听剧",
           badge: "离线 \(off.downloadedCount) 集",
           accentIndex: idx + 3,
           directVideoPlay: false,
@@ -1872,7 +1849,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
             let isFinished = entry.duration > 1 && entry.position >= entry.duration - 1
             let action: CPPlaybackConfiguration.Action = isPlayingNow ? .pause : (isFinished ? .replay : .play)
             card.playbackConfiguration = CPPlaybackConfiguration(
-              preferredPresentation: .video,
+              preferredPresentation: .audio,
               playbackAction: action,
               elapsedTime: CMTime(seconds: max(0, entry.position), preferredTimescale: 600),
               duration: CMTime(seconds: max(0, entry.duration), preferredTimescale: 600)
@@ -2011,7 +1988,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let elapsedCm = CMTime(seconds: max(0, position), preferredTimescale: 600)
     let durationCm = CMTime(seconds: max(0, duration), preferredTimescale: 600)
     item.playbackConfiguration = CPPlaybackConfiguration(
-      preferredPresentation: .video,
+      preferredPresentation: .audio,
       playbackAction: action,
       elapsedTime: elapsedCm,
       duration: durationCm
@@ -2188,9 +2165,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let quickResumeTitle = detail.watchedEpisode > 0
       ? "继续播放 第 \(targetEpisode) 集"
       : "立即播放 第 \(targetEpisode) 集"
-    let quickResumeSubtitle = supportsVideoPlayback
-      ? "驻车状态将直接打开车载视频画面"
-      : "当前连接以车载音频模式播放"
+    let quickResumeSubtitle = "将使用车载音频模式播放，支持切集与语速调整"
     let quickBadge = CarPlayArtworkFactory.makeBadgeImage(
       symbolName: "play.circle.fill",
       size: CPListItem.maximumImageSize,
@@ -2313,12 +2288,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     let header = CPListTemplateDetailsHeader(
       thumbnail: thumbnail,
       title: detail.drama.title,
-      subtitle: "\(detail.drama.subtitleText) · \(supportsVideoPlayback ? "驻车视频就绪" : "车载视频/音频自适应")",
+      subtitle: "\(detail.drama.subtitleText) · 车载音频就绪",
       actionButtons: [playBtn]
     )
     header.wantsAdaptiveBackgroundStyle = true
     header.playbackConfiguration = CPPlaybackConfiguration(
-      preferredPresentation: .video,
+      preferredPresentation: .audio,
       playbackAction: .play,
       elapsedTime: CMTime(
         seconds: detail.watchedEpisode == targetEpisode ? detail.watchedPosition : 0,
@@ -2376,7 +2351,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       detailParts.append("上次看到 \(CarPlayTimeFormatter.format(seconds: watchedPosition))")
     }
     if detailParts.isEmpty {
-      detailParts.append(supportsVideoPlayback ? "视频播放" : "音频播放")
+      detailParts.append("音频播放")
     }
     let item = CPListItem(
       text: episode.displayLabel,
@@ -2413,20 +2388,14 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     preferOffline: Bool,
     completion: (() -> Void)?
   ) {
-    onRequestSessionConfigurationRefresh?()
     if currentDrama?.id == drama.id && currentEpisodeNumber == episodeNumber,
        let existingPlayer = player, existingPlayer.currentItem != nil {
-      if hostPlayerViewController?.view.window == nil {
-        attachVideoHostLayer(for: existingPlayer)
-      }
       if existingPlayer.timeControlStatus != .playing {
         configureCarPlayAudioSession()
         existingPlayer.playImmediately(atRate: currentPlaybackRate)
       }
       updateNowPlayingInfo()
-      if !supportsVideoPlayback {
-        presentNowPlayingIfNeeded()
-      }
+      presentNowPlayingIfNeeded()
       completion?()
       return
     }
@@ -2455,12 +2424,12 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         defer { completion?() }
         guard let self, ticket == self.playbackTicket else { return }
         if let err = response as? FlutterError {
-          self.presentAlert(title: "无法播放第 \(episodeNumber) 集", message: err.message ?? "解析视频地址失败")
+          self.presentAlert(title: "无法播放第 \(episodeNumber) 集", message: err.message ?? "解析音频流地址失败")
           return
         }
         guard let dict = response as? [String: Any],
               let resolved = CarPlayResolvedPlayback(dict: dict, fallbackDrama: drama) else {
-          self.presentAlert(title: "无法播放第 \(episodeNumber) 集", message: "未取得有效视频流地址")
+          self.presentAlert(title: "无法播放第 \(episodeNumber) 集", message: "未取得有效媒体流地址")
           return
         }
         self.launchAVPlayer(with: resolved, preferOffline: preferOffline, ticket: ticket)
@@ -2527,30 +2496,16 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
 
     avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-    avPlayer.allowsExternalPlayback = true
-    avPlayer.usesExternalPlaybackWhileExternalScreenIsActive = true
-    avPlayer.preventsDisplaySleepDuringVideoPlayback = true
+    avPlayer.allowsExternalPlayback = false
+    avPlayer.usesExternalPlaybackWhileExternalScreenIsActive = false
+    avPlayer.preventsDisplaySleepDuringVideoPlayback = false
     avPlayer.automaticallyWaitsToMinimizeStalling = (activeResourceLoader == nil)
     if #available(iOS 16.0, *) {
       avPlayer.defaultRate = currentPlaybackRate
     }
-    if #available(iOS 26.0, *) {
-      AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback = avPlayer
-    }
-    attachVideoHostLayer(for: avPlayer)
     configureNowPlayingSessionIfNeeded(for: avPlayer)
     registerRemoteCommandsIfNeeded()
     observeAudioInterruptionsIfNeeded()
-    externalPlaybackObservation = avPlayer.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] observed, _ in
-      Task { @MainActor in
-        guard let self else { return }
-        if observed.isExternalPlaybackActive {
-          self.fallbackNowPlayingTask?.cancel()
-          self.fallbackNowPlayingTask = nil
-        }
-        self.updateNowPlayingInfo()
-      }
-    }
 
     itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
       Task { @MainActor in
@@ -2621,11 +2576,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     }
 
     updateNowPlayingInfo()
-    fallbackNowPlayingTask?.cancel()
-    fallbackNowPlayingTask = nil
-    if !supportsVideoPlayback {
-      presentNowPlayingIfNeeded()
-    }
+    presentNowPlayingIfNeeded()
     applyDashboardToTemplates()
   }
 
@@ -2658,11 +2609,11 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
   private func configureCarPlayAudioSession() {
     do {
       let session = AVAudioSession.sharedInstance()
-      try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+      try session.setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
       try session.setActive(true)
     } catch {
       do {
-        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try AVAudioSession.sharedInstance().setActive(true)
       } catch {}
     }
@@ -2760,7 +2711,7 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       MPMediaItemPropertyTitle: "第 \(currentEpisodeNumber) 集 · \(currentEpisodeTitle)",
       MPMediaItemPropertyArtist: drama.title,
       MPMediaItemPropertyAlbumTitle: drama.title,
-      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
+      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
       MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? currentPlaybackRate : 0.0,
       MPNowPlayingInfoPropertyDefaultPlaybackRate: currentPlaybackRate,
@@ -2821,18 +2772,9 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
       reportCurrentProgress(force: true)
     }
     playbackTicket &+= 1
-    fallbackNowPlayingTask?.cancel()
-    fallbackNowPlayingTask = nil
     tearDownPlayerObservers()
     activeResourceLoader?.invalidate()
     activeResourceLoader = nil
-    detachVideoHostLayer()
-    if #available(iOS 26.0, *),
-       let currentPlayer = player,
-       let preferred = AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback as AnyObject?,
-       preferred === currentPlayer {
-      AVRoutingPlaybackArbiter.shared().preferredParticipantForExternalPlayback = nil
-    }
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     player = nil
@@ -2856,25 +2798,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
-  private func observeAppBecomingActiveIfNeeded() {
-    guard appBecomeActiveObserver == nil else { return }
-    appBecomeActiveObserver = NotificationCenter.default.addObserver(
-      forName: UIApplication.didBecomeActiveNotification,
-      object: nil,
-      queue: .main
-    ) { [weak self] _ in
-      Task { @MainActor in
-        guard let self,
-              let avPlayer = self.player,
-              avPlayer.currentItem != nil,
-              self.hostPlayerViewController?.view.window == nil else {
-          return
-        }
-        self.attachVideoHostLayer(for: avPlayer)
-      }
-    }
-  }
-
   private func configureNowPlayingSessionIfNeeded(for avPlayer: AVPlayer) {
     guard #available(iOS 16.0, *) else { return }
     if let existing = nowPlayingSessionStorage as? MPNowPlayingSession,
@@ -2891,74 +2814,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     session.becomeActiveIfPossible { _ in }
   }
 
-  private func attachVideoHostLayer(for avPlayer: AVPlayer) {
-    if let existingPVC = hostPlayerViewController {
-      existingPVC.player = avPlayer
-      if existingPVC.view.window != nil {
-        return
-      }
-    }
-    guard let rootVC = activePhoneRootViewController() else {
-      videoHostLayer.player = avPlayer
-      videoHostLayer.videoGravity = .resizeAspect
-      videoHostLayer.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
-      return
-    }
-
-    hostPlayerViewController?.willMove(toParent: nil)
-    hostPlayerViewController?.view.removeFromSuperview()
-    hostPlayerViewController?.removeFromParent()
-    hostPlayerViewController = nil
-    videoHostLayer.removeFromSuperlayer()
-    videoHostLayer.player = nil
-    videoHostContainerView?.removeFromSuperview()
-    videoHostContainerView = nil
-
-    let pvc = AVPlayerViewController()
-    pvc.player = avPlayer
-    pvc.showsPlaybackControls = false
-    pvc.allowsPictureInPicturePlayback = false
-    if #available(iOS 14.2, *) {
-      pvc.canStartPictureInPictureAutomaticallyFromInline = false
-    }
-    pvc.updatesNowPlayingInfoCenter = false
-    pvc.videoGravity = .resizeAspect
-    pvc.view.frame = CGRect(x: 0, y: 0, width: 16, height: 9)
-    pvc.view.alpha = 0.02
-    pvc.view.backgroundColor = .clear
-    pvc.view.isUserInteractionEnabled = false
-    pvc.view.accessibilityElementsHidden = true
-
-    rootVC.addChild(pvc)
-    rootVC.view.insertSubview(pvc.view, at: 0)
-    pvc.didMove(toParent: rootVC)
-    hostPlayerViewController = pvc
-  }
-
-  private func detachVideoHostLayer() {
-    hostPlayerViewController?.willMove(toParent: nil)
-    hostPlayerViewController?.player = nil
-    hostPlayerViewController?.view.removeFromSuperview()
-    hostPlayerViewController?.removeFromParent()
-    hostPlayerViewController = nil
-    videoHostLayer.removeFromSuperlayer()
-    videoHostLayer.player = nil
-    videoHostContainerView?.removeFromSuperview()
-    videoHostContainerView = nil
-  }
-
-  private func activePhoneRootViewController() -> UIViewController? {
-    for connectedScene in UIApplication.shared.connectedScenes {
-      guard let windowScene = connectedScene as? UIWindowScene else { continue }
-      for window in windowScene.windows where window.isKeyWindow || window.rootViewController != nil {
-        if let rootVC = window.rootViewController {
-          return rootVC
-        }
-      }
-    }
-    return nil
-  }
-
   private func tearDownPlayerObservers() {
     if let token = timeObserverToken, let avPlayer = player {
       avPlayer.removeTimeObserver(token)
@@ -2966,8 +2821,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
     timeObserverToken = nil
     timeControlObservation?.invalidate()
     timeControlObservation = nil
-    externalPlaybackObservation?.invalidate()
-    externalPlaybackObservation = nil
     itemStatusObservation?.invalidate()
     itemStatusObservation = nil
     if let endObs = itemEndObserver {
@@ -3230,9 +3083,6 @@ final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver, CPSearch
         self.activeDetailEpisodes = []
         self.activeDetailPayload = nil
         self.activeDetailOfflineOnly = false
-      }
-      if !self.supportsVideoPlayback {
-        self.onRequestSessionConfigurationRefresh?()
       }
     }
   }

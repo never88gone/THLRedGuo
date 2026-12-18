@@ -110,7 +110,7 @@ public struct SavedLibraryView: View {
 
                 HStack(alignment: .top, spacing: 32) {
                     VStack(alignment: .leading, spacing: 20) {
-                        ForEach(LibraryTab.allCases) { tab in
+                        ForEach(LibraryTab.visibleTabs) { tab in
                             TVCapsuleButton(
                                 title: tab.label,
                                 isSelected: viewModel.selectedTab == tab,
@@ -423,6 +423,7 @@ public struct SavedLibraryView: View {
                 Text(actionErrorMessage ?? "")
             }
             .task(id: HongguoAccountVault.shared.snapshot.revision) {
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 viewModel.syncAccountOwner()
                 if !viewModel.fixtureMode { await account.verify() }
                 await viewModel.loadAccount(viewModel.selectedTab)
@@ -432,13 +433,16 @@ public struct SavedLibraryView: View {
                     showingLogin = true
                 }
                 #endif
+                #endif
             }
             .onAppear {
+                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
                 Task {
                     viewModel.syncAccountOwner()
                     if !viewModel.fixtureMode { await account.verify() }
                     await viewModel.loadAccount(viewModel.selectedTab)
                 }
+                #endif
             }
             .onChange(of: viewModel.selectedTab) { _, tab in Task { await viewModel.loadAccount(tab) } }
             .onChange(of: focusedTarget) { _, target in
@@ -525,7 +529,9 @@ public struct SavedLibraryView: View {
         HStack {
             Text("我的").font(.system(size: 42, weight: .bold))
             Spacer()
+            #if !THL_APPSTORE_NO_BUILTIN_SOURCE
             accountButton(proxy: proxy)
+            #endif
         }
         .padding(.horizontal, 48)
         .padding(.top, 28)

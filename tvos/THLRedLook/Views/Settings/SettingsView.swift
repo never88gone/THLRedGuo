@@ -83,6 +83,8 @@ public struct SettingsView: View {
                         )
                     case .playback:
                         SettingsPlaybackControlPanel()
+                    case .desktop:
+                        SettingsDesktopPanel()
                     case .sync:
                         SettingsSyncPanel(
                             onRequestFocusCategory: {
@@ -164,6 +166,8 @@ public struct SettingsView: View {
                     targetCat = .sync
                 } else if testPage == "settings_playback" {
                     targetCat = .playback
+                } else if testPage == "settings_desktop" {
+                    targetCat = .desktop
                 } else if testPage == "settings_sources" || testPage == "settings" {
                     targetCat = .sources
                 }

@@ -335,7 +335,11 @@ final class RunnerTests: XCTestCase {
     XCTAssertNotNil(NSClassFromString("\(moduleName).CarPlaySceneDelegate"))
   }
 
-  func testCarPlayCardGridLayoutUsesFullSystemCapacityWithoutFourCardCap() {
+  func testCarPlayAudioModeAndCardGridLayout() async {
+    let supportsVideo = await MainActor.run {
+      CarPlayCoordinator.shared.supportsVideoPlayback
+    }
+    XCTAssertFalse(supportsVideo)
     XCTAssertEqual(
       CarPlayCardGridLayout.maxElementsPerRowItem(supportsMultipleLines: true, systemGridLimit: 24),
       24

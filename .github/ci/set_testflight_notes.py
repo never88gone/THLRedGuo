@@ -168,9 +168,10 @@ def read_ipa_metadata(ipa_path: Path):
             raise ValueError("IPA must contain exactly one app")
         info = plistlib.loads(archive.read(infos[0]))
     build_number = str(info.get("CFBundleVersion") or "").strip() or None
+    bundle_id = str(info.get("CFBundleIdentifier") or "").strip() or None
     supported = info.get("CFBundleSupportedPlatforms") or []
     platform = platform_map.get(supported[0]) if len(supported) == 1 else None
-    return build_number, platform
+    return build_number, platform, bundle_id
 
 
 def main():
@@ -180,14 +181,16 @@ def main():
     parser.add_argument("--ipa", type=Path, help="自动从 IPA 提取构建号与平台")
     parser.add_argument("--build-number", type=str, help="指定的目标构建号")
     parser.add_argument("--platform", choices=["IOS", "TV_OS"], help="限定的目标平台")
-    parser.add_argument("--bundle-id", type=str, default="com.never88gone.redlook", help="App Bundle Identifier")
+    parser.add_argument("--bundle-id", type=str, default=None, help="App Bundle Identifier")
     parser.add_argument("--locale", type=str, default="zh-Hans", help="本地化语言代号")
     args = parser.parse_args()
 
     if args.ipa and args.ipa.is_file():
-        ipa_build, ipa_platform = read_ipa_metadata(args.ipa)
+        ipa_build, ipa_platform, ipa_bundle_id = read_ipa_metadata(args.ipa)
         args.build_number = args.build_number or ipa_build
         args.platform = args.platform or ipa_platform
+        args.bundle_id = args.bundle_id or ipa_bundle_id
+    args.bundle_id = args.bundle_id or "com.never88gone.redlook"
 
     key_id, issuer_id, private_key = get_credentials()
     if not key_id:

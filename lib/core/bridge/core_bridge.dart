@@ -129,6 +129,8 @@ abstract class AppRepository {
       (await storage())['directory'] as String? ?? '';
   Future<void> moveDownloads(String directory) async =>
       throw AppFailure('当前环境不支持迁移');
+  Future<String> switchDataDirectory(String directory) async =>
+      throw AppFailure('当前环境不支持切换数据与缓存目录');
   Future<int> workLease(String id, String command) async => 0;
   bool get supportsDownloads => true;
   Future<List<DownloadJob>> downloads() async => [];
@@ -566,6 +568,24 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<String> switchDataDirectory(String directory) async {
+    _downloadPermission();
+    if (access != null && !access!.profile.admin) {
+      throw AppFailure('仅管理员可更改数据与缓存目录');
+    }
+    await workLease('storage', 'start');
+    try {
+      final result = await _call({
+        'action': 'switchDataDirectory',
+        'directory': directory,
+      });
+      return result['root'] as String? ?? '';
+    } finally {
+      await workLease('storage', 'end');
+    }
+  }
+
+  @override
   Future<int> workLease(String id, String command) async => intValue(
     (await _call({
       'action': 'workLease',
@@ -669,6 +689,7 @@ class NativeRepository extends AppRepository {
             'storage',
             'downloadDirectory',
             'moveDownloads',
+            'switchDataDirectory',
             'workLease',
           }.contains(action)) {
         _downloadPermission();
@@ -680,7 +701,8 @@ class NativeRepository extends AppRepository {
           .dispatch(input)
           .timeout(
             Duration(
-              seconds: action == 'moveDownloads'
+              seconds: action == 'moveDownloads' ||
+                      action == 'switchDataDirectory'
                   ? 620
                   : action == 'danmaku'
                   ? 15

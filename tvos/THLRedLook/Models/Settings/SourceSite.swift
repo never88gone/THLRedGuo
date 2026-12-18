@@ -43,17 +43,31 @@ public struct SourceSite: Identifiable, Hashable, Codable {
     }
 
     /// 默认公开站源：tvOS 仅支持官方免费短剧
-    public static let primaryValues: [SourceSite] = [
-        hongguo
-    ]
+    public static var primaryValues: [SourceSite] {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return []
+        #else
+        return [hongguo]
+        #endif
+    }
 
     /// 敏感站源：tvOS 彻底禁用且无其它敏感源
     public static let restrictedValues: [SourceSite] = []
 
-    public static let allValues: [SourceSite] = [hongguo]
+    public static var allValues: [SourceSite] {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return []
+        #else
+        return [hongguo]
+        #endif
+    }
 
     public static func isPrimary(_ id: String) -> Bool {
-        id == "hongguo"
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
+        return id == "hongguo"
+        #endif
     }
 
     public static func isRestricted(_ id: String) -> Bool {
@@ -61,10 +75,18 @@ public struct SourceSite: Identifiable, Hashable, Codable {
     }
 
     public static func visibleValues(unlocked: Bool) -> [SourceSite] {
-        [hongguo]
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return []
+        #else
+        return [hongguo]
+        #endif
     }
 
     public static func byId(_ id: String) -> SourceSite {
-        hongguo
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return SourceSite(id: id, name: id.isEmpty ? "未配置数据源" : id, description: "自定义 JS 数据源插件")
+        #else
+        return hongguo
+        #endif
     }
 }

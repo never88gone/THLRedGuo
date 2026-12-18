@@ -30,9 +30,15 @@ public struct SourceDiagnosticsSheetView: View {
             Text("数据源诊断")
                 .font(.system(size: 48, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
+            #if THL_APPSTORE_NO_BUILTIN_SOURCE
+            Text("自定义数据源诊断 · 应用 \(SourceDiagnostics.version)")
+                .font(.system(size: 29))
+                .foregroundColor(TVColors.textPrimary)
+            #else
             Text("红果官方源 · 应用 \(SourceDiagnostics.version) · 源指纹 \(SourceDiagnostics.sourceHash.prefix(12))")
                 .font(.system(size: 29))
                 .foregroundColor(TVColors.textPrimary)
+            #endif
             Text(SourceDiagnostics.sourceRevision + " · " + recorder.sourceRuntimeStatus)
                 .font(.system(size: 25)).foregroundStyle(TVColors.secondary)
                 .accessibilityIdentifier("sourceDiagnostics.sourceRuntime")

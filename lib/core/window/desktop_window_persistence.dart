@@ -234,8 +234,8 @@ class DesktopWindowPersistence with WindowListener {
 
   @override
   void onWindowClose() {
+    _disposed = true;
     _saveTimer?.cancel();
-    unawaited(saveCurrentState());
   }
 
   void dispose() {

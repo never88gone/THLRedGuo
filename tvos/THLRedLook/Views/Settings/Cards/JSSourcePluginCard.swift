@@ -32,7 +32,11 @@ public struct JSSourcePluginCard: View {
     }
 
     private var isBuiltIn: Bool {
-        id.lowercased() == "hongguo"
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
+        return id.lowercased() == "hongguo"
+        #endif
     }
 
     public var body: some View {

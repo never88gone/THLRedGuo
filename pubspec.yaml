@@ -18,7 +18,9 @@ dependencies:
   media_kit_libs_video: ^1.0.7
   path: ^1.9.1
   path_provider: ^2.1.5
+  path_provider_platform_interface: ^2.1.2
   shared_preferences: ^2.5.5
+  shared_preferences_platform_interface: ^2.4.2
   flutter_foreground_task: 11.0.3
   ffmpeg_kit_flutter_new_min_gpl: 2.6.2
   file_picker: 13.1.0
@@ -32,6 +34,7 @@ dependencies:
   flutter_js: ^0.8.7
   url_launcher: ^6.3.3
   flutter_secure_storage: ^11.2.0
+  flutter_secure_storage_platform_interface: ^2.1.1
   qr_flutter: ^4.1.0
   cryptography: ^2.9.0
   mobile_scanner: ^7.5.0
@@ -45,7 +48,6 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  shared_preferences_platform_interface: ^2.4.2
   video_player_platform_interface: ^6.9.0
 
 dependency_overrides:

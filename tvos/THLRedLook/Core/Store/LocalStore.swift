@@ -116,7 +116,11 @@ public final class LocalStore: ObservableObject {
     }
     @Published public var unlockedSources: Bool = false
     @Published public var resourceSettings: ResourceSettings = ResourceSettings()
+    #if THL_APPSTORE_NO_BUILTIN_SOURCE
+    @Published public var currentSourceId: String = ""
+    #else
     @Published public var currentSourceId: String = "hongguo"
+    #endif
     @Published public var cachedCategories: [CatalogCategory] = []
     @Published public var cachedHomeDramas: [Drama] = []
     public private(set) var deletedFollowIds: Set<String> = []
@@ -165,10 +169,14 @@ public final class LocalStore: ObservableObject {
     private func loadFromStorage() {
         unlockedSources = defaults.bool(forKey: unlockedKey)
         let savedSource = defaults.string(forKey: currentSourceKey) ?? ""
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        currentSourceId = savedSource.lowercased() == "hongguo" ? "" : savedSource
+        #else
         currentSourceId = savedSource.isEmpty ? "hongguo" : savedSource
         if savedSource.isEmpty {
             defaults.set("hongguo", forKey: currentSourceKey)
         }
+        #endif
 
         if isStandardStore {
             struct CatalogCache: Codable {
@@ -274,9 +282,13 @@ public final class LocalStore: ObservableObject {
     public func lockSources() {
         unlockedSources = false
         defaults.set(false, forKey: unlockedKey)
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        setSource("")
+        #else
         if !SourceSite.isPrimary(currentSourceId) {
             setSource("hongguo")
         }
+        #endif
     }
 
     public func setSource(_ id: String) {

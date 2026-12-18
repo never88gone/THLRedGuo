@@ -25,6 +25,11 @@ on:
         type: boolean
         required: false
         default: false
+      build_appstore:
+        description: '同时构建并上传 App Store 版 (com.never88gone.thlredhaw)'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -66,14 +71,17 @@ jobs:
           CERT_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 || vars.APPLE_CERTIFICATE_P12_BASE64 }}
           CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || vars.APPLE_CERTIFICATE_PASSWORD }}
           PROFILE_BASE64: ${{ secrets.TVOS_PROVISION_PROFILE_BASE64 || vars.TVOS_PROVISION_PROFILE_BASE64 }}
+          TOPSHELF_PROFILE_BASE64: ${{ secrets.TVOS_TOPSHELF_PROVISION_PROFILE_BASE64 || vars.TVOS_TOPSHELF_PROVISION_PROFILE_BASE64 }}
         run: |
           CERT_LEN=${#CERT_BASE64}
           PWD_LEN=${#CERT_PWD}
           PROFILE_LEN=${#PROFILE_BASE64}
+          TOPSHELF_LEN=${#TOPSHELF_PROFILE_BASE64}
           echo "==== 诊断 tvOS 签名凭证配置 ===="
           echo "  - APPLE_CERTIFICATE_P12_BASE64: $( [ $CERT_LEN -gt 0 ] && echo "已配置 ($CERT_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "  - APPLE_CERTIFICATE_PASSWORD: $( [ $PWD_LEN -gt 0 ] && echo "已配置" || echo "❌ 未配置或为空" )"
           echo "  - TVOS_PROVISION_PROFILE_BASE64: $( [ $PROFILE_LEN -gt 0 ] && echo "已配置 ($PROFILE_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "  - TVOS_TOPSHELF_PROVISION_PROFILE_BASE64: $( [ $TOPSHELF_LEN -gt 0 ] && echo "已配置 ($TOPSHELF_LEN 字符)" || echo "❌ 未配置或为空" )"
           echo "================================"
 
           if [ -n "$CERT_BASE64" ] && [ -n "$CERT_PWD" ]; then
@@ -89,15 +97,28 @@ jobs:
             rm -f cert.p12
 
             if [ -n "$PROFILE_BASE64" ]; then
-              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
               echo "$PROFILE_BASE64" | base64 --decode > /tmp/profile.mobileprovision
               UUID=$(security cms -D -i /tmp/profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
               if [ -n "$UUID" ]; then
                 cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${UUID}.mobileprovision
+                cp /tmp/profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${UUID}.mobileprovision
               fi
               cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredlook_tvOS_dis.mobileprovision
               cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/tvos_appstore.mobileprovision
               rm -f /tmp/profile.mobileprovision
+            fi
+
+            if [ -n "$TOPSHELF_PROFILE_BASE64" ]; then
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
+              echo "$TOPSHELF_PROFILE_BASE64" | base64 --decode > /tmp/topshelf_profile.mobileprovision
+              TS_UUID=$(security cms -D -i /tmp/topshelf_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+              if [ -n "$TS_UUID" ]; then
+                cp /tmp/topshelf_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+                cp /tmp/topshelf_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+              fi
+              cp /tmp/topshelf_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredlook_topshelf_tvOS_dis.mobileprovision
+              rm -f /tmp/topshelf_profile.mobileprovision
             fi
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
@@ -106,9 +127,9 @@ jobs:
       - name: 构建并打包 tvOS 原生应用
         run: |
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ] && [ -f tvos/ExportOptions.plist ]; then
-            python .github/ci/build_tvos.py --package --export-options tvos/ExportOptions.plist
+            python .github/ci/build_tvos.py --edition testflight --package --export-options tvos/ExportOptions.plist
           else
-            python .github/ci/build_tvos.py --package
+            python .github/ci/build_tvos.py --edition testflight --package
           fi
       - name: 上传 tvOS 至 App Store Connect (TestFlight)
         env:
@@ -173,9 +194,159 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  tvos-appstore:
+    name: Apple tvOS App Store 正式版打包 (THLRedHaw)
+    if: github.event_name != 'workflow_dispatch' || inputs.build_appstore == true
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 检查 Xcode 与 tvOS SDK 版本
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i appletvos || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 注入官方 JS 固定签名配置
+        if: github.event_name != 'pull_request'
+        env:
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
+        run: python .github/ci/prepare_official_source.py
+      - name: 安装 tvOS CocoaPods 依赖
+        run: |
+          cd tvos && pod install
+      - name: 配置 App Store 版 tvOS 发布签名环境
+        id: signing
+        env:
+          CERT_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 || vars.APPLE_CERTIFICATE_P12_BASE64 }}
+          CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD || vars.APPLE_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.TVOS_APPSTORE_PROVISION_PROFILE_BASE64 || vars.TVOS_APPSTORE_PROVISION_PROFILE_BASE64 }}
+          TOPSHELF_PROFILE_BASE64: ${{ secrets.TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64 || vars.TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64 }}
+        run: |
+          CERT_LEN=${#CERT_BASE64}
+          PWD_LEN=${#CERT_PWD}
+          PROFILE_LEN=${#PROFILE_BASE64}
+          TOPSHELF_LEN=${#TOPSHELF_PROFILE_BASE64}
+          echo "==== 诊断 App Store tvOS 签名凭证配置 ===="
+          echo "  - APPLE_CERTIFICATE_P12_BASE64: $( [ $CERT_LEN -gt 0 ] && echo "已配置 ($CERT_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "  - APPLE_CERTIFICATE_PASSWORD: $( [ $PWD_LEN -gt 0 ] && echo "已配置" || echo "❌ 未配置或为空" )"
+          echo "  - TVOS_APPSTORE_PROVISION_PROFILE_BASE64: $( [ $PROFILE_LEN -gt 0 ] && echo "已配置 ($PROFILE_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "  - TVOS_APPSTORE_TOPSHELF_PROVISION_PROFILE_BASE64: $( [ $TOPSHELF_LEN -gt 0 ] && echo "已配置 ($TOPSHELF_LEN 字符)" || echo "❌ 未配置或为空" )"
+          echo "================================"
+
+          if [ -n "$CERT_BASE64" ] && [ -n "$CERT_PWD" ] && [ -n "$PROFILE_BASE64" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            security create-keychain -p "ci_temporal_pwd" build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p "ci_temporal_pwd" build.keychain
+            security set-keychain-settings -lut 21600 build.keychain
+
+            echo "$CERT_BASE64" | base64 --decode > cert.p12
+            security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci_temporal_pwd" build.keychain
+            rm -f cert.p12
+
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
+            echo "$PROFILE_BASE64" | base64 --decode > /tmp/appstore_profile.mobileprovision
+            UUID=$(security cms -D -i /tmp/appstore_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+            if [ -n "$UUID" ]; then
+              cp /tmp/appstore_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${UUID}.mobileprovision
+              cp /tmp/appstore_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${UUID}.mobileprovision
+            fi
+            cp /tmp/appstore_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredhaw_tvOS_dis.mobileprovision
+            rm -f /tmp/appstore_profile.mobileprovision
+
+            if [ -n "$TOPSHELF_PROFILE_BASE64" ]; then
+              echo "$TOPSHELF_PROFILE_BASE64" | base64 --decode > /tmp/appstore_ts_profile.mobileprovision
+              TS_UUID=$(security cms -D -i /tmp/appstore_ts_profile.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+              if [ -n "$TS_UUID" ]; then
+                cp /tmp/appstore_ts_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+                cp /tmp/appstore_ts_profile.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/${TS_UUID}.mobileprovision
+              fi
+              cp /tmp/appstore_ts_profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thlredhaw_topshelf_tvOS_dis.mobileprovision
+              rm -f /tmp/appstore_ts_profile.mobileprovision
+            fi
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置完整 App Store 签名证书 Secrets，本次构建仅生成未签名归档包。"
+          fi
+      - name: 构建并打包 App Store 版 tvOS 应用 (THLRedHaw)
+        run: |
+          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ] && [ -f tvos/ExportOptions_thlredhaw.plist ]; then
+            python .github/ci/build_tvos.py --edition appstore --package --export-options tvos/ExportOptions_thlredhaw.plist
+          else
+            python .github/ci/build_tvos.py --edition appstore --package
+          fi
+      - name: 上传 App Store 版 tvOS 至 App Store Connect (TestFlight)
+        if: github.event_name != 'pull_request'
+        env:
+          HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || vars.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ "$HAS_SIGNING" != "true" ]; then
+            echo "::warning::【未配置签名证书】跳过 App Store Connect 上传。"
+            exit 0
+          fi
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY_B64" ]; then
+            echo "::warning::【未配置 API 密钥】未检测到 APP_STORE_CONNECT_* Secrets，跳过 App Store Connect 上传。"
+            exit 0
+          fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          if [[ "$PRIVATE_KEY_B64" == *"BEGIN PRIVATE KEY"* ]]; then
+            echo "$PRIVATE_KEY_B64" > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+          else
+            echo "$PRIVATE_KEY_B64" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+          fi
+          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+          signed_ipa=$(find dist/tvos-appstore -type f -name "THLRedHaw-*-tvos-signed.ipa" | head -n1)
+          if [ -n "$signed_ipa" ] && [ -f "$signed_ipa" ]; then
+            echo "校验并上传 App Store 版 tvOS 签名包: $signed_ipa"
+            python .github/ci/source_manifest.py verify --ipa "$signed_ipa" --bundle-id com.never88gone.thlredhaw
+            xcrun altool --upload-app -f "$signed_ipa" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+            echo "✅ App Store 版 tvOS (com.never88gone.thlredhaw) 已成功上传到 App Store Connect！"
+            echo "正在自动同步 TestFlight 更新说明..."
+            python .github/ci/set_testflight_notes.py --ipa "$signed_ipa" --notes-file tvos/release.md || echo "::warning::同步 TestFlight 更新说明提示非阻断异常"
+          else
+            echo "::error::未发现 App Store 版签名 IPA 产物，无法上传。"
+            exit 1
+          fi
+      - name: 发布 App Store 版 tvOS 至 TestFlight 公开组
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          ((github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish_public == true))
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY_B64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || vars.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY_B64" ]; then
+            echo "::warning::【未配置 API 密钥】未检测到 APP_STORE_CONNECT_* Secrets，跳过 TestFlight 公开组发布。"
+            exit 0
+          fi
+          signed_ipa=$(find dist/tvos-appstore -type f -name "THLRedHaw-*-tvos-signed.ipa" | head -n1)
+          python .github/ci/publish_testflight.py --ipa "$signed_ipa" --notes-file tvos/release.md --report dist/tvos-appstore/testflight-appstore-release.json
+      - name: 清理 App Store 构建钥匙串与临时凭证
+        if: always()
+        run: |
+          security delete-keychain build.keychain 2>/dev/null || true
+          rm -rf ~/.appstoreconnect
+      - name: 上传 App Store 版 tvOS 安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-appstore-packages
+          path: dist/tvos-appstore/*
+          if-no-files-found: error
+          retention-days: 14
+
   release-tvos:
     name: Apple tvOS 产物自动发布至 GitHub Release
-    needs: tvos
+    needs: [tvos, tvos-appstore]
     if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.tvos.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -186,6 +357,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: tvos-packages
+          path: release
+      - uses: actions/download-artifact@v4
+        if: needs.tvos-appstore.result == 'success'
+        with:
+          name: tvos-appstore-packages
           path: release
       - name: 自动上传 tvOS 安装包至 GitHub Release
         env:

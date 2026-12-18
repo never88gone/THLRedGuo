@@ -30,7 +30,11 @@ public struct RankingBoard: Identifiable, Hashable, Codable {
     }
 
     public var isAllowedOnTV: Bool {
-        source.lowercased() == "hongguo" || id.lowercased().hasPrefix("hongguo")
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && source.lowercased() != "hongguo"
+        #else
+        return source.lowercased() == "hongguo" || id.lowercased().hasPrefix("hongguo")
+        #endif
     }
 
     /// 过滤出适宜在 tvOS 呈现的榜单列表
