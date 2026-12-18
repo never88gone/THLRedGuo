@@ -22,6 +22,7 @@ Pod::Spec.new do |s|
   s.resource_bundles = {
     'THLRedLookFrameworkResources' => ['tvos/THLRedLookFramework/Resources/**/*']
   }
+  s.preserve_paths   = 'assets/sources/hongguo.js'
 
   s.frameworks       = 'SwiftUI', 'UIKit', 'AVFoundation', 'AVKit', 'JavaScriptCore', 'MediaPlayer', 'Network', 'Security', 'CoreImage', 'CryptoKit'
   s.dependency       'Kingfisher'
