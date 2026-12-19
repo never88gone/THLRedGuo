@@ -40,6 +40,15 @@ public actor NativeBridge {
         lastSuccessfulPlaybackAt = nil
     }
 
+    public func syncSourcesFromDisk(activeSourceId: String? = nil) async {
+        try? await ensureInitialized()
+        jsContexts.removeAll()
+        sourceRegistry.scanSourcesDirectory()
+        if let activeSourceId, !activeSourceId.isEmpty {
+            _ = sourceRegistry.setActiveSourceId(activeSourceId)
+        }
+    }
+
     init(
         baseDirectory: URL? = nil,
         httpSession: URLSession? = nil,
@@ -167,7 +176,12 @@ public actor NativeBridge {
             return existing
         }
 
-        guard let script = sourceRegistry.getScript(sourceId: sourceId) else { return nil }
+        var loadedScript = sourceRegistry.getScript(sourceId: sourceId)
+        if loadedScript == nil {
+            sourceRegistry.scanSourcesDirectory()
+            loadedScript = sourceRegistry.getScript(sourceId: sourceId)
+        }
+        guard let script = loadedScript else { return nil }
 
         if sourceId == "hongguo" {
             successfulPlaybackResolves = 0

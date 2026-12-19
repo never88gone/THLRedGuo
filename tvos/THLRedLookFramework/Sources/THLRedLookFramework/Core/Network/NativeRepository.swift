@@ -277,6 +277,16 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
     }
 
     // MARK: - JS Plugins
+    private func syncSiblingBridges(activeSourceId: String? = nil) async {
+        await playbackBridge.syncSourcesFromDisk(activeSourceId: activeSourceId)
+        await danmakuBridge.syncSourcesFromDisk(activeSourceId: activeSourceId)
+        await feedBridge.syncSourcesFromDisk(activeSourceId: activeSourceId)
+        if self === Self.shared {
+            await Self.preloading.bridge.syncSourcesFromDisk(activeSourceId: activeSourceId)
+            await Self.preloading.playbackBridge.syncSourcesFromDisk(activeSourceId: activeSourceId)
+        }
+    }
+
     public func jsSourceList() async throws -> [[String: Any]] {
         let resp = try await bridge.request(action: "jsSource.list", payload: [:])
         return resp["items"] as? [[String: Any]] ?? []
@@ -284,6 +294,8 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
 
     public func jsSourceSetActive(sourceId: String) async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.setActive", payload: ["source": sourceId])
+        let active = resp["active"] as? String ?? sourceId
+        await syncSiblingBridges(activeSourceId: active)
         return resp["ok"] as? Bool ?? false
     }
 
@@ -294,26 +306,36 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
 
     public func jsSourceSaveAndLoad(script: String, fileName: String, autoSelect: Bool = true) async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["script": script, "fileName": fileName, "autoSelect": autoSelect])
+        let active = resp["active"] as? String
+        await syncSiblingBridges(activeSourceId: active)
         return resp["ok"] as? Bool ?? false
     }
 
     public func jsSourceRemove(sourceId: String) async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.remove", payload: ["source": sourceId])
+        let active = resp["active"] as? String
+        await syncSiblingBridges(activeSourceId: active)
         return resp["ok"] as? Bool ?? false
     }
 
     public func jsSourceClearAll() async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.clearAll", payload: [:])
+        let active = resp["active"] as? String
+        await syncSiblingBridges(activeSourceId: active)
         return resp["ok"] as? Bool ?? false
     }
 
     public func jsSourceResetOfficial() async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.resetOfficial", payload: [:])
+        let active = resp["active"] as? String
+        await syncSiblingBridges(activeSourceId: active)
         return resp["ok"] as? Bool ?? false
     }
 
     public func jsSourceScan() async throws -> Int {
         let resp = try await bridge.request(action: "jsSource.scan", payload: [:])
+        let active = try? await jsSourceGetActive()
+        await syncSiblingBridges(activeSourceId: active)
         return resp["count"] as? Int ?? 0
     }
 }

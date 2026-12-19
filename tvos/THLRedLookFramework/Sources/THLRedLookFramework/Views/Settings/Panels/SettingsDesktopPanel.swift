@@ -34,11 +34,30 @@ public struct SettingsDesktopPanel: View {
     }
 
     private var appIconOptions: [THLTVAppIconOption] {
+        if isAppStoreEdition {
+            return [
+                THLTVAppIconOption(
+                    id: "icon.host_default",
+                    title: "默认主图标",
+                    subtitle: "极简白线搭配品牌红果标志",
+                    alternateIconName: nil,
+                    previewImageName: "IconPreviewDefault"
+                ),
+                THLTVAppIconOption(
+                    id: "icon.ocean_night",
+                    title: "深海夜视青蓝",
+                    subtitle: "极简白线搭配深海夜幕护眼蓝调",
+                    alternateIconName: "AppIconAltNeonGlass",
+                    previewImageName: "IconPreviewNeonGlass"
+                )
+            ]
+        }
+
         var options: [THLTVAppIconOption] = [
             THLTVAppIconOption(
                 id: "icon.host_default",
-                title: isAppStoreEdition ? "默认主图标（红果）" : "默认主图标（TF 版）",
-                subtitle: isAppStoreEdition ? "经典霓虹糖葫芦" : "TestFlight 专属标记",
+                title: "默认主图标（TF 版）",
+                subtitle: "TestFlight 专属标记",
                 alternateIconName: nil,
                 previewImageName: defaultPreviewAsset
             ),
@@ -57,6 +76,51 @@ public struct SettingsDesktopPanel: View {
             }
         )
         return options
+    }
+
+    private var appStoreTopShelfItems: [THLTVTopShelfItem] {
+        [
+            THLTVTopShelfItem(
+                id: "eyecare.aurora",
+                title: "晨曦护眼视界",
+                subtitle: "柔和极光渐变 · 舒适大屏护眼观感",
+                artworkStyle: .auroraCinema,
+                symbolName: "eye.fill",
+                deepLinkPath: "\(urlScheme)://topshelf/item/eyecare.aurora",
+                playActionPath: "\(urlScheme)://topshelf/play/eyecare.aurora",
+                isBuiltIn: true
+            ),
+            THLTVTopShelfItem(
+                id: "eyecare.midnight",
+                title: "静谧夜视暗调",
+                subtitle: "低照度深夜氛围 · 缓解夜间屏幕眩光",
+                artworkStyle: .midnightStar,
+                symbolName: "moon.stars.fill",
+                deepLinkPath: "\(urlScheme)://topshelf/item/eyecare.midnight",
+                playActionPath: "\(urlScheme)://topshelf/play/eyecare.midnight",
+                isBuiltIn: true
+            ),
+            THLTVTopShelfItem(
+                id: "eyecare.warm",
+                title: "暖光暗幕护眼",
+                subtitle: "沉稳柔和暖调 · 营造舒适客厅环境",
+                artworkStyle: .goldenStage,
+                symbolName: "sun.max.fill",
+                deepLinkPath: "\(urlScheme)://topshelf/item/eyecare.warm",
+                playActionPath: "\(urlScheme)://topshelf/play/eyecare.warm",
+                isBuiltIn: true
+            ),
+            THLTVTopShelfItem(
+                id: "eyecare.minimal",
+                title: "极简对数几何",
+                subtitle: "克制灰阶留白 · 专注标准视力校准",
+                artworkStyle: .minimalGeo,
+                symbolName: "ruler.fill",
+                deepLinkPath: "\(urlScheme)://topshelf/item/eyecare.minimal",
+                playActionPath: "\(urlScheme)://topshelf/play/eyecare.minimal",
+                isBuiltIn: true
+            )
+        ]
     }
 
     private var currentIconOption: THLTVAppIconOption {
@@ -124,7 +188,8 @@ public struct SettingsDesktopPanel: View {
             defaultStyle: .carousel,
             theme: pickerTheme,
             originalTopShelfPreviewImageName: "OriginalTopShelfPreview",
-            includeBuiltInPresets: true,
+            customItems: isAppStoreEdition ? appStoreTopShelfItems : [],
+            includeBuiltInPresets: !isAppStoreEdition,
             appIconOptions: appIconOptions,
             maxSelectedItems: 10,
             onSelectionSaved: { saved in
