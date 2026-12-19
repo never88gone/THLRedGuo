@@ -171,7 +171,12 @@ public struct SettingsDesktopPanel: View {
             dividerColor: border,
             toastBackgroundColor: isLight
                 ? UIColor(red: 0.86, green: 0.96, blue: 0.90, alpha: 0.98)
-                : UIColor(red: 0.12, green: 0.28, blue: 0.20, alpha: 0.95)
+                : UIColor(red: 0.12, green: 0.28, blue: 0.20, alpha: 0.95),
+            orderBadgeBackgroundColor: accent.withAlphaComponent(0.96),
+            warningTextColor: isLight
+                ? UIColor(red: 0.72, green: 0.42, blue: 0.00, alpha: 1.0)
+                : UIColor(red: 1.00, green: 0.78, blue: 0.28, alpha: 1.0),
+            inputFieldBackgroundColor: secondaryBg
         )
     }
 
@@ -180,8 +185,8 @@ public struct SettingsDesktopPanel: View {
             keychainAccessGroup: keychainAccessGroup,
             appDisplayName: THLRedLookSDK.configuration.appDisplayName,
             urlScheme: urlScheme,
-            pageTitle: "选择 Top Shelf 图标",
-            pageSubtitle: "点击任意卡片即可立即保存并应用到 Apple TV 主屏幕顶部栏",
+            pageTitle: "自定义桌面 Top Shelf",
+            pageSubtitle: "先选顶部展示风格，再点选下方卡片（可多选轮播），点选后自动保存生效",
             appIconPageTitle: "选择 App 图标",
             appIconPageSubtitle: "点击任意图标即可立即切换并保存桌面应用图标",
             defaultSectionTitle: "糖葫芦精选",
@@ -197,6 +202,8 @@ public struct SettingsDesktopPanel: View {
                 isErrorStatus = false
                 if saved.style == .appOriginal {
                     statusMessage = "已切换并保存为「App 原版 Top Shelf」"
+                } else if saved.selectedItems.count > 1, let firstTitle = saved.selectedItems.first?.title {
+                    statusMessage = "已保存并应用「\(firstTitle) 等 \(saved.selectedItems.count) 项」Top Shelf"
                 } else if let selectedTitle = saved.selectedItems.first?.title {
                     statusMessage = "已保存并应用「\(selectedTitle)」Top Shelf"
                 } else {
@@ -351,7 +358,11 @@ public struct SettingsDesktopPanel: View {
         }()
         let artworkText: String = {
             guard let sel = activeSelection, sel.style != .appOriginal else { return "原生静态大图" }
-            return sel.selectedItems.first?.title ?? "糖葫芦精选"
+            let first = sel.selectedItems.first?.title ?? "糖葫芦精选"
+            if sel.selectedItems.count > 1 {
+                return "\(first) 等 \(sel.selectedItems.count) 项"
+            }
+            return first
         }()
 
         return VStack(alignment: .leading, spacing: 22) {
@@ -360,7 +371,7 @@ public struct SettingsDesktopPanel: View {
                     Text("Apple TV 桌面 Top Shelf")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundColor(TVColors.textPrimary)
-                    Text("支持「使用 App 原版」及 19 套糖葫芦全屏高清横幅，点选卡片即自动保存并刷新主屏。")
+                    Text("支持全屏轮播、横幅展示、卡片入口，支持多选轮播及扫码上传图片/视频，点选即自动保存。")
                         .font(.system(size: 16))
                         .foregroundColor(TVColors.textSecondary)
                 }
@@ -381,7 +392,7 @@ public struct SettingsDesktopPanel: View {
 
             HStack(spacing: 18) {
                 TVButton(
-                    title: "选择 Top Shelf 图标",
+                    title: "自定义桌面 Top Shelf",
                     icon: "sparkles.tv.fill",
                     isProminent: true,
                     accessibilityID: "settings.desktop.openTopShelfPicker"

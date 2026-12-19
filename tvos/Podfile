@@ -6,7 +6,7 @@ use_frameworks!
 target 'THLRedLook' do
   project 'THLRedLook.xcodeproj'
   pod 'THLRedLookFramework', :path => '..'
-  pod 'THLTVTopShelf', :git => 'https://github.com/never88gone/THLTVTopShelf.git', :tag => '2.0.7'
+  pod 'THLTVTopShelf', :git => 'https://github.com/never88gone/THLTVTopShelf.git', :tag => '2.1.5'
 
   target 'THLRedLookTests' do
     inherit! :search_paths
@@ -15,7 +15,7 @@ end
 
 target 'THLRedLookTopShelf' do
   project 'THLRedLook.xcodeproj'
-  pod 'THLTVTopShelf', :git => 'https://github.com/never88gone/THLTVTopShelf.git', :tag => '2.0.7'
+  pod 'THLTVTopShelf', :git => 'https://github.com/never88gone/THLTVTopShelf.git', :tag => '2.1.5'
 end
 
 post_install do |installer|
