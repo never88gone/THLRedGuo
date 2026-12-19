@@ -108,7 +108,7 @@ public struct SettingsView: View {
                 .padding(.leading, 32)
                 .padding(.trailing, 48)
             }
-            .clipShape(Rectangle().inset(by: -60))
+            .scrollClipDisabled()
             .id(selectedCategory)
             .focusSection()
             .onMoveCommand { direction in
