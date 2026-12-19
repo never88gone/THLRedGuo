@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -25,12 +26,22 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void ApplyPipResizeUpdate();
+
   // The project to run.
   flutter::DartProject project_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> device_channel_;
+
+  bool pip_resize_active_ = false;
+  std::string pip_resize_edge_;
+  RECT pip_resize_start_rect_{};
+  RECT pip_resize_last_rect_{};
+  POINT pip_resize_anchor_{};
+  LONG pip_resize_min_width_ = 180;
+  LONG pip_resize_min_height_ = 180;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

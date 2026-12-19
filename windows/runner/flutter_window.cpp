@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <algorithm>
 #include <optional>
 #include <flutter/standard_method_codec.h>
 
@@ -52,6 +53,64 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (call.method_name() == "pipResizeBegin") {
+          const auto* args = call.arguments()
+                                 ? std::get_if<flutter::EncodableMap>(call.arguments())
+                                 : nullptr;
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing pipResizeBegin arguments.");
+            return;
+          }
+          auto find_string = [&](const char* key) -> std::string {
+            auto it = args->find(flutter::EncodableValue(key));
+            if (it == args->end()) return std::string();
+            const auto* val = std::get_if<std::string>(&it->second);
+            return val ? *val : std::string();
+          };
+          auto find_double = [&](const char* key, double fallback) -> double {
+            auto it = args->find(flutter::EncodableValue(key));
+            if (it == args->end()) return fallback;
+            if (const auto* d = std::get_if<double>(&it->second)) return *d;
+            if (const auto* i = std::get_if<int32_t>(&it->second)) {
+              return static_cast<double>(*i);
+            }
+            return fallback;
+          };
+          const std::string edge = find_string("edge");
+          HWND hwnd = GetHandle();
+          if (!hwnd || edge.empty() || !::GetWindowRect(hwnd, &pip_resize_start_rect_) ||
+              !::GetCursorPos(&pip_resize_anchor_)) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          HMONITOR monitor =
+              ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+          const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+          const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
+          const double min_w = find_double("minWidth", 180.0);
+          const double min_h = find_double("minHeight", 180.0);
+          pip_resize_min_width_ = std::max<LONG>(1, static_cast<LONG>(min_w * scale));
+          pip_resize_min_height_ = std::max<LONG>(1, static_cast<LONG>(min_h * scale));
+          pip_resize_last_rect_ = pip_resize_start_rect_;
+          pip_resize_edge_ = edge;
+          pip_resize_active_ = true;
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (call.method_name() == "pipResizeUpdate") {
+          ApplyPipResizeUpdate();
+          result->Success(flutter::EncodableValue(pip_resize_active_));
+          return;
+        }
+        if (call.method_name() == "pipResizeEnd") {
+          if (pip_resize_active_) {
+            ApplyPipResizeUpdate();
+          }
+          pip_resize_active_ = false;
+          pip_resize_edge_.clear();
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (call.method_name() != "playbackPower") {
           result->NotImplemented();
           return;
@@ -84,7 +143,63 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::ApplyPipResizeUpdate() {
+  if (!pip_resize_active_) return;
+  HWND hwnd = GetHandle();
+  if (!hwnd) return;
+  POINT cursor{};
+  if (!::GetCursorPos(&cursor)) return;
+
+  const LONG dx = cursor.x - pip_resize_anchor_.x;
+  const LONG dy = cursor.y - pip_resize_anchor_.y;
+
+  LONG left = pip_resize_start_rect_.left;
+  LONG top = pip_resize_start_rect_.top;
+  LONG right = pip_resize_start_rect_.right;
+  LONG bottom = pip_resize_start_rect_.bottom;
+
+  const bool resize_left = pip_resize_edge_ == "left" ||
+                           pip_resize_edge_ == "topLeft" ||
+                           pip_resize_edge_ == "bottomLeft";
+  const bool resize_right = pip_resize_edge_ == "right" ||
+                            pip_resize_edge_ == "topRight" ||
+                            pip_resize_edge_ == "bottomRight";
+  const bool resize_top = pip_resize_edge_ == "top" ||
+                          pip_resize_edge_ == "topLeft" ||
+                          pip_resize_edge_ == "topRight";
+  const bool resize_bottom = pip_resize_edge_ == "bottom" ||
+                             pip_resize_edge_ == "bottomLeft" ||
+                             pip_resize_edge_ == "bottomRight";
+
+  if (resize_left) {
+    left = std::min(pip_resize_start_rect_.left + dx,
+                    right - pip_resize_min_width_);
+  } else if (resize_right) {
+    right = std::max(pip_resize_start_rect_.right + dx,
+                     left + pip_resize_min_width_);
+  }
+
+  if (resize_top) {
+    top = std::min(pip_resize_start_rect_.top + dy,
+                   bottom - pip_resize_min_height_);
+  } else if (resize_bottom) {
+    bottom = std::max(pip_resize_start_rect_.bottom + dy,
+                      top + pip_resize_min_height_);
+  }
+
+  RECT next_rect{left, top, right, bottom};
+  if (::EqualRect(&next_rect, &pip_resize_last_rect_)) {
+    return;
+  }
+  pip_resize_last_rect_ = next_rect;
+  ::SetWindowPos(hwnd, nullptr, next_rect.left, next_rect.top,
+                 next_rect.right - next_rect.left,
+                 next_rect.bottom - next_rect.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void FlutterWindow::OnDestroy() {
+  pip_resize_active_ = false;
   device_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -114,6 +229,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_ERASEBKGND:
+      return 1;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

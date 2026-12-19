@@ -75,6 +75,7 @@ class VideoEnhancementController extends ChangeNotifier {
       _initialized = false,
       _foreground = true,
       _television = false,
+      _pictureInPicture = false,
       _closed = false,
       _comparing = false,
       _confirmed = false,
@@ -156,12 +157,29 @@ class VideoEnhancementController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setViewport(Size pixels, {required bool television}) {
-    if (_closed || !supported || (_viewport == pixels && _television == television)) return;
+  void setViewport(
+    Size pixels, {
+    required bool television,
+    bool pictureInPicture = false,
+  }) {
+    if (_closed || !supported) return;
+    if (_viewport == pixels &&
+        _television == television &&
+        _pictureInPicture == pictureInPicture) {
+      return;
+    }
+    final pipChanged = _pictureInPicture != pictureInPicture;
     _viewport = pixels;
     _television = television;
+    _pictureInPicture = pictureInPicture;
     ignorePerformance();
-    _schedule();
+    if (_preferences.mode == VideoEnhancementMode.off &&
+        _applied?.output == null &&
+        _applied?.backend == VideoEnhancementBackend.original) {
+      return;
+    }
+    if (pictureInPicture && !pipChanged) return;
+    _schedule(immediate: pipChanged);
   }
 
   void setForeground(bool value) {
@@ -253,7 +271,15 @@ class VideoEnhancementController extends ChangeNotifier {
     await _initialization;
     if (_closed || !_initialized || revision != _revision) return;
     _detector.readCapabilities(mpv: _mpv!, videoParams: player.state.videoParams);
-    final decision = _choose(ready: _ready && _foreground);
+    final decision = _pictureInPicture
+        ? (_preferences.mode == VideoEnhancementMode.off
+            ? _choose(ready: _ready && _foreground)
+            : const VideoEnhancementDecision(
+                VideoEnhancementBackend.original,
+                null,
+                '画中画保持原画渲染',
+              ))
+        : _choose(ready: _ready && _foreground);
     final selected = _comparing && canCompare
         ? VideoEnhancementDecision(VideoEnhancementBackend.original, decision.output, '原画对比中')
         : decision;

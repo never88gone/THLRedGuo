@@ -1776,6 +1776,35 @@ var spider = {
       expect(closed, 1);
     });
 
+    test('Windows 原生屏幕坐标缩放优先使用原生通道并合并高频指针移动', () async {
+      final adapter = _FakeDesktopPipWindowAdapter()..nativeResizeSupported = true;
+      final controller = DesktopPipController.instance;
+      controller.configureForTesting(
+        adapter: adapter,
+        isSupported: true,
+        isWindows: true,
+      );
+      addTearDown(controller.resetForTesting);
+
+      await controller.enterPip(aspectRatio: 9 / 16);
+      final boundsBefore = adapter.bounds;
+
+      await controller.beginInteractiveResize(
+        ResizeEdge.left,
+        const Offset(2, 120),
+      );
+      controller.updateInteractiveResize(const Offset(-12, 120));
+      controller.updateInteractiveResize(const Offset(-28, 120));
+      controller.updateInteractiveResize(const Offset(-44, 120));
+      controller.endInteractiveResize();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(adapter.nativeResizeBegins, [ResizeEdge.left]);
+      expect(adapter.nativeResizeUpdates, greaterThanOrEqualTo(1));
+      expect(adapter.nativeResizeEnds, 1);
+      expect(adapter.bounds, boundsBefore);
+    });
+
     test('DownloadJobExecutor 在后台 Isolate 完成传输且不阻塞主事件循环', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
@@ -2099,6 +2128,10 @@ class _FakeDesktopPipWindowAdapter implements DesktopPipWindowAdapter {
   int dragStartedCount = 0;
   final List<ResizeEdge> resizingEdges = [];
   final List<String> callOrder = [];
+  bool nativeResizeSupported = false;
+  final List<ResizeEdge> nativeResizeBegins = [];
+  int nativeResizeUpdates = 0;
+  int nativeResizeEnds = 0;
 
   @override
   Future<Rect> getBounds() async => bounds;
@@ -2194,6 +2227,23 @@ class _FakeDesktopPipWindowAdapter implements DesktopPipWindowAdapter {
   @override
   Future<void> unmaximize() async {
     maximized = false;
+  }
+
+  @override
+  Future<bool> beginNativeResize(ResizeEdge edge, Size minSize) async {
+    if (!nativeResizeSupported) return false;
+    nativeResizeBegins.add(edge);
+    return true;
+  }
+
+  @override
+  Future<void> updateNativeResize() async {
+    nativeResizeUpdates++;
+  }
+
+  @override
+  Future<void> endNativeResize() async {
+    nativeResizeEnds++;
   }
 }
 

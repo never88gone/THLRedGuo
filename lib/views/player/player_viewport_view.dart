@@ -334,7 +334,11 @@ class PlayerViewportView extends StatelessWidget {
             constraints.maxHeight * ratio,
           );
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            enhancement.setViewport(pixels, television: television);
+            enhancement.setViewport(
+              pixels,
+              television: television,
+              pictureInPicture: hideOverlayForPictureInPicture && isDesktop,
+            );
           });
           return Stack(
             fit: StackFit.expand,

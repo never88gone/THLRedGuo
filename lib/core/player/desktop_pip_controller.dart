@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 
 abstract class DesktopPipWindowAdapter {
   Future<bool> isFullScreen();
@@ -30,6 +31,9 @@ abstract class DesktopPipWindowAdapter {
   });
   Future<void> startDragging();
   Future<void> startResizing(ResizeEdge resizeEdge);
+  Future<bool> beginNativeResize(ResizeEdge edge, Size minSize) async => false;
+  Future<void> updateNativeResize() async {}
+  Future<void> endNativeResize() async {}
 }
 
 class _WindowManagerPipAdapter implements DesktopPipWindowAdapter {
@@ -103,6 +107,34 @@ class _WindowManagerPipAdapter implements DesktopPipWindowAdapter {
   @override
   Future<void> startResizing(ResizeEdge resizeEdge) =>
       windowManager.startResizing(resizeEdge);
+
+  @override
+  Future<bool> beginNativeResize(ResizeEdge edge, Size minSize) async {
+    try {
+      return await AppDevice.channel.invokeMethod<bool>('pipResizeBegin', {
+            'edge': edge.name,
+            'minWidth': minSize.width,
+            'minHeight': minSize.height,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> updateNativeResize() async {
+    try {
+      await AppDevice.channel.invokeMethod<bool>('pipResizeUpdate');
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> endNativeResize() async {
+    try {
+      await AppDevice.channel.invokeMethod<bool>('pipResizeEnd');
+    } catch (_) {}
+  }
 }
 
 class DesktopPipController extends ChangeNotifier {
@@ -129,6 +161,8 @@ class DesktopPipController extends ChangeNotifier {
   Offset? _pendingResizeLocal;
   bool _resizeBusy = false;
   bool _resizeEnding = false;
+  bool _nativeScreenResize = false;
+  bool _pendingNativeResizeUpdate = false;
   int _resizeSession = 0;
 
   @visibleForTesting
@@ -166,6 +200,8 @@ class DesktopPipController extends ChangeNotifier {
     _pendingResizeLocal = null;
     _resizeBusy = false;
     _resizeEnding = false;
+    _nativeScreenResize = false;
+    _pendingNativeResizeUpdate = false;
   }
 
   bool get isSupported =>
@@ -376,6 +412,23 @@ class DesktopPipController extends ChangeNotifier {
     _pendingResizeLocal = localPosition;
     _resizeBusy = false;
     _resizeEnding = false;
+    _nativeScreenResize = false;
+    _pendingNativeResizeUpdate = false;
+
+    if (_isWindows && await _adapter.beginNativeResize(edge, minimumPipSize)) {
+      if (session != _resizeSession || !_active) {
+        await _adapter.endNativeResize();
+        return;
+      }
+      _nativeScreenResize = true;
+      if (_pendingNativeResizeUpdate) {
+        await _flushInteractiveResize();
+      } else if (_resizeEnding && session == _resizeSession) {
+        await _finishNativeResize(session);
+      }
+      return;
+    }
+    if (session != _resizeSession || !_active) return;
 
     final bounds = await _adapter.getBounds();
     if (session != _resizeSession || !_active) return;
@@ -397,10 +450,17 @@ class DesktopPipController extends ChangeNotifier {
     if (!isSupported || !_active || _resizeEdge == null || _resizeEnding) {
       return;
     }
+    if (_nativeScreenResize) {
+      _pendingNativeResizeUpdate = true;
+      if (_resizeBusy) return;
+      unawaited(_flushInteractiveResize());
+      return;
+    }
     if (_resizeStartBounds == null ||
         _resizeCurrentBounds == null ||
         _resizeAnchorScreen == null) {
       _pendingResizeLocal = localPosition;
+      _pendingNativeResizeUpdate = true;
       return;
     }
     _pendingResizeLocal = localPosition;
@@ -408,11 +468,27 @@ class DesktopPipController extends ChangeNotifier {
     unawaited(_flushInteractiveResize());
   }
 
+  Future<void> _finishNativeResize(int session) async {
+    await _adapter.endNativeResize();
+    if (session == _resizeSession) {
+      _clearInteractiveResize();
+    }
+  }
+
   Future<void> _flushInteractiveResize() async {
     if (_resizeBusy) return;
     _resizeBusy = true;
     final session = _resizeSession;
     try {
+      if (_nativeScreenResize) {
+        while (_pendingNativeResizeUpdate &&
+            session == _resizeSession &&
+            _active) {
+          _pendingNativeResizeUpdate = false;
+          await _adapter.updateNativeResize();
+        }
+        return;
+      }
       while (_pendingResizeLocal != null &&
           session == _resizeSession &&
           _active) {
@@ -443,8 +519,12 @@ class DesktopPipController extends ChangeNotifier {
     } finally {
       if (session == _resizeSession) {
         _resizeBusy = false;
-        if (_resizeEnding && _pendingResizeLocal == null) {
-          _clearInteractiveResize();
+        if (_resizeEnding) {
+          if (_nativeScreenResize && !_pendingNativeResizeUpdate) {
+            unawaited(_finishNativeResize(session));
+          } else if (!_nativeScreenResize && _pendingResizeLocal == null) {
+            _clearInteractiveResize();
+          }
         }
       }
     }
@@ -453,7 +533,12 @@ class DesktopPipController extends ChangeNotifier {
   void endInteractiveResize() {
     if (_resizeEdge == null) return;
     _resizeEnding = true;
-    if (!_resizeBusy &&
+    if (_nativeScreenResize && !_resizeBusy && !_pendingNativeResizeUpdate) {
+      unawaited(_finishNativeResize(_resizeSession));
+      return;
+    }
+    if (!_nativeScreenResize &&
+        !_resizeBusy &&
         _resizeStartBounds != null &&
         _pendingResizeLocal == null) {
       _clearInteractiveResize();
