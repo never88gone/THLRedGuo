@@ -167,7 +167,7 @@ public struct SettingsDesktopPanel: View {
             chipFocusedTextColor: isLight ? .white : UIColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 1.0),
             shadowColor: UIColor.black.withAlphaComponent(isLight ? 0.22 : 0.58),
             previewContainerBackgroundColor: secondaryBg,
-            previewScreenBackgroundColor: bg,
+            previewScreenBackgroundColor: UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1.0),
             dividerColor: border,
             toastBackgroundColor: isLight
                 ? UIColor(red: 0.86, green: 0.96, blue: 0.90, alpha: 0.98)
@@ -253,7 +253,7 @@ public struct SettingsDesktopPanel: View {
             Text("桌面与图标")
                 .font(.system(size: 38, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
-            Text("默认保留原版桌面图标与 Top Shelf，您也可按需选用 THLTVTopShelf 内置糖葫芦系列（点击即自动保存并生效）。")
+            Text("默认保留原版桌面图标与 Top Shelf，您也可按需选用 THLTVTopShelf 内置主题、实时时钟或上传图视频（点击即自动保存并生效）。")
                 .font(.system(size: 20))
                 .foregroundColor(TVColors.textSecondary)
         }
@@ -371,7 +371,7 @@ public struct SettingsDesktopPanel: View {
                     Text("Apple TV 桌面 Top Shelf")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundColor(TVColors.textPrimary)
-                    Text("支持全屏轮播、横幅展示、卡片入口，支持多选轮播及扫码上传图片/视频，点选即自动保存。")
+                    Text("支持全屏轮播、宽屏横幅、多张小卡及实时桌面时钟，支持多选轮播与扫码传图传视频，点选即自动保存。")
                         .font(.system(size: 16))
                         .foregroundColor(TVColors.textSecondary)
                 }
