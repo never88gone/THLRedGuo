@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class PlayerDanmakuSheetView extends StatefulWidget {
   const PlayerDanmakuSheetView({
@@ -256,9 +257,11 @@ class _PlayerDanmakuSheetViewState extends State<PlayerDanmakuSheetView> {
     required bool selected,
     required VoidCallback onSelected,
   }) {
-    return GestureDetector(
+    return TvFocusableControl(
       key: key,
-      behavior: HitTestBehavior.opaque,
+      borderRadius: 8,
+      highContrast: true,
+      semanticLabel: label,
       onTap: onSelected,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),

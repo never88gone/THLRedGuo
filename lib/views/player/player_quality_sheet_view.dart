@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 移动端画质选择半屏沉浸式抽屉面板
 class PlayerQualitySheetView extends StatelessWidget {
@@ -117,9 +118,12 @@ class PlayerQualitySheetView extends StatelessWidget {
                   final isCurrentActive =
                       !isLocal && (q == actualQuality && q > 0);
 
-                  return InkWell(
-                    key: ValueKey('quality-option-$q'),
-                    borderRadius: BorderRadius.circular(16),
+                  return TvFocusHighlight(
+                    borderRadius: 16,
+                    highContrast: true,
+                    child: InkWell(
+                      key: ValueKey('quality-option-$q'),
+                      borderRadius: BorderRadius.circular(16),
                     onTap: () {
                       onQualitySelected(q);
                     },
@@ -217,6 +221,7 @@ class PlayerQualitySheetView extends StatelessWidget {
                         ],
                       ),
                     ),
+                  ),
                   );
                 },
               ),

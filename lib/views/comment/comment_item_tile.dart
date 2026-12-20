@@ -4,6 +4,7 @@ import 'package:THLRedLook/models/comment/comment_model.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
 import 'package:THLRedLook/views/comment/expandable_comment_text.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 单条一级评论列表卡片
 class CommentItemTile extends StatelessWidget {
@@ -72,8 +73,11 @@ class CommentItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final diggText = formatNumber(comment.diggCount);
 
-    return InkWell(
-      onTap: onTap,
+    return TvFocusHighlight(
+      borderRadius: 10,
+      highContrast: true,
+      child: InkWell(
+        onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
@@ -174,6 +178,7 @@ class CommentItemTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

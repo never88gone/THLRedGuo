@@ -1,7 +1,7 @@
 import XCTest
 import Combine
 import AVFoundation
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 final class DownloadServiceTests: XCTestCase {

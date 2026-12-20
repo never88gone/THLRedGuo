@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class PlayerSpeedSheetView extends StatefulWidget {
   const PlayerSpeedSheetView({
@@ -123,34 +124,38 @@ class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
                   alignment: WrapAlignment.start,
                   children: [
                     for (final speed in playbackSpeeds) ...[
-                      ChoiceChip(
-                        key: ValueKey('sheet-speed-$speed'),
-                        label: Text(
-                          '${speed}x${speed == 1.0 ? ' (正常)' : ''}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: speed == _selectedSpeed
-                                ? FontWeight.bold
-                                : FontWeight.w500,
-                            color: speed == _selectedSpeed
-                                ? AppColors.white
-                                : AppColors.whiteWithAlpha(0.85),
+                      TvFocusHighlight(
+                        borderRadius: 10,
+                        highContrast: true,
+                        child: ChoiceChip(
+                          key: ValueKey('sheet-speed-$speed'),
+                          label: Text(
+                            '${speed}x${speed == 1.0 ? ' (正常)' : ''}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: speed == _selectedSpeed
+                                  ? FontWeight.bold
+                                  : FontWeight.w500,
+                              color: speed == _selectedSpeed
+                                  ? AppColors.white
+                                  : AppColors.whiteWithAlpha(0.85),
+                            ),
                           ),
+                          selected: speed == _selectedSpeed,
+                          selectedColor: AppColors.hongguoRed,
+                          backgroundColor: AppColors.darkCard,
+                          side: BorderSide(
+                            color: speed == _selectedSpeed
+                                ? AppColors.hongguoRed
+                                : AppColors.whiteWithAlpha(0.12),
+                            width: 1,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          showCheckmark: false,
+                          onSelected: (_) => _chooseSpeed(speed),
                         ),
-                        selected: speed == _selectedSpeed,
-                        selectedColor: AppColors.hongguoRed,
-                        backgroundColor: AppColors.darkCard,
-                        side: BorderSide(
-                          color: speed == _selectedSpeed
-                              ? AppColors.hongguoRed
-                              : AppColors.whiteWithAlpha(0.12),
-                          width: 1,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        showCheckmark: false,
-                        onSelected: (_) => _chooseSpeed(speed),
                       ),
                     ],
                   ],

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class FeedChromeVisibilityNotification extends Notification {
   const FeedChromeVisibilityNotification(this.visible);
@@ -330,8 +331,11 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      GestureDetector(
+                                      TvFocusableControl(
                                         key: const ValueKey('feed-anchor-info'),
+                                        borderRadius: 14,
+                                        highContrast: true,
+                                        semanticLabel: '查看作者详情',
                                         onTap: widget.onOpenAnchorDetail == null
                                             ? null
                                             : _wrapAction(
@@ -369,50 +373,54 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                                       if (widget.onToggleFollowAnchor !=
                                           null) ...[
                                         const SizedBox(width: 8),
-                                        InkWell(
-                                          key: const ValueKey(
-                                            'feed-anchor-follow-btn',
-                                          ),
-                                          onTap: _wrapAction(
-                                            widget.onToggleFollowAnchor!,
-                                          ),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 3,
+                                        TvFocusHighlight(
+                                          borderRadius: 12,
+                                          highContrast: true,
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'feed-anchor-follow-btn',
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: widget.isAnchorFollowed
-                                                  ? AppColors.white20
-                                                  : AppColors.hongguoRed,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
+                                            onTap: _wrapAction(
+                                              widget.onToggleFollowAnchor!,
                                             ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  widget.isAnchorFollowed
-                                                      ? Icons.check
-                                                      : Icons.add,
-                                                  size: 13,
-                                                  color: AppColors.white,
-                                                ),
-                                                const SizedBox(width: 2),
-                                                Text(
-                                                  widget.isAnchorFollowed
-                                                      ? '已关注'
-                                                      : '关注',
-                                                  style: const TextStyle(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: widget.isAnchorFollowed
+                                                    ? AppColors.white20
+                                                    : AppColors.hongguoRed,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    widget.isAnchorFollowed
+                                                        ? Icons.check
+                                                        : Icons.add,
+                                                    size: 13,
                                                     color: AppColors.white,
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.bold,
                                                   ),
-                                                ),
-                                              ],
+                                                  const SizedBox(width: 2),
+                                                  Text(
+                                                    widget.isAnchorFollowed
+                                                        ? '已关注'
+                                                        : '关注',
+                                                    style: const TextStyle(
+                                                      color: AppColors.white,
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),

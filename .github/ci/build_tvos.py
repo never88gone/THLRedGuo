@@ -19,35 +19,7 @@ def run(cmd, **kwargs):
     subprocess.run(cmd, cwd=kwargs.pop("cwd", root), check=True, **kwargs)
 
 
-def read_appstore_version(project_root: Path) -> str:
-    xcconfig = project_root / "tvos" / "THLRedLook" / "App" / "AppStoreVersion.xcconfig"
-    if not xcconfig.is_file():
-        raise SystemExit(f"缺少 App Store 版本配置文件: {xcconfig}")
-    match = re.search(r"^\s*MARKETING_VERSION\s*=\s*([^\s#]+)", xcconfig.read_text(encoding="utf-8"), re.MULTILINE)
-    if not match:
-        raise SystemExit(f"AppStoreVersion.xcconfig 未定义有效的 MARKETING_VERSION: {xcconfig}")
-    return match.group(1).strip()
-
-
 def edition_config(edition: str) -> dict:
-    if edition == "appstore":
-        version = read_appstore_version(root)
-        return {
-            "edition": "appstore",
-            "scheme": "THLRedHaw",
-            "app_name": "THLRedHaw.app",
-            "prefix": "THLRedHaw",
-            "bundle_id": "com.never88gone.thlredhaw",
-            "version": version,
-            "info_plist": root / "tvos" / "THLRedLook" / "App" / "Info-AppStore.plist",
-            "archive_name": "THLRedHaw.xcarchive",
-            "export_subdir": "export-appstore",
-            "output_dir": root / "dist" / "tvos-appstore",
-            "checksum_file": "SHA256SUMS-appstore.txt",
-            "update_short_version": False,
-            "sync_flutter_version": False,
-            "inject_official_source": True,
-        }
     return {
         "edition": "testflight",
         "scheme": "THLRedLook",
@@ -67,8 +39,8 @@ def edition_config(edition: str) -> dict:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="糖葫芦Haw Apple tvOS 自动化构建与打包脚本")
-    parser.add_argument("--edition", choices=["testflight", "appstore"], default="testflight", help="选择构建版本：testflight (原版 1.0.0 + 官方源) 或 appstore (独立上架版)")
+    parser = argparse.ArgumentParser(description="糖葫芦HawTF Apple tvOS 自动化构建与打包脚本")
+    parser.add_argument("--edition", choices=["testflight"], default="testflight", help="选择构建版本：testflight (糖葫芦HawTF)")
     parser.add_argument("--clean", action="store_true", help="构建前清理构建产物")
     parser.add_argument("--release", action="store_true", help="构建 Release 配置")
     parser.add_argument("--device", action="store_true", help="构建真机版本 (默认构建真机版本)")

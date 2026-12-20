@@ -6,6 +6,7 @@ import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
 import 'package:THLRedLook/views/comment/comment_item_tile.dart';
 import 'package:THLRedLook/views/comment/comment_reply_item_tile.dart';
 import 'package:THLRedLook/views/comment/expandable_comment_text.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 评论二级回复列表浮层视图
 class CommentReplySheetView extends StatelessWidget {
@@ -78,8 +79,10 @@ class CommentReplySheetView extends StatelessWidget {
       ),
       child: Row(
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          TvFocusableControl(
+            borderRadius: 8,
+            highContrast: true,
+            semanticLabel: '返回全部评论',
             onTap: onBack,
             child: const Padding(
               padding: EdgeInsets.symmetric(vertical: 8, horizontal: 4),

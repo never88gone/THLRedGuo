@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class AppBottomNavigation extends StatelessWidget {
   const AppBottomNavigation({
@@ -46,10 +47,12 @@ class AppBottomNavigation extends StatelessWidget {
                     child: Tooltip(
                       message: destination.label,
                       excludeFromSemantics: true,
-                      child: InkWell(
-                        key: ValueKey('bottom-nav-$index'),
-                        onTap: () => onDestinationSelected(index),
-                        borderRadius: BorderRadius.circular(16),
+                      child: TvFocusHighlight(
+                        borderRadius: 16,
+                        child: InkWell(
+                          key: ValueKey('bottom-nav-$index'),
+                          onTap: () => onDestinationSelected(index),
+                          borderRadius: BorderRadius.circular(16),
                         child: Center(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -93,6 +96,7 @@ class AppBottomNavigation extends StatelessWidget {
                           ),
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),

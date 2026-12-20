@@ -10,6 +10,7 @@ import 'package:THLRedLook/models/ranking/ranking_models.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/rankings/ranking_list_tile.dart';
 import 'package:THLRedLook/views/rankings/ranking_waterfall_card.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class RankingsScreen extends StatefulWidget {
   const RankingsScreen({
@@ -209,11 +210,13 @@ class _RankingsScreenState extends State<RankingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: PopupMenuButton<SourceGroup>(
-          tooltip: '切换榜单站源',
-          enabled: groups.length > 1,
-          onSelected: (group) =>
-              _select(_boards.firstWhere((board) => board.groupId == group.id)),
+        title: TvFocusHighlight(
+          borderRadius: 10,
+          child: PopupMenuButton<SourceGroup>(
+            tooltip: '切换榜单站源',
+            enabled: groups.length > 1,
+            onSelected: (group) =>
+                _select(_boards.firstWhere((board) => board.groupId == group.id)),
           itemBuilder: (_) => [
             for (final group in groups)
               PopupMenuItem(value: group, child: Text(group.name)),
@@ -229,6 +232,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
               if (groups.length > 1) const Icon(Icons.expand_more_rounded),
             ],
           ),
+        ),
         ),
         actions: [
           IconButton(

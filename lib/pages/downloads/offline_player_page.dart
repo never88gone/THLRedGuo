@@ -984,18 +984,21 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     final controls = AnimatedOpacity(
       opacity: _controlsVisible ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 200),
-      child: IgnorePointer(
-        ignoring: !_controlsVisible,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            OfflinePlayerTopBar(
-              drama: widget.drama,
-              episodeNumber: _currentJob.episode.number,
-              onBack: () => Navigator.of(context).maybePop(),
-            ),
-            _buildBottomBar(context),
-          ],
+      child: ExcludeFocus(
+        excluding: !_controlsVisible,
+        child: IgnorePointer(
+          ignoring: !_controlsVisible,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              OfflinePlayerTopBar(
+                drama: widget.drama,
+                episodeNumber: _currentJob.episode.number,
+                onBack: () => Navigator.of(context).maybePop(),
+              ),
+              _buildBottomBar(context),
+            ],
+          ),
         ),
       ),
     );

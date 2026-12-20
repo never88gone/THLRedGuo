@@ -18,6 +18,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/pages/sources/sources_page.dart';
 import 'package:THLRedLook/views/browser/episode_browser.dart';
@@ -635,28 +636,32 @@ class _DetailScreenState extends State<DetailScreen> {
           iconTheme: const IconThemeData(color: AppColors.white),
           leading: Navigator.of(context).canPop()
               ? Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppColors.black40,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppColors.white20,
-                        width: 0.8,
+                  child: TvFocusHighlight(
+                    shape: BoxShape.circle,
+                    highContrast: true,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.black40,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppColors.white20,
+                          width: 0.8,
+                        ),
                       ),
-                    ),
-                    child: IconButton(
-                      tooltip: '返回',
-                      constraints: const BoxConstraints.tightFor(
-                        width: 40,
-                        height: 40,
+                      child: IconButton(
+                        tooltip: '返回',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 40,
+                          height: 40,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: AppColors.white,
+                          size: 18,
+                        ),
+                        onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: AppColors.white,
-                        size: 18,
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(),
                     ),
                   ),
                 )
@@ -680,34 +685,38 @@ class _DetailScreenState extends State<DetailScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AppColors.black40,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: AppColors.white20,
-                      width: 0.8,
-                    ),
-                  ),
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: IconButton(
-                      key: const ValueKey('detail-privacy-vault-toggle'),
-                      tooltip: _vaultController.isInVault(drama.id)
-                          ? '移出隐私短剧库'
-                          : '加入隐私短剧库',
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        _vaultController.isInVault(drama.id)
-                            ? Icons.shield_rounded
-                            : Icons.shield_outlined,
-                        color: _vaultController.isInVault(drama.id)
-                            ? AppColors.hongguoRed
-                            : AppColors.white,
-                        size: 20,
+                child: TvFocusHighlight(
+                  shape: BoxShape.circle,
+                  highContrast: true,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.black40,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppColors.white20,
+                        width: 0.8,
                       ),
-                      onPressed: () => unawaited(_togglePrivacyVault(drama)),
+                    ),
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: IconButton(
+                        key: const ValueKey('detail-privacy-vault-toggle'),
+                        tooltip: _vaultController.isInVault(drama.id)
+                            ? '移出隐私短剧库'
+                            : '加入隐私短剧库',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          _vaultController.isInVault(drama.id)
+                              ? Icons.shield_rounded
+                              : Icons.shield_outlined,
+                          color: _vaultController.isInVault(drama.id)
+                              ? AppColors.hongguoRed
+                              : AppColors.white,
+                          size: 20,
+                        ),
+                        onPressed: () => unawaited(_togglePrivacyVault(drama)),
+                      ),
                     ),
                   ),
                 ),
@@ -1333,44 +1342,47 @@ class _DetailScreenState extends State<DetailScreen> {
     final current = currentNumber == null ? '' : ' · 当前第 $currentNumber 集';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: Material(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
+      child: TvFocusHighlight(
+        borderRadius: 16,
+        child: Material(
+          color: colors.surfaceContainer,
           borderRadius: BorderRadius.circular(16),
-          onTap: () => setState(() => _episodesExpanded = !expanded),
-          key: const ValueKey('detail-episodes-toggle'),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.25),
-                width: 0.8,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => setState(() => _episodesExpanded = !expanded),
+            key: const ValueKey('detail-episodes-toggle'),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: colors.outlineVariant.withValues(alpha: 0.25),
+                  width: 0.8,
+                ),
               ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(Icons.grid_view_rounded, color: colors.onSurfaceVariant),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '选集 · ${episodes.length} 集$current',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.grid_view_rounded, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '选集 · ${episodes.length} 集$current',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                Text(expanded ? '收起' : '展开'),
-                const SizedBox(width: 2),
-                Icon(
-                  expanded
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                ),
-              ],
+                  Text(expanded ? '收起' : '展开'),
+                  const SizedBox(width: 2),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1456,13 +1468,19 @@ class _DetailScreenState extends State<DetailScreen> {
                     alignment: Alignment.topRight,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: AppColors.white,
-                          size: 28,
+                      child: TvFocusHighlight(
+                        shape: BoxShape.circle,
+                        highContrast: true,
+                        child: IconButton(
+                          autofocus: true,
+                          tooltip: '关闭大图',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppColors.white,
+                            size: 28,
+                          ),
+                          onPressed: () => Navigator.of(dialogContext).pop(),
                         ),
-                        onPressed: () => Navigator.of(dialogContext).pop(),
                       ),
                     ),
                   ),
@@ -1493,8 +1511,11 @@ class _DetailScreenState extends State<DetailScreen> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            GestureDetector(
+            TvFocusableControl(
               key: const ValueKey('drama-cover-preview'),
+              borderRadius: 14,
+              highContrast: true,
+              semanticLabel: '查看海报大图',
               onTap: () => _showCoverBigImage(context, drama),
               child: Tooltip(
                 message: '点击查看海报大图',
@@ -1738,12 +1759,18 @@ class _DetailScreenState extends State<DetailScreen> {
                 if (drama.description.length > 40)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: GestureDetector(
+                    child: TvFocusableControl(
+                      borderRadius: 6,
+                      borderWidth: 2,
+                      semanticLabel: _expandedDescription ? '收起简介' : '展开简介',
                       onTap: () => setState(
                         () => _expandedDescription = !_expandedDescription,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
                         child: Text(
                           _expandedDescription ? '收起简介' : '展开简介',
                           style: const TextStyle(
@@ -1902,8 +1929,11 @@ class _DetailScreenState extends State<DetailScreen> {
                                 return Padding(
                                   key: isCurrent ? _currentSeasonKey : null,
                                   padding: const EdgeInsets.only(right: 8),
-                                child: InkWell(
-                                  key: ValueKey('series-${entry.drama.id}'),
+                                child: TvFocusHighlight(
+                                  borderRadius: 14,
+                                  highContrast: isCurrent,
+                                  child: InkWell(
+                                    key: ValueKey('series-${entry.drama.id}'),
                                   onTap: isCurrent
                                       ? null
                                       : () => _openSeriesDrama(entry.drama),
@@ -2039,6 +2069,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                                   ),
                                 ),
+                                ),
                               );
                             },
                           ),
@@ -2099,9 +2130,12 @@ class _DetailScreenState extends State<DetailScreen> {
     final colors = Theme.of(sheetContext).colorScheme;
     final statusColor = _followStatusColor(status);
 
-    return Material(
-      color: AppColors.transparent,
-      child: InkWell(
+    return TvFocusHighlight(
+      borderRadius: 16,
+      highContrast: isSelected,
+      child: Material(
+        color: AppColors.transparent,
+        child: InkWell(
         onTap: () async {
           Navigator.of(sheetContext).pop();
           if (_profileEpoch != widget.store.profileEpoch) return;
@@ -2180,6 +2214,7 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -2291,41 +2326,44 @@ class _DetailScreenState extends State<DetailScreen> {
                           color: colors.outlineVariant.withValues(alpha: 0.25),
                         ),
                         const SizedBox(height: 10),
-                        InkWell(
-                          onTap: () async {
-                            Navigator.of(sheetContext).pop();
-                            if (_profileEpoch != widget.store.profileEpoch) {
-                              return;
-                            }
-                            await saveUserChange(
-                              context,
-                              () => widget.store.toggleFavorite(drama),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: 10,
-                              horizontal: 16,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.bookmark_remove_outlined,
-                                  size: 18,
-                                  color: AppColors.hongguoRed,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  '从追剧清单中移出',
-                                  style: TextStyle(
+                        TvFocusHighlight(
+                          borderRadius: 12,
+                          child: InkWell(
+                            onTap: () async {
+                              Navigator.of(sheetContext).pop();
+                              if (_profileEpoch != widget.store.profileEpoch) {
+                                return;
+                              }
+                              await saveUserChange(
+                                context,
+                                () => widget.store.toggleFavorite(drama),
+                              );
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 16,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.bookmark_remove_outlined,
+                                    size: 18,
                                     color: AppColors.hongguoRed,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
                                   ),
-                                ),
-                              ],
+                                  SizedBox(width: 8),
+                                  Text(
+                                    '从追剧清单中移出',
+                                    style: TextStyle(
+                                      color: AppColors.hongguoRed,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -2361,57 +2399,61 @@ class _DetailScreenState extends State<DetailScreen> {
               color: AppColors.transparent,
               child: Tooltip(
                 message: isFollowed ? '取消追剧（长按更多状态）' : '点击追剧（长按更多状态）',
-                child: InkWell(
-                  key: const ValueKey('follow-status'),
-                  onTap: () => saveUserChange(
-                    context,
-                    () => widget.store.setFavorite(drama, !isFollowed),
-                  ),
-                  onLongPress: widget.store.usesAccountLibrary(drama.id)
-                      ? null
-                      : () => _showFollowStatusSheet(context, drama, state),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Ink(
-                    height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: isFollowed
-                          ? statusColor.withValues(alpha: 0.14)
-                          : colors.surfaceContainerHighest.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isFollowed
-                            ? statusColor.withValues(alpha: 0.45)
-                            : colors.outlineVariant.withValues(alpha: 0.3),
-                        width: 0.8,
-                      ),
+                child: TvFocusHighlight(
+                  borderRadius: 14,
+                  highContrast: isFollowed,
+                  child: InkWell(
+                    key: const ValueKey('follow-status'),
+                    onTap: () => saveUserChange(
+                      context,
+                      () => widget.store.setFavorite(drama, !isFollowed),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isFollowed
-                              ? _followStatusIcon(state.status, filled: true)
-                              : Icons.bookmark_add_outlined,
-                          size: 14,
-                          color: isFollowed ? statusColor : colors.onSurface,
+                    onLongPress: widget.store.usesAccountLibrary(drama.id)
+                        ? null
+                        : () => _showFollowStatusSheet(context, drama, state),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Ink(
+                      height: 30,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: isFollowed
+                            ? statusColor.withValues(alpha: 0.14)
+                            : colors.surfaceContainerHighest.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isFollowed
+                              ? statusColor.withValues(alpha: 0.45)
+                              : colors.outlineVariant.withValues(alpha: 0.3),
+                          width: 0.8,
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isFollowed
-                              ? ((state.status != FollowStatus.planned)
-                                  ? state.label
-                                  : '已追剧')
-                              : '追剧',
-                          style: TextStyle(
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isFollowed
+                                ? _followStatusIcon(state.status, filled: true)
+                                : Icons.bookmark_add_outlined,
+                            size: 14,
                             color: isFollowed ? statusColor : colors.onSurface,
-                            fontSize: 11.5,
-                            fontWeight: isFollowed
-                                ? FontWeight.w700
-                                : FontWeight.w600,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Text(
+                            isFollowed
+                                ? ((state.status != FollowStatus.planned)
+                                    ? state.label
+                                    : '已追剧')
+                                : '追剧',
+                            style: TextStyle(
+                              color: isFollowed ? statusColor : colors.onSurface,
+                              fontSize: 11.5,
+                              fontWeight: isFollowed
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

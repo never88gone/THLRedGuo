@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/update/app_update_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 弹出更新对话框
 Future<void> showAppUpdateDialog(
@@ -263,31 +264,34 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
               // 多安装包选项展开（如 Android 其它架构）
               if (info.availableAssets.length > 1) ...[
-                InkWell(
-                  onTap: () {
-                    setState(() {
-                      _showOtherAssets = !_showOtherAssets;
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _showOtherAssets ? '收起其他架构包' : '选择其他设备架构包 (${info.availableAssets.length})',
-                          style: TextStyle(
-                            fontSize: 12,
+                TvFocusHighlight(
+                  borderRadius: 8,
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _showOtherAssets = !_showOtherAssets;
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _showOtherAssets ? '收起其他架构包' : '选择其他设备架构包 (${info.availableAssets.length})',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          Icon(
+                            _showOtherAssets ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            size: 16,
                             color: theme.colorScheme.primary,
                           ),
-                        ),
-                        Icon(
-                          _showOtherAssets ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                          size: 16,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

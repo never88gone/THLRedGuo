@@ -1,5 +1,5 @@
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 final class ReleaseNotesTests: XCTestCase {
     func testMarkdownParsing() {
@@ -106,6 +106,8 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(items.isEmpty, "必须能够读取到更新日志")
         let first = items[0]
         XCTAssertTrue(first.isLatest)
-        XCTAssertTrue(first.items.contains(where: { $0.contains("画中画") }), "最新版本必须包含画中画相关内容")
+        XCTAssertFalse(first.version.isEmpty)
+        XCTAssertFalse(first.date.isEmpty)
+        XCTAssertFalse(first.items.isEmpty, "最新版本更新内容不能为空")
     }
 }

@@ -14,6 +14,7 @@ import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/utils/theme/app_shadows.dart';
 import 'package:THLRedLook/views/privacy/vault_password_dialog.dart';
 import 'package:THLRedLook/views/privacy/vault_password_setup_dialog.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class JsSourcesPage extends StatefulWidget {
   const JsSourcesPage({
@@ -512,117 +513,120 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _handleReload,
           ),
-          PopupMenuButton<String>(
-            key: const ValueKey('js-sources-more-actions'),
-            tooltip: '更多操作',
-            icon: const Icon(Icons.more_vert_rounded),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+          TvFocusHighlight(
+            shape: BoxShape.circle,
+            child: PopupMenuButton<String>(
+              key: const ValueKey('js-sources-more-actions'),
+              tooltip: '更多操作',
+              icon: const Icon(Icons.more_vert_rounded),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              color: isDark
+                  ? AppColors.darkSurfaceElevated
+                  : AppColors.lightSurface,
+              elevation: 4,
+              onSelected: (action) {
+                switch (action) {
+                  case 'select_presets':
+                    _showPresetSelection();
+                    break;
+                  case 'presets':
+                    _importPresets();
+                    break;
+                  case 'url':
+                    _showUrlImportDialog();
+                    break;
+                  case 'file':
+                    _pickAndImportFile();
+                    break;
+                  case 'code':
+                    _showImportDialog();
+                    break;
+                  case 'clear_all':
+                    _confirmClearAllSources();
+                    break;
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem<String>(
+                  value: 'select_presets',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.checklist_rounded,
+                        size: 20,
+                        color: AppColors.hongguoRed,
+                      ),
+                      SizedBox(width: 12),
+                      Text('选择预设源分别导入'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'presets',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.flash_on_rounded,
+                        size: 20,
+                        color: AppColors.hongguoRed,
+                      ),
+                      SizedBox(width: 12),
+                      Text('一键导入测试预设源'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'url',
+                  child: Row(
+                    children: [
+                      Icon(Icons.link_rounded, size: 20),
+                      SizedBox(width: 12),
+                      Text('网络订阅导入'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'file',
+                  child: Row(
+                    children: [
+                      Icon(Icons.file_open_rounded, size: 20),
+                      SizedBox(width: 12),
+                      Text('从外部文件选取插件'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'code',
+                  child: Row(
+                    children: [
+                      Icon(Icons.code_rounded, size: 20),
+                      SizedBox(width: 12),
+                      Text('粘贴插件源码导入'),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem<String>(
+                  value: 'clear_all',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.delete_forever_rounded,
+                        size: 20,
+                        color: AppColors.hongguoRed,
+                      ),
+                      SizedBox(width: 12),
+                      Text(
+                        '清空所有数据源',
+                        style: TextStyle(color: AppColors.hongguoRed),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            color: isDark
-                ? AppColors.darkSurfaceElevated
-                : AppColors.lightSurface,
-            elevation: 4,
-            onSelected: (action) {
-              switch (action) {
-                case 'select_presets':
-                  _showPresetSelection();
-                  break;
-                case 'presets':
-                  _importPresets();
-                  break;
-                case 'url':
-                  _showUrlImportDialog();
-                  break;
-                case 'file':
-                  _pickAndImportFile();
-                  break;
-                case 'code':
-                  _showImportDialog();
-                  break;
-                case 'clear_all':
-                  _confirmClearAllSources();
-                  break;
-              }
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem<String>(
-                value: 'select_presets',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.checklist_rounded,
-                      size: 20,
-                      color: AppColors.hongguoRed,
-                    ),
-                    SizedBox(width: 12),
-                    Text('选择预设源分别导入'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'presets',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.flash_on_rounded,
-                      size: 20,
-                      color: AppColors.hongguoRed,
-                    ),
-                    SizedBox(width: 12),
-                    Text('一键导入测试预设源'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'url',
-                child: Row(
-                  children: [
-                    Icon(Icons.link_rounded, size: 20),
-                    SizedBox(width: 12),
-                    Text('网络订阅导入'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'file',
-                child: Row(
-                  children: [
-                    Icon(Icons.file_open_rounded, size: 20),
-                    SizedBox(width: 12),
-                    Text('从外部文件选取插件'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'code',
-                child: Row(
-                  children: [
-                    Icon(Icons.code_rounded, size: 20),
-                    SizedBox(width: 12),
-                    Text('粘贴插件源码导入'),
-                  ],
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem<String>(
-                value: 'clear_all',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.delete_forever_rounded,
-                      size: 20,
-                      color: AppColors.hongguoRed,
-                    ),
-                    SizedBox(width: 12),
-                    Text(
-                      '清空所有数据源',
-                      style: TextStyle(color: AppColors.hongguoRed),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -833,9 +837,11 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                         width: isActive ? 1.5 : 0.8,
                       ),
                     ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => _handleSwitchSource(meta),
+                    child: TvFocusHighlight(
+                      borderRadius: 18,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _handleSwitchSource(meta),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -1053,6 +1059,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                           ],
                         ),
                       ),
+                    ),
                     ),
                   );
                 }),

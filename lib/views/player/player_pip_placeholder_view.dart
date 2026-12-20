@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 画中画激活状态下的播放器主视口占位提示视图
 class PlayerPipPlaceholderView extends StatelessWidget {
@@ -113,19 +114,23 @@ class PlayerPipPlaceholderView extends StatelessWidget {
                         ),
                       ),
                     ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('player-pip-exit-btn'),
-                      onPressed: onBack,
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      label: const Text('退出播放'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.white,
-                        side: BorderSide(
-                          color: AppColors.white.withValues(alpha: 0.4),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
+                    TvFocusHighlight(
+                      borderRadius: 20,
+                      highContrast: true,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('player-pip-exit-btn'),
+                        onPressed: onBack,
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        label: const Text('退出播放'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.white,
+                          side: BorderSide(
+                            color: AppColors.white.withValues(alpha: 0.4),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
                         ),
                       ),
                     ),

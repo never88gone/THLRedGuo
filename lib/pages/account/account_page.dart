@@ -19,6 +19,7 @@ import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
 import '../../utils/privacy/privacy_vault_controller.dart';
 import '../../views/common/widgets.dart';
+import '../../views/remote/tv_focus_frame.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({
@@ -386,48 +387,51 @@ class _AccountScreenState extends State<AccountScreen> {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                key: const Key('hongguo-account-more-menu'),
-                tooltip: '更多',
-                icon: Icon(
-                  Icons.more_horiz_rounded,
-                  color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
-                ),
-                onSelected: (action) {
-                  if (action == 'scan') {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AccountPairingScanScreen(),
+              TvFocusHighlight(
+                shape: BoxShape.circle,
+                child: PopupMenuButton<String>(
+                  key: const Key('hongguo-account-more-menu'),
+                  tooltip: '更多',
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
+                  ),
+                  onSelected: (action) {
+                    if (action == 'scan') {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AccountPairingScanScreen(),
+                        ),
+                      );
+                    } else if (action == 'logout') {
+                      _logout();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if ((Platform.isIOS || Platform.isAndroid) &&
+                        !AppLayout.isTelevision(context))
+                      const PopupMenuItem(
+                        value: 'scan',
+                        child: Row(
+                          children: [
+                            Icon(Icons.qr_code_scanner_rounded, size: 20),
+                            SizedBox(width: 12),
+                            Text('扫码配对'),
+                          ],
+                        ),
                       ),
-                    );
-                  } else if (action == 'logout') {
-                    _logout();
-                  }
-                },
-                itemBuilder: (_) => [
-                  if ((Platform.isIOS || Platform.isAndroid) &&
-                      !AppLayout.isTelevision(context))
                     const PopupMenuItem(
-                      value: 'scan',
+                      value: 'logout',
                       child: Row(
                         children: [
-                          Icon(Icons.qr_code_scanner_rounded, size: 20),
+                          Icon(Icons.logout_rounded, size: 20),
                           SizedBox(width: 12),
-                          Text('扫码配对'),
+                          Text('退出登录'),
                         ],
                       ),
                     ),
-                  const PopupMenuItem(
-                    value: 'logout',
-                    child: Row(
-                      children: [
-                        Icon(Icons.logout_rounded, size: 20),
-                        SizedBox(width: 12),
-                        Text('退出登录'),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -469,9 +473,11 @@ class _AccountScreenState extends State<AccountScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          InkWell(
-            onTap: _login,
-            borderRadius: BorderRadius.circular(12),
+          TvFocusHighlight(
+            borderRadius: 12,
+            child: InkWell(
+              onTap: _login,
+              borderRadius: BorderRadius.circular(12),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
@@ -533,6 +539,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 ],
               ),
             ),
+          ),
           ),
         ],
       ),
@@ -605,9 +612,12 @@ class _AccountScreenState extends State<AccountScreen> {
                             final label = tab.$2;
                             final selected = _accountTab == index;
                             return Expanded(
-                              child: InkWell(
-                                key: ValueKey('account-tab-$index'),
-                                borderRadius: BorderRadius.circular(19),
+                              child: TvFocusHighlight(
+                                borderRadius: 19,
+                                highContrast: selected,
+                                child: InkWell(
+                                  key: ValueKey('account-tab-$index'),
+                                  borderRadius: BorderRadius.circular(19),
                                 onTap: () {
                                   setState(() {
                                     _accountTab = index;
@@ -659,6 +669,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                   ),
                                 ),
                               ),
+                              ),
                             );
                           }).toList(),
                         ),
@@ -683,9 +694,12 @@ class _AccountScreenState extends State<AccountScreen> {
                               horizontal: 8,
                               vertical: 4,
                             ),
-                            child: InkWell(
-                              key: ValueKey('account-tab-$index'),
-                              borderRadius: BorderRadius.circular(12),
+                            child: TvFocusHighlight(
+                              borderRadius: 12,
+                              highContrast: selected,
+                              child: InkWell(
+                                key: ValueKey('account-tab-$index'),
+                                borderRadius: BorderRadius.circular(12),
                               onTap: () {
                                 setState(() {
                                   _accountTab = index;
@@ -751,6 +765,7 @@ class _AccountScreenState extends State<AccountScreen> {
                                   ],
                                 ),
                               ),
+                            ),
                             ),
                           );
                         }).toList(),
@@ -843,28 +858,32 @@ class _AccountScreenState extends State<AccountScreen> {
 
     Widget filterPill(String label, bool online, Key key) {
       final selected = _reserveOnlineTab == online;
-      return ChoiceChip(
-        key: key,
-        label: Text(label),
-        selected: selected,
-        onSelected: (value) {
-          if (_reserveOnlineTab == online) return;
-          setState(() => _reserveOnlineTab = online);
-          _loadActiveReservations();
-        },
-        selectedColor: AppColors.hongguoRedWithAlpha(isDark ? 0.25 : 0.16),
-        side: BorderSide(
-          color: selected
-              ? AppColors.hongguoRed
-              : (isDark ? AppColors.darkBorder : scheme.outlineVariant),
-          width: 0.8,
-        ),
-        labelStyle: TextStyle(
-          fontSize: 12.5,
-          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-          color: selected
-              ? (isDark ? AppColors.white : AppColors.hongguoRed)
-              : scheme.onSurfaceVariant,
+      return TvFocusHighlight(
+        borderRadius: 8,
+        highContrast: selected,
+        child: ChoiceChip(
+          key: key,
+          label: Text(label),
+          selected: selected,
+          onSelected: (value) {
+            if (_reserveOnlineTab == online) return;
+            setState(() => _reserveOnlineTab = online);
+            _loadActiveReservations();
+          },
+          selectedColor: AppColors.hongguoRedWithAlpha(isDark ? 0.25 : 0.16),
+          side: BorderSide(
+            color: selected
+                ? AppColors.hongguoRed
+                : (isDark ? AppColors.darkBorder : scheme.outlineVariant),
+            width: 0.8,
+          ),
+          labelStyle: TextStyle(
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+            color: selected
+                ? (isDark ? AppColors.white : AppColors.hongguoRed)
+                : scheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -934,19 +953,23 @@ class _AccountScreenState extends State<AccountScreen> {
                           Positioned(
                             top: 6,
                             right: 6,
-                            child: Material(
-                              color: Colors.black54,
-                              shape: const CircleBorder(),
-                              child: InkWell(
-                                key: ValueKey('remove-reserve-$rowKey'),
-                                customBorder: const CircleBorder(),
-                                onTap: () => _removeReservation(row),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(5),
-                                  child: Icon(
-                                    Icons.close_rounded,
-                                    size: 14,
-                                    color: Colors.white,
+                            child: TvFocusHighlight(
+                              shape: BoxShape.circle,
+                              highContrast: true,
+                              child: Material(
+                                color: Colors.black54,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  key: ValueKey('remove-reserve-$rowKey'),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => _removeReservation(row),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(5),
+                                    child: Icon(
+                                      Icons.close_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),

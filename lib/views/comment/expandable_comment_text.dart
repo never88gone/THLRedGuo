@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 支持超过 maxLines（默认 3 行）折叠与展开收起的多行评论文本组件
 class ExpandableCommentText extends StatefulWidget {
@@ -82,11 +83,13 @@ class _ExpandableCommentTextState extends State<ExpandableCommentText> {
               overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
             ),
             const SizedBox(height: 3),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            TvFocusableControl(
+              borderRadius: 6,
+              borderWidth: 2,
+              semanticLabel: _expanded ? '收起' : '展开全文',
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
+                padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

@@ -5,6 +5,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/ranking/ranking_models.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 
 /// 榜单常规纵向列表条目组件
@@ -25,9 +26,11 @@ class RankingListTile extends StatelessWidget {
     return Card(
       key: ValueKey('rank-${item.rank}-${item.drama.id}'),
       margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-      child: InkWell(
-        key: ValueKey('rank-${item.rank}-${item.drama.id}-tap'),
-        borderRadius: BorderRadius.circular(12),
+      child: TvFocusHighlight(
+        borderRadius: 12,
+        child: InkWell(
+          key: ValueKey('rank-${item.rank}-${item.drama.id}-tap'),
+          borderRadius: BorderRadius.circular(12),
         onFocusChange: (focused) {
           if (focused) {
             Scrollable.ensureVisible(context, alignment: .4);
@@ -124,6 +127,7 @@ class RankingListTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

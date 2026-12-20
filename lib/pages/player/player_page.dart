@@ -14,6 +14,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
 import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
@@ -1164,27 +1165,31 @@ class PlayerScreenState extends State<PlayerScreen>
                     Positioned(
                       top: 8,
                       right: 10,
-                      child: FilledButton.tonalIcon(
-                        key: const ValueKey('listening-top-restore-video'),
-                        onPressed: () => unawaited(_setListeningMode(false)),
-                        icon: const Icon(
-                          Icons.ondemand_video_rounded,
-                          size: 16,
-                        ),
-                        label: const Text('恢复视频'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.blackWithAlpha(0.55),
-                          foregroundColor: AppColors.white,
-                          side: const BorderSide(
-                            color: AppColors.white24,
-                            width: 0.8,
+                      child: TvFocusHighlight(
+                        borderRadius: 20,
+                        highContrast: true,
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('listening-top-restore-video'),
+                          onPressed: () => unawaited(_setListeningMode(false)),
+                          icon: const Icon(
+                            Icons.ondemand_video_rounded,
+                            size: 16,
                           ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
+                          label: const Text('恢复视频'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.blackWithAlpha(0.55),
+                            foregroundColor: AppColors.white,
+                            side: const BorderSide(
+                              color: AppColors.white24,
+                              width: 0.8,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                       ),
                     ),

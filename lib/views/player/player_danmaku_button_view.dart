@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 播放器右上方轻量级弹幕控制开关
 class PlayerDanmakuButtonView extends StatelessWidget {
@@ -54,39 +55,38 @@ class PlayerDanmakuButtonView extends StatelessWidget {
             children: [
               Tooltip(
                 message: tooltip,
-                child: Semantics(
-                  button: true,
+                child: TvFocusableControl(
+                  key: const ValueKey('player-danmaku-toggle'),
                   enabled: enabled,
-                  label: tooltip,
-                  child: GestureDetector(
-                    key: const ValueKey('player-danmaku-toggle'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: enabled ? onTap : null,
-                    onLongPress: enabled ? onSettings : null,
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: danmakuEnabled
-                            ? AppColors.hongguoRed
-                            : AppColors.transparent,
-                      ),
-                      child: canRetry
-                          ? const Icon(Icons.refresh_rounded, size: 18, color: AppColors.white)
-                          : Text(
-                              '弹',
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1,
-                                fontWeight: FontWeight.w800,
-                                color: danmakuEnabled
-                                    ? AppColors.white
-                                    : AppColors.whiteWithAlpha(0.88),
-                              ),
-                            ),
+                  shape: BoxShape.circle,
+                  highContrast: true,
+                  borderWidth: 2.5,
+                  semanticLabel: tooltip,
+                  onTap: enabled ? onTap : null,
+                  onLongPress: enabled ? onSettings : null,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: danmakuEnabled
+                          ? AppColors.hongguoRed
+                          : AppColors.transparent,
                     ),
+                    child: canRetry
+                        ? const Icon(Icons.refresh_rounded, size: 18, color: AppColors.white)
+                        : Text(
+                            '弹',
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1,
+                              fontWeight: FontWeight.w800,
+                              color: danmakuEnabled
+                                  ? AppColors.white
+                                  : AppColors.whiteWithAlpha(0.88),
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -94,23 +94,22 @@ class PlayerDanmakuButtonView extends StatelessWidget {
                 const SizedBox(width: 2),
                 Tooltip(
                   message: '弹幕样式设置',
-                  child: Semantics(
-                    button: true,
+                  child: TvFocusableControl(
+                    key: const ValueKey('player-danmaku-settings-button'),
                     enabled: enabled,
-                    label: '弹幕样式设置',
-                    child: GestureDetector(
-                      key: const ValueKey('player-danmaku-settings-button'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: enabled ? onSettings : null,
-                      child: Container(
-                        width: 28,
-                        height: 32,
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.tune_rounded,
-                          size: 17,
-                          color: AppColors.whiteWithAlpha(danmakuEnabled ? 0.95 : 0.60),
-                        ),
+                    borderRadius: 14,
+                    highContrast: true,
+                    borderWidth: 2.5,
+                    semanticLabel: '弹幕样式设置',
+                    onTap: enabled ? onSettings : null,
+                    child: Container(
+                      width: 28,
+                      height: 32,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.tune_rounded,
+                        size: 17,
+                        color: AppColors.whiteWithAlpha(danmakuEnabled ? 0.95 : 0.60),
                       ),
                     ),
                   ),

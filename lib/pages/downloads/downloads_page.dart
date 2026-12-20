@@ -19,6 +19,7 @@ import 'package:THLRedLook/views/downloads/download_collection_card.dart';
 import 'package:THLRedLook/views/downloads/download_export_dialog.dart';
 import 'package:THLRedLook/views/downloads/download_filter_dialog.dart';
 import 'package:THLRedLook/views/downloads/download_search_filter_header.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class DownloadsScreen extends StatefulWidget {
   const DownloadsScreen({
@@ -486,29 +487,32 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         icon: const Icon(Icons.checklist_rounded),
       ),
     ],
-    PopupMenuButton<String>(
-      key: const ValueKey('download-queue-actions'),
-      tooltip: '队列操作',
-      enabled: !_busy,
-      onSelected: (value) async {
-        if (value == 'refresh') {
-          _refresh();
-        } else if (value == 'pauseAll') {
-          await widget.repository.controlDownloads('pauseAll');
-          await _refresh();
-        } else if (value == 'resumeAll') {
-          await widget.repository.controlDownloads('resumeAll');
-          await _refresh();
-        } else {
-          _batch(value, _jobs);
-        }
-      },
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'pauseAll', child: Text('全部暂停')),
-        PopupMenuItem(value: 'resumeAll', child: Text('全部继续')),
-        PopupMenuItem(value: 'archive', child: Text('清理已完成任务，保留视频')),
-        PopupMenuItem(value: 'refresh', child: Text('刷新记录')),
-      ],
+    TvFocusHighlight(
+      shape: BoxShape.circle,
+      child: PopupMenuButton<String>(
+        key: const ValueKey('download-queue-actions'),
+        tooltip: '队列操作',
+        enabled: !_busy,
+        onSelected: (value) async {
+          if (value == 'refresh') {
+            _refresh();
+          } else if (value == 'pauseAll') {
+            await widget.repository.controlDownloads('pauseAll');
+            await _refresh();
+          } else if (value == 'resumeAll') {
+            await widget.repository.controlDownloads('resumeAll');
+            await _refresh();
+          } else {
+            _batch(value, _jobs);
+          }
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'pauseAll', child: Text('全部暂停')),
+          PopupMenuItem(value: 'resumeAll', child: Text('全部继续')),
+          PopupMenuItem(value: 'archive', child: Text('清理已完成任务，保留视频')),
+          PopupMenuItem(value: 'refresh', child: Text('刷新记录')),
+        ],
+      ),
     ),
   ];
 

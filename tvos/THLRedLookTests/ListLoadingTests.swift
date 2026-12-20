@@ -1,5 +1,5 @@
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 @MainActor
 private final class ListLoadingProvider: DramaSourceProviderProtocol {

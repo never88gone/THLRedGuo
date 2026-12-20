@@ -7,7 +7,7 @@ final class ContentProvider: THLTVTopShelfContentProvider {
     }
 
     override var appDisplayName: String? {
-        "糖葫芦Haw"
+        "糖葫芦HawTF"
     }
 
     override var urlScheme: String? {

@@ -6,6 +6,7 @@ import 'package:THLRedLook/models/ranking/ranking_models.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 
@@ -55,8 +56,11 @@ class RankingWaterfallCard extends StatelessWidget {
         elevation: 0,
         color: AppColors.transparent,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+        child: TvFocusHighlight(
+          borderRadius: 10,
+          highContrast: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
           onFocusChange: (focused) {
             if (focused) {
               Scrollable.ensureVisible(context, alignment: 0.4);
@@ -177,6 +181,7 @@ class RankingWaterfallCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

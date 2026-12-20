@@ -5,6 +5,7 @@ import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
 import '../../pages/anchor/anchor_detail_page.dart';
 import '../../utils/theme/app_colors.dart';
+import '../remote/tv_focus_frame.dart';
 
 class HongguoSocialButton extends StatelessWidget {
   const HongguoSocialButton({
@@ -58,61 +59,65 @@ class HongguoSocialButton extends StatelessWidget {
 
       final likeBtn = Material(
         color: AppColors.transparent,
-        child: InkWell(
-          key: const ValueKey('account-social-like-btn'),
-          onTap: () {
-            if (like != null) {
-              model.like(drama, like, !isLiked);
-            }
-          },
-          borderRadius: BorderRadius.circular(14),
-          child: Ink(
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: isLiked
-                  ? AppColors.hongguoRed.withValues(alpha: 0.16)
-                  : (isDark
-                      ? AppColors.white08
-                      : scheme.surfaceContainerHighest.withValues(alpha: 0.8)),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
+        child: TvFocusHighlight(
+          borderRadius: 14,
+          highContrast: isLiked,
+          child: InkWell(
+            key: const ValueKey('account-social-like-btn'),
+            onTap: () {
+              if (like != null) {
+                model.like(drama, like, !isLiked);
+              }
+            },
+            borderRadius: BorderRadius.circular(14),
+            child: Ink(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
                 color: isLiked
-                    ? AppColors.hongguoRed.withValues(alpha: 0.5)
+                    ? AppColors.hongguoRed.withValues(alpha: 0.16)
                     : (isDark
-                        ? AppColors.white15
-                        : scheme.outlineVariant.withValues(alpha: 0.5)),
-                width: 0.8,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  size: 14,
+                        ? AppColors.white08
+                        : scheme.surfaceContainerHighest.withValues(alpha: 0.8)),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
                   color: isLiked
-                      ? AppColors.hongguoRed
-                      : (isDark ? AppColors.white70 : scheme.onSurfaceVariant),
+                      ? AppColors.hongguoRed.withValues(alpha: 0.5)
+                      : (isDark
+                          ? AppColors.white15
+                          : scheme.outlineVariant.withValues(alpha: 0.5)),
+                  width: 0.8,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  isLiked
-                      ? (like != null && like.count > 0
-                          ? '已赞 ${like.count}'
-                          : '已赞')
-                      : (like != null && like.count > 0
-                          ? '点赞 ${like.count}'
-                          : '点赞'),
-                  style: TextStyle(
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                    size: 14,
                     color: isLiked
                         ? AppColors.hongguoRed
-                        : (isDark ? AppColors.white : scheme.onSurface),
-                    fontSize: 11.5,
-                    fontWeight: isLiked ? FontWeight.w700 : FontWeight.w600,
+                        : (isDark ? AppColors.white70 : scheme.onSurfaceVariant),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    isLiked
+                        ? (like != null && like.count > 0
+                            ? '已赞 ${like.count}'
+                            : '已赞')
+                        : (like != null && like.count > 0
+                            ? '点赞 ${like.count}'
+                            : '点赞'),
+                    style: TextStyle(
+                      color: isLiked
+                          ? AppColors.hongguoRed
+                          : (isDark ? AppColors.white : scheme.onSurface),
+                      fontSize: 11.5,
+                      fontWeight: isLiked ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -131,8 +136,10 @@ class HongguoSocialButton extends StatelessWidget {
 
         anchorEntry = Material(
           color: AppColors.transparent,
-          child: InkWell(
-            key: const ValueKey('detail-anchor-entry'),
+          child: TvFocusHighlight(
+            borderRadius: 13,
+            child: InkWell(
+              key: const ValueKey('detail-anchor-entry'),
             borderRadius: BorderRadius.circular(13),
             onTap: () {
               if (repository != null && store != null) {
@@ -198,6 +205,7 @@ class HongguoSocialButton extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         );
       }

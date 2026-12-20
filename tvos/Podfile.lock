@@ -1,12 +1,17 @@
 PODS:
-  - Alamofire (5.12.0)
-  - Kingfisher (8.11.0)
+  - Alamofire (5.12.2)
+  - Kingfisher (8.16.0)
   - SwiftUIIntrospect (26.0.0)
+  - THLRedLookFramework (0.0.1):
+    - Alamofire
+    - Kingfisher
+    - SwiftUIIntrospect
+    - THLTVTopShelf
+  - THLTVTopShelf (2.2.0)
 
 DEPENDENCIES:
-  - Alamofire
-  - Kingfisher
-  - SwiftUIIntrospect
+  - THLRedLookFramework (from `..`)
+  - THLTVTopShelf (from `https://github.com/never88gone/THLTVTopShelf.git`, tag `2.2.0`)
 
 SPEC REPOS:
   trunk:
@@ -14,11 +19,25 @@ SPEC REPOS:
     - Kingfisher
     - SwiftUIIntrospect
 
-SPEC CHECKSUMS:
-  Alamofire: ddb8d5201667b256dbc225f3fc6e835a0753186f
-  Kingfisher: ee4ff4936d5b399164b6d01a0dfc0388583287b6
-  SwiftUIIntrospect: 74b21afe4589aa3979192844ac1cbba381712e61
+EXTERNAL SOURCES:
+  THLRedLookFramework:
+    :path: ".."
+  THLTVTopShelf:
+    :git: https://github.com/never88gone/THLTVTopShelf.git
+    :tag: 2.2.0
 
-PODFILE CHECKSUM: 54008f910ba905f89ec8b095507d8fa55f8160d4
+CHECKOUT OPTIONS:
+  THLTVTopShelf:
+    :git: https://github.com/never88gone/THLTVTopShelf.git
+    :tag: 2.2.0
+
+SPEC CHECKSUMS:
+  Alamofire: c5f37d8f438dc1d7fd3ff767f2f80fd01ca381d7
+  Kingfisher: b329a33a08cbdc616d53629d08b4eef8eacd865a
+  SwiftUIIntrospect: 74b21afe4589aa3979192844ac1cbba381712e61
+  THLRedLookFramework: 3434147d175198b6866f87e1eeb4a7bb6209b274
+  THLTVTopShelf: 20271d58c5c338339ef0275a20fbabf57e1aa574
+
+PODFILE CHECKSUM: e985d6710b69d263049405f355a1c70f8ad558a6
 
 COCOAPODS: 1.17.0

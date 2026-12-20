@@ -1,5 +1,5 @@
 import XCTest
-@testable import THLRedLook
+@testable import THLRedLookFramework
 
 final class DownloadJobStoreTests: XCTestCase {
     private func fixture() throws -> (UserDefaults, URL) {

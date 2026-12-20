@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 播放器居中操作按键区（包含大播放/暂停圆钮、上一集、下一集）
 /// 深度针对移动端（紧凑防遮挡、轻巧通透）与桌面端（悬停动效、光标手型、舒展大气）进行专门适配
@@ -239,16 +240,25 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: enabled ? (_) => setState(() => _isHovered = true) : null,
         onExit: enabled ? (_) => setState(() => _isHovered = false) : null,
-        child: GestureDetector(
-          key: widget.buttonKey,
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => setState(() => _isPressed = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _isPressed = false) : null,
-          onTapCancel: enabled
-              ? () => setState(() => _isPressed = false)
+        child: Listener(
+          onPointerDown: enabled
+              ? (_) => setState(() => _isPressed = true)
               : null,
-          onTap: widget.onPressed,
-          child: buttonContent,
+          onPointerUp: enabled
+              ? (_) => setState(() => _isPressed = false)
+              : null,
+          onPointerCancel: enabled
+              ? (_) => setState(() => _isPressed = false)
+              : null,
+          child: TvFocusableControl(
+            key: widget.buttonKey,
+            enabled: enabled,
+            shape: BoxShape.circle,
+            highContrast: true,
+            semanticLabel: widget.tooltip,
+            onTap: widget.onPressed,
+            child: buttonContent,
+          ),
         ),
       ),
     );
