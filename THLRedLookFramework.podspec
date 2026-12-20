@@ -28,5 +28,5 @@ Pod::Spec.new do |s|
   s.dependency       'Kingfisher'
   s.dependency       'Alamofire'
   s.dependency       'SwiftUIIntrospect'
-  s.dependency       'THLTVTopShelf'
+  s.dependency       'THLTVTopShelf', '>= 2.2.0'
 end

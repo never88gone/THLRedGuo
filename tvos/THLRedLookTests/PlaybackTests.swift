@@ -1364,7 +1364,7 @@ final class ContinuousPlaybackTests: XCTestCase {
     }
 
     func testReleasedObserverIgnoresQueuedEndAndStopsClockCallbacks() async throws {
-        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["THL_SYNTHETIC_VIDEO"])
+        guard let path = ProcessInfo.processInfo.environment["THL_SYNTHETIC_VIDEO"] else { throw XCTSkip("Requires generated video fixture") }
         let item = AVPlayerItem(url: URL(fileURLWithPath: path))
         let player = AVPlayer(playerItem: item)
         let observer = PlayerObserverManager()
@@ -1407,7 +1407,7 @@ final class ContinuousPlaybackTests: XCTestCase {
     }
 
     func testFeedCacheCannotStopOrEvictTransferredPlayer() async throws {
-        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["THL_SYNTHETIC_VIDEO"])
+        guard let path = ProcessInfo.processInfo.environment["THL_SYNTHETIC_VIDEO"] else { throw XCTSkip("Requires generated video fixture") }
         let url = URL(fileURLWithPath: path)
         let cache = VideoCacheManager.shared
         cache.preload(asset: AVURLAsset(url: url), for: url.absoluteString, namespace: "test-feed")

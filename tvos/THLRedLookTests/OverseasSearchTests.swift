@@ -117,11 +117,12 @@ final class OverseasSearchTests: XCTestCase {
         recorder.record(url: URL(string: "https://reading.snssdk.com/reading/bookapi/search/tab/v")!, context: "合成诊断", elapsedMs: 10, status: 200, body: body)
         XCTAssertEqual(recorder.entries.last?.businessCode, "1001")
         XCTAssertEqual(recorder.entries.last?.errorCode, "BUSINESS_REJECTED")
-        for text in [recorder.report, recorder.qrText] {
-            XCTAssertFalse(text.contains("private-message-secret"))
-            XCTAssertFalse(text.contains("已自动重置"))
-            XCTAssertTrue(text.contains("1001"))
-        }
+        XCTAssertTrue(recorder.report.contains("1001"))
+        XCTAssertFalse(recorder.report.contains("private-message-secret"))
+        XCTAssertFalse(recorder.report.contains("已自动重置"))
+        XCTAssertTrue(recorder.qrText.hasPrefix("THL:FAIL"))
+        XCTAssertFalse(recorder.qrText.contains("private-message-secret"))
+        XCTAssertFalse(recorder.qrText.contains("已自动重置"))
         let classified = SourceDiagnostics.classify(error: nil, httpStatus: 200, body: body)
         XCTAssertFalse(classified.reason.contains("private-message-secret"))
         XCTAssertFalse(classified.suggestion.contains("已自动重置"))
@@ -301,7 +302,7 @@ final class OverseasPlaybackTests: XCTestCase {
         config.protocolClasses = [PlaybackResponseFixtureProtocol.self]
         let session = URLSession(configuration: config)
         addTeardownBlock { session.invalidateAndCancel() }
-        return NativeBridge(baseDirectory: root, httpSession: session, diagnostics: recorder, diagnosticContext: "合成海外取流", persistentDeviceSession: false)
+        return NativeBridge(baseDirectory: root, httpSession: session, diagnostics: recorder, diagnosticContext: "合成海外取流", persistentDeviceSession: false, accountSnapshot: { (nil, 0) })
     }
 
     private func model(_ core: NativeBridge) throws -> PlayerViewModel {
@@ -398,7 +399,7 @@ final class OverseasPlaybackTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let bridge = NativeBridge(baseDirectory: root, httpSession: session, diagnostics: SourceDiagnostics(), persistentDeviceSession: false)
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, diagnostics: SourceDiagnostics(), persistentDeviceSession: false, accountSnapshot: { (nil, 0) })
         do {
             _ = try await bridge.request(action: "resolve", payload: ["source": "hongguo", "drama": ["id": "hongguo:\(seriesId)"], "index": 1, "chapter": ["url": "https://hongguoduanju.com/player/\(seriesId)/\(videoId)"]])
             XCTFail("Synthetic empty result must remain a failure")

@@ -16,8 +16,8 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/onevcat/Kingfisher.git", from: "8.0.0"),
         .package(url: "https://github.com/Alamofire/Alamofire.git", from: "5.10.0"),
-        .package(url: "https://github.com/siteline/SwiftUIIntrospect.git", from: "26.0.0"),
-        .package(url: "https://github.com/never88gone/THLTVTopShelf.git", from: "2.0.7")
+        .package(url: "https://github.com/siteline/swiftui-introspect.git", from: "26.0.0"),
+        .package(url: "https://github.com/never88gone/THLTVTopShelf.git", from: "2.2.0")
     ],
     targets: [
         .target(
@@ -25,12 +25,13 @@ let package = Package(
             dependencies: [
                 .product(name: "Kingfisher", package: "Kingfisher"),
                 .product(name: "Alamofire", package: "Alamofire"),
-                .product(name: "SwiftUIIntrospect", package: "SwiftUIIntrospect"),
+                .product(name: "SwiftUIIntrospect", package: "swiftui-introspect"),
                 .product(name: "THLTVTopShelf", package: "THLTVTopShelf")
             ],
-            path: "tvos/THLRedLookFramework/Sources/THLRedLookFramework",
+            path: "tvos/THLRedLookFramework",
+            sources: ["Sources/THLRedLookFramework"],
             resources: [
-                .process("../../Resources")
+                .process("Resources")
             ]
         )
     ]

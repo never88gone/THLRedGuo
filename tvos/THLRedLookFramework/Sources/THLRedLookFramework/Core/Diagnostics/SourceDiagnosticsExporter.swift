@@ -278,6 +278,7 @@ public final class SourceDiagnosticsExporter {
         if entry.errorCode == "RESPONSE_NOT_UTF8" {
             entry.category = DiagnosticCategory.invalidResponse
             entry.errorDetail = "收到 \(entry.bodyBytes ?? 0) 字节正文，但无法按 UTF-8 解码"
+            entry.suggestion = ""
             entry.suggestion = advice(entry)
         }
 

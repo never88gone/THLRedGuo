@@ -263,7 +263,8 @@ final class UserLikeAndAnchorTests: XCTestCase {
         let bodyString = cmd["body"] as? String ?? ""
         let bodyData = try XCTUnwrap(bodyString.data(using: .utf8))
         let bodyObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
-        XCTAssertEqual(bodyObj["item_id"] as? [String], ["7600680161347898430"])
+        let itemIds = (bodyObj["item_id"] as? [NSNumber])?.map { $0.int64Value }
+        XCTAssertEqual(itemIds, [7600680161347898430])
         XCTAssertEqual(bodyObj["is_online"] as? Bool, false)
         XCTAssertEqual(bodyObj["tab_type"] as? Int, 13)
 

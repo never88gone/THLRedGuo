@@ -1,1 +1,1 @@
-../../../../../../shared/apple/HongguoApkProfile.swift
+../../../../../shared/apple/HongguoApkProfile.swift
