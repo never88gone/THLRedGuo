@@ -7,9 +7,11 @@ import { StorageHelper } from '../storage/StorageHelper';
 import { CoreEngine } from '../engine/CoreEngine';
 import { CencDecryptor } from '../player/CencDecryptor';
 import { HlsDownloadController, looksLikeHlsUrl, downloadHlsToFile } from './HlsDownloader';
+import { RuntimeLogger } from '../log/RuntimeLogger';
 
 const TAG = 'DownloadManager';
 const DOMAIN = 0x0000;
+const MAX_CONCURRENT_DOWNLOADS = 3;
 
 export type DownloadListener = (tasks: DownloadTask[]) => void;
 
@@ -19,6 +21,8 @@ export class DownloadManager {
   private listeners: Set<DownloadListener> = new Set();
   private activeRequests: Map<string, http.HttpRequest> = new Map();
   private activeHlsControllers: Map<string, HlsDownloadController> = new Map();
+  private activeWorkerIds: Set<string> = new Set();
+  private pendingQueue: string[] = [];
   private rawUrlMap: Map<string, string> = new Map();
   private initialized: boolean = false;
 
@@ -35,7 +39,7 @@ export class DownloadManager {
     const saved = await LocalStore.getInstance().getSavedDownloadTasks();
     for (let i = 0; i < saved.length; i++) {
       const t = saved[i];
-      if (t.status === DownloadStatus.DOWNLOADING) {
+      if (t.status === DownloadStatus.DOWNLOADING || t.status === DownloadStatus.QUEUED) {
         t.status = DownloadStatus.PAUSED;
         t.speed = '已暂停';
       }
@@ -84,17 +88,52 @@ export class DownloadManager {
     return arr;
   }
 
+  private getDiskFilePath(dramaId: string, episodeIndex: number): string {
+    const ctx = LocalStore.getInstance().getContext();
+    if (!ctx) return '';
+    const downloadsDir = StorageHelper.getDownloadsDir(ctx);
+    const safeDrama = dramaId.replace(/[^a-zA-Z0-9_]/g, '_');
+    return `${downloadsDir}/${safeDrama}_ep${episodeIndex}.mp4`;
+  }
+
+  private hasValidDiskFile(path: string): boolean {
+    if (!path) return false;
+    try {
+      if (fs.accessSync(path)) {
+        const st = fs.statSync(path);
+        return st.size > 1024;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   public getCompletedFileForEpisode(dramaId: string, episodeIndex: number): string {
     const taskId = `${dramaId}_${episodeIndex}`;
     const task = this.tasks.get(taskId);
-    if (task && task.status === DownloadStatus.COMPLETED && task.localFilePath) {
-      try {
-        if (fs.accessSync(task.localFilePath)) {
-          return task.localFilePath;
-        }
-      } catch (_) {}
+    if (task && task.status === DownloadStatus.COMPLETED && task.localFilePath && this.hasValidDiskFile(task.localFilePath)) {
+      return task.localFilePath;
+    }
+    const diskPath = this.getDiskFilePath(dramaId, episodeIndex);
+    if (this.hasValidDiskFile(diskPath)) {
+      return diskPath;
     }
     return '';
+  }
+
+  public getEpisodeStatus(dramaId: string, episodeIndex: number): DownloadStatus {
+    const taskId = `${dramaId}_${episodeIndex}`;
+    const task = this.tasks.get(taskId);
+    if (task) {
+      if (task.status === DownloadStatus.COMPLETED && (!task.localFilePath || !this.hasValidDiskFile(task.localFilePath))) {
+        return DownloadStatus.IDLE;
+      }
+      return task.status;
+    }
+    const diskPath = this.getDiskFilePath(dramaId, episodeIndex);
+    if (this.hasValidDiskFile(diskPath)) {
+      return DownloadStatus.COMPLETED;
+    }
+    return DownloadStatus.IDLE;
   }
 
   public enqueue(
@@ -104,11 +143,18 @@ export class DownloadManager {
     episodeIndex: number,
     episodeTitle: string,
     rawEpisodeUrl: string
-  ): void {
+  ): boolean {
     const taskId = `${dramaId}_${episodeIndex}`;
     const existing = this.tasks.get(taskId);
-    if (existing && (existing.status === DownloadStatus.DOWNLOADING || existing.status === DownloadStatus.COMPLETED)) {
-      return;
+    if (existing && (
+      existing.status === DownloadStatus.DOWNLOADING ||
+      existing.status === DownloadStatus.QUEUED ||
+      (existing.status === DownloadStatus.COMPLETED && existing.localFilePath && this.hasValidDiskFile(existing.localFilePath))
+    )) {
+      return false;
+    }
+    if (this.getCompletedFileForEpisode(dramaId, episodeIndex)) {
+      return false;
     }
 
     const task: DownloadTask = {
@@ -119,17 +165,41 @@ export class DownloadManager {
       episodeIndex: episodeIndex,
       episodeTitle: episodeTitle,
       mediaUrl: rawEpisodeUrl,
-      status: DownloadStatus.DOWNLOADING,
+      status: DownloadStatus.QUEUED,
       progress: 0,
       totalBytes: 0,
       receivedBytes: 0,
-      speed: '解析中...'
+      speed: '排队等待...'
     };
 
     this.rawUrlMap.set(taskId, rawEpisodeUrl);
     this.tasks.set(taskId, task);
+    if (this.pendingQueue.indexOf(taskId) < 0) {
+      this.pendingQueue.push(taskId);
+    }
+    RuntimeLogger.getInstance().info('Downloader', `已入队 《${dramaTitle}》 第${episodeIndex}集`);
     this.notifyAndPersist();
-    this.startDownloadWorker(taskId);
+    this.pumpQueue();
+    return true;
+  }
+
+  private pumpQueue(): void {
+    while (this.activeWorkerIds.size < MAX_CONCURRENT_DOWNLOADS && this.pendingQueue.length > 0) {
+      const nextId = this.pendingQueue.shift() || '';
+      if (!nextId) continue;
+      if (this.activeWorkerIds.has(nextId)) continue;
+      const task = this.tasks.get(nextId);
+      if (!task || task.status !== DownloadStatus.QUEUED) continue;
+
+      task.status = DownloadStatus.DOWNLOADING;
+      task.speed = '解析中...';
+      this.activeWorkerIds.add(nextId);
+      this.notify();
+      this.startDownloadWorker(nextId).finally(() => {
+        this.activeWorkerIds.delete(nextId);
+        this.pumpQueue();
+      });
+    }
   }
 
   private async startDownloadWorker(taskId: string): Promise<void> {
@@ -246,6 +316,7 @@ export class DownloadManager {
       task.speed = `${(totalLen / (1024 * 1024)).toFixed(1)} MB`;
       task.errorMessage = undefined;
       hilog.info(DOMAIN, TAG, 'Download completed: %{public}s (%{public}d bytes)', targetPath, totalLen);
+      RuntimeLogger.getInstance().info('Downloader', `缓存完成 《${task.dramaTitle}》 第${task.episodeIndex}集 (${task.speed})`);
       this.notifyAndPersist();
     } catch (e) {
       this.activeRequests.delete(taskId);
@@ -254,6 +325,7 @@ export class DownloadManager {
         task.status = DownloadStatus.FAILED;
         task.speed = '下载失败';
         task.errorMessage = e instanceof Error ? e.message : '网络异常';
+        RuntimeLogger.getInstance().error('Downloader', `缓存失败 《${task.dramaTitle}》 第${task.episodeIndex}集: ${task.errorMessage}`);
         this.notifyAndPersist();
       }
     }
@@ -326,8 +398,9 @@ export class DownloadManager {
   }
 
   public pause(taskId: string): void {
+    this.pendingQueue = this.pendingQueue.filter((id: string) => id !== taskId);
     const task = this.tasks.get(taskId);
-    if (task && task.status === DownloadStatus.DOWNLOADING) {
+    if (task && (task.status === DownloadStatus.DOWNLOADING || task.status === DownloadStatus.QUEUED)) {
       task.status = DownloadStatus.PAUSED;
       task.speed = '已暂停';
       const active = this.activeRequests.get(taskId);
@@ -347,16 +420,21 @@ export class DownloadManager {
   public resume(taskId: string): void {
     const task = this.tasks.get(taskId);
     if (task && (task.status === DownloadStatus.PAUSED || task.status === DownloadStatus.FAILED)) {
-      task.status = DownloadStatus.DOWNLOADING;
+      task.status = DownloadStatus.QUEUED;
       task.progress = 0;
-      task.speed = '重新连接...';
+      task.speed = '排队等待...';
       task.errorMessage = undefined;
+      if (this.pendingQueue.indexOf(taskId) < 0) {
+        this.pendingQueue.push(taskId);
+      }
       this.notifyAndPersist();
-      this.startDownloadWorker(taskId);
+      this.pumpQueue();
     }
   }
 
   public delete(taskId: string): void {
+    this.pendingQueue = this.pendingQueue.filter((id: string) => id !== taskId);
+    this.activeWorkerIds.delete(taskId);
     const task = this.tasks.get(taskId);
     const active = this.activeRequests.get(taskId);
     if (active) {

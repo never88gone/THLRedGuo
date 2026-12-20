@@ -3,6 +3,8 @@ import promptAction from '@ohos.promptAction';
 import pasteboard from '@ohos.pasteboard';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
+import { RuntimeLogger, RuntimeLogEntry } from '../../core/log/RuntimeLogger';
+import { CoreEngine } from '../../core/engine/CoreEngine';
 
 interface DiaryLogEntry {
   level: string;
@@ -14,38 +16,98 @@ interface DiaryLogEntry {
 @Entry
 @Component
 struct PlaybackDiaryPage {
-  @State logList: DiaryLogEntry[] = [
-    { level: 'INFO', tag: 'StationSource', message: '站源引擎加载成功: hongguo.js (官方规范数据源)', time: '08:30:12' },
-    { level: 'INFO', tag: 'JsSandbox', message: 'CatPawOpen JS 运行时沙箱初始化完毕，版本 v1.1.0-dev.22', time: '08:30:13' },
-    { level: 'INFO', tag: 'Network', message: '官方短剧聚合 API 请求成功 (HTTP 200 OK，耗时 54ms)', time: '08:30:14' },
-    { level: 'INFO', tag: 'CencDemux', message: 'MP4 容器解析就绪，识别 CENC senc 样本加密索引 (AES-128-CTR)', time: '08:30:15' },
-    { level: 'INFO', tag: 'CryptoEngine', message: '端侧对称密码硬件加速解密器启动，逐块解密就绪', time: '08:30:16' },
-    { level: 'INFO', tag: 'PlayerCore', message: 'AVPlayer 硬件渲染管线绑定 XComponent Surface', time: '08:30:17' },
-    { level: 'INFO', tag: 'PlayerCore', message: '播放器状态机流转: initialized -> prepared -> playing', time: '08:30:18' },
-    { level: 'INFO', tag: 'Playback', message: '自适应画质 1080P@60fps 起播秒开成功，首帧耗时 180ms', time: '08:30:19' }
-  ];
+  @State logList: DiaryLogEntry[] = [];
+  @State filterMode: number = 0; // 0: 全部, 1: 警告与错误, 2: 网络请求
+  @State runtimeReady: boolean = false;
+  @State spiderVersion: string = '';
+
+  aboutToAppear(): void {
+    this.loadLogs();
+  }
+
+  onPageShow(): void {
+    this.loadLogs();
+  }
+
+  private formatClock(ts: number): string {
+    const d = new Date(ts > 0 ? ts : Date.now());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  private simplifyUrl(raw: string): string {
+    if (!raw) return '';
+    const qIdx = raw.indexOf('?');
+    const base = qIdx >= 0 ? raw.substring(0, qIdx) : raw;
+    return base.length > 72 ? base.substring(0, 72) + '...' : base;
+  }
+
+  private loadLogs(): void {
+    const engine = CoreEngine.getInstance();
+    this.runtimeReady = engine.isRuntimeReady();
+    this.spiderVersion = engine.getSpiderVersion();
+
+    const combined: DiaryLogEntry[] = [];
+    const runtimeLogs: RuntimeLogEntry[] = RuntimeLogger.getInstance().getLogs();
+    for (let i = 0; i < runtimeLogs.length; i++) {
+      const r = runtimeLogs[i];
+      if (this.filterMode === 1 && r.level !== 'WARN' && r.level !== 'ERROR') continue;
+      if (this.filterMode === 2) continue;
+      combined.push({
+        level: r.level,
+        tag: r.tag,
+        message: r.message,
+        time: r.time
+      });
+    }
+
+    if (this.filterMode === 0 || this.filterMode === 2) {
+      const netLogs = engine.getNetworkDiagnostics();
+      for (let i = netLogs.length - 1; i >= 0; i--) {
+        const n = netLogs[i];
+        combined.push({
+          level: n.ok ? 'INFO' : 'WARN',
+          tag: 'Network',
+          message: `${n.method} HTTP ${n.status} (${n.durationMs}ms) ${this.simplifyUrl(n.url)}${n.error ? ' · ' + n.error : ''}`,
+          time: this.formatClock(n.time)
+        });
+      }
+    }
+
+    if (combined.length === 0) {
+      combined.push({
+        level: 'INFO',
+        tag: 'JsSandbox',
+        message: `站源引擎状态：${this.runtimeReady ? '已就绪' : '初始化中'} · hongguo.js v${this.spiderVersion}`,
+        time: this.formatClock(Date.now())
+      });
+    }
+
+    this.logList = combined;
+  }
 
   private copyAllLogs(): void {
-    const text = this.logList.map(item => `[${item.time}] [${item.level}] [${item.tag}] ${item.message}`).join('\n');
+    const text = this.logList.map((item: DiaryLogEntry) => `[${item.time}] [${item.level}] [${item.tag}] ${item.message}`).join('\n');
     try {
       const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
       pasteboard.getSystemPasteboard().setDataSync(pasteData);
-      promptAction.showToast({ message: '已复制全部诊断轨迹到剪贴板' });
+      promptAction.showToast({ message: `已复制 ${this.logList.length} 条诊断日志到剪贴板` });
     } catch (_) {
       promptAction.showToast({ message: '复制日志失败' });
     }
   }
 
   private clearLogs(): void {
-    this.logList = [
-      { level: 'INFO', tag: 'Diary', message: '日志已重置，正在监听后续播放器解码与流媒体交互...', time: '08:35:00' }
-    ];
+    RuntimeLogger.getInstance().clearLogs();
+    RuntimeLogger.getInstance().info('Diary', '用户已手动清空运行日志，继续监听实时播放与解析轨迹');
+    this.loadLogs();
     promptAction.showToast({ message: '日记已清空' });
   }
 
   build() {
     Column() {
-      // 顶部导航栏
       Row() {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_arrow_back'))
@@ -68,6 +130,19 @@ struct PlaybackDiaryPage {
 
         Blank()
 
+        Button('刷新')
+          .fontSize(12)
+          .fontColor(AppColors.textPrimary)
+          .backgroundColor(AppColors.whiteAlpha10)
+          .borderRadius(14)
+          .height(28)
+          .padding({ left: 12, right: 12 })
+          .margin({ right: 8 })
+          .onClick(() => {
+            this.loadLogs();
+            promptAction.showToast({ message: '日志已刷新' });
+          })
+
         Button('复制')
           .fontSize(12)
           .fontColor(AppColors.white)
@@ -82,34 +157,70 @@ struct PlaybackDiaryPage {
       .width('100%')
       .padding({ left: 16, right: 16, top: 38, bottom: 12 })
 
-      // 诊断概览卡片
       Column({ space: 8 }) {
         Row() {
-          Text('内核诊断追踪')
+          Text('内核实时诊断追踪')
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
             .fontColor(AppColors.textPrimary)
 
           Blank()
 
-          Text('● 运行正常')
+          Text(this.runtimeReady ? `● 沙箱就绪 · v${this.spiderVersion}` : '● 初始化中')
             .fontSize(12)
-            .fontColor(AppColors.success)
+            .fontColor(this.runtimeReady ? AppColors.success : AppColors.warning)
         }
         .width('100%')
 
-        Text('记录视频起播、CENC 逐帧硬解密、JS 站源沙箱及 AVPlayer 底层渲染管线流转轨迹。')
+        Text('实时采集 JS 站源解析、CENC AES-128-CTR 解密、AVPlayer 渲染管线及下载器轨迹。')
           .fontSize(12)
           .fontColor(AppColors.textSecondary)
           .lineHeight(17)
+
+        Row({ space: 8 }) {
+          Button('全部日志')
+            .fontSize(11)
+            .height(26)
+            .borderRadius(13)
+            .fontColor(this.filterMode === 0 ? AppColors.white : AppColors.textSecondary)
+            .backgroundColor(this.filterMode === 0 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .onClick(() => {
+              this.filterMode = 0;
+              this.loadLogs();
+            })
+
+          Button('警告 / 错误')
+            .fontSize(11)
+            .height(26)
+            .borderRadius(13)
+            .fontColor(this.filterMode === 1 ? AppColors.white : AppColors.textSecondary)
+            .backgroundColor(this.filterMode === 1 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .onClick(() => {
+              this.filterMode = 1;
+              this.loadLogs();
+            })
+
+          Button('网络请求')
+            .fontSize(11)
+            .height(26)
+            .borderRadius(13)
+            .fontColor(this.filterMode === 2 ? AppColors.white : AppColors.textSecondary)
+            .backgroundColor(this.filterMode === 2 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .onClick(() => {
+              this.filterMode = 2;
+              this.loadLogs();
+            })
+        }
+        .width('100%')
+        .margin({ top: 4 })
       }
       .width('100%')
       .padding(AppDimensions.paddingMd)
       .backgroundColor(AppColors.bgCard)
       .margin({ left: 16, right: 16, bottom: 12 })
       .borderRadius(AppDimensions.radiusMd)
+      .alignItems(HorizontalAlign.Start)
 
-      // 实时日志流列表
       Scroll() {
         Column({ space: 8 }) {
           ForEach(this.logList, (log: DiaryLogEntry, index: number) => {
@@ -118,7 +229,7 @@ struct PlaybackDiaryPage {
                 Text(`[${log.level}]`)
                   .fontSize(11)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor(log.level === 'WARN' ? AppColors.warning : AppColors.hongguoRed)
+                  .fontColor(log.level === 'ERROR' ? AppColors.error : (log.level === 'WARN' ? AppColors.warning : AppColors.hongguoRed))
 
                 Text(`[${log.tag}]`)
                   .fontSize(11)
@@ -144,7 +255,7 @@ struct PlaybackDiaryPage {
             .backgroundColor(AppColors.bgCard)
             .borderRadius(AppDimensions.radiusSm)
             .alignItems(HorizontalAlign.Start)
-          }, (log: DiaryLogEntry, index: number) => `${index}_${log.time}`)
+          }, (log: DiaryLogEntry, index: number) => `${index}_${log.time}_${log.tag}`)
 
           Row() {
             Blank()
@@ -167,6 +278,7 @@ struct PlaybackDiaryPage {
         }
         .padding({ left: 16, right: 16, bottom: 30 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

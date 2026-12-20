@@ -30,54 +30,96 @@ struct PlaybackSettingsPage {
   }
 
   private cloneWithQuality(q: number): PlaybackPreferences {
-    return {
-      speed: this.prefs.speed,
-      quality: q,
-      autoAdvance: this.prefs.autoAdvance,
-      pictureInPicture: this.prefs.pictureInPicture,
-      danmaku: this.prefs.danmaku,
-      hardwareDecode: this.prefs.hardwareDecode,
-      fillStyle: this.prefs.fillStyle,
-      backgroundAudio: this.prefs.backgroundAudio,
-      episodeTransition: this.prefs.episodeTransition,
-      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
-      displayMode: this.prefs.displayMode,
-      themeMode: this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    next.quality = q;
+    next.sourceUpdatedAt = Date.now();
+    return next;
   }
 
   private cloneWithSpeed(s: number): PlaybackPreferences {
-    return {
-      speed: s,
-      quality: this.prefs.quality,
-      autoAdvance: this.prefs.autoAdvance,
-      pictureInPicture: this.prefs.pictureInPicture,
-      danmaku: this.prefs.danmaku,
-      hardwareDecode: this.prefs.hardwareDecode,
-      fillStyle: this.prefs.fillStyle,
-      backgroundAudio: this.prefs.backgroundAudio,
-      episodeTransition: this.prefs.episodeTransition,
-      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
-      displayMode: this.prefs.displayMode,
-      themeMode: this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    next.speed = s;
+    next.sourceUpdatedAt = Date.now();
+    return next;
   }
 
   private cloneWithFlag(field: string, val: boolean): PlaybackPreferences {
-    return {
-      speed: this.prefs.speed,
-      quality: this.prefs.quality,
-      autoAdvance: field === 'autoAdvance' ? val : this.prefs.autoAdvance,
-      pictureInPicture: field === 'pictureInPicture' ? val : this.prefs.pictureInPicture,
-      danmaku: field === 'danmaku' ? val : this.prefs.danmaku,
-      hardwareDecode: field === 'hardwareDecode' ? val : this.prefs.hardwareDecode,
-      fillStyle: this.prefs.fillStyle,
-      backgroundAudio: field === 'backgroundAudio' ? val : this.prefs.backgroundAudio,
-      episodeTransition: field === 'episodeTransition' ? val : this.prefs.episodeTransition,
-      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
-      displayMode: this.prefs.displayMode,
-      themeMode: this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    if (field === 'autoAdvance') next.autoAdvance = val;
+    if (field === 'pictureInPicture') next.pictureInPicture = val;
+    if (field === 'danmaku') next.danmaku = val;
+    if (field === 'hardwareDecode') next.hardwareDecode = val;
+    if (field === 'backgroundAudio') next.backgroundAudio = val;
+    if (field === 'episodeTransition') next.episodeTransition = val;
+    if (field === 'verticalEpisodeSwipe') next.verticalEpisodeSwipe = val;
+    if (field === 'quietEpisodeAdvance') next.quietEpisodeAdvance = val;
+    next.sourceUpdatedAt = Date.now();
+    return next;
+  }
+
+  private chooseDanmakuOpacity(): void {
+    promptAction.showActionMenu({
+      title: '弹幕透明度',
+      buttons: [
+        { text: '50% (柔和)', color: AppColors.textPrimary },
+        { text: '75% (推荐)', color: AppColors.textPrimary },
+        { text: '85% (清晰)', color: AppColors.textPrimary },
+        { text: '100% (不透明)', color: AppColors.textPrimary }
+      ]
+    }, (err, data) => {
+      if (!err) {
+        const vals = [0.5, 0.75, 0.85, 1.0];
+        const next = LocalStore.getInstance().getPlaybackPreferences();
+        next.danmakuOpacity = vals[data.index];
+        next.sourceUpdatedAt = Date.now();
+        this.updatePrefs(next);
+      }
+    });
+  }
+
+  private chooseDanmakuSize(): void {
+    promptAction.showActionMenu({
+      title: '弹幕字号',
+      buttons: [
+        { text: '小号 (12px)', color: AppColors.textPrimary },
+        { text: '标准 (14px)', color: AppColors.textPrimary },
+        { text: '大号 (16px)', color: AppColors.textPrimary },
+        { text: '特大 (18px)', color: AppColors.textPrimary }
+      ]
+    }, (err, data) => {
+      if (!err) {
+        const vals = [12, 14, 16, 18];
+        const next = LocalStore.getInstance().getPlaybackPreferences();
+        next.danmakuFontSize = vals[data.index];
+        next.sourceUpdatedAt = Date.now();
+        this.updatePrefs(next);
+      }
+    });
+  }
+
+  private chooseDanmakuArea(): void {
+    promptAction.showActionMenu({
+      title: '弹幕显示区域',
+      buttons: [
+        { text: '顶部 1/3', color: AppColors.textPrimary },
+        { text: '半屏 (推荐)', color: AppColors.textPrimary },
+        { text: '全屏区域', color: AppColors.textPrimary }
+      ]
+    }, (err, data) => {
+      if (!err) {
+        const vals = [0.35, 0.55, 0.9];
+        const next = LocalStore.getInstance().getPlaybackPreferences();
+        next.danmakuAreaRatio = vals[data.index];
+        next.sourceUpdatedAt = Date.now();
+        this.updatePrefs(next);
+      }
+    });
+  }
+
+  private getDanmakuAreaLabel(): string {
+    if (this.prefs.danmakuAreaRatio <= 0.4) return '顶部 1/3';
+    if (this.prefs.danmakuAreaRatio >= 0.8) return '全屏区域';
+    return '半屏';
   }
 
   private chooseQuality(): void {
@@ -255,6 +297,36 @@ struct PlaybackSettingsPage {
 
             Row() {
               Column({ space: 4 }) {
+                Text('推荐/播放页上下滑动切集').fontSize(15).fontColor(AppColors.textPrimary)
+                Text('关闭后可锁定当前剧集，防止误滑切换下一集').fontSize(12).fontColor(AppColors.textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.prefs.verticalEpisodeSwipe })
+                .selectedColor(AppColors.hongguoRed)
+                .onChange((isOn: boolean) => this.updatePrefs(this.cloneWithFlag('verticalEpisodeSwipe', isOn)))
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+
+            Row() {
+              Column({ space: 4 }) {
+                Text('静默连播下一集').fontSize(15).fontColor(AppColors.textPrimary)
+                Text('自动连播切换时不弹出轻提示，减少遮挡').fontSize(12).fontColor(AppColors.textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.prefs.quietEpisodeAdvance })
+                .selectedColor(AppColors.hongguoRed)
+                .onChange((isOn: boolean) => this.updatePrefs(this.cloneWithFlag('quietEpisodeAdvance', isOn)))
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+
+            Row() {
+              Column({ space: 4 }) {
                 Text('切集过渡动效').fontSize(15).fontColor(AppColors.textPrimary)
                 Text('切换选集时启用平滑视觉过渡效果').fontSize(12).fontColor(AppColors.textSecondary)
               }
@@ -283,6 +355,45 @@ struct PlaybackSettingsPage {
             .padding(14)
             .backgroundColor(AppColors.bgCard)
             .borderRadius({ bottomLeft: 12, bottomRight: 12 })
+          }
+          .width('100%')
+
+          Text('弹幕显示样式')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppColors.hongguoRed)
+            .width('100%')
+            .margin({ top: 6 })
+
+          Column({ space: 1 }) {
+            Row() {
+              Text('弹幕透明度').fontSize(15).fontColor(AppColors.textPrimary).layoutWeight(1)
+              Text(`${Math.round(this.prefs.danmakuOpacity * 100)}% ›`).fontSize(13).fontColor(AppColors.textSecondary)
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+            .borderRadius({ topLeft: 12, topRight: 12 })
+            .onClick(() => this.chooseDanmakuOpacity())
+
+            Row() {
+              Text('弹幕字号').fontSize(15).fontColor(AppColors.textPrimary).layoutWeight(1)
+              Text(`${this.prefs.danmakuFontSize}px ›`).fontSize(13).fontColor(AppColors.textSecondary)
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+            .onClick(() => this.chooseDanmakuSize())
+
+            Row() {
+              Text('显示区域').fontSize(15).fontColor(AppColors.textPrimary).layoutWeight(1)
+              Text(`${this.getDanmakuAreaLabel()} ›`).fontSize(13).fontColor(AppColors.textSecondary)
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+            .borderRadius({ bottomLeft: 12, bottomRight: 12 })
+            .onClick(() => this.chooseDanmakuArea())
           }
           .width('100%')
         }

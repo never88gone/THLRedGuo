@@ -88,6 +88,7 @@ export interface CloudWatchEntry {
 
 export interface SubscribeDramaItem {
   id: string;
+  itemId?: string;
   title: string;
   coverUrl: string;
   intro: string;

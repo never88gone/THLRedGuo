@@ -53,39 +53,25 @@ export struct SettingsPage {
   }
 
   private async updateFlag(field: string, value: boolean): Promise<void> {
-    const next: PlaybackPreferences = {
-      speed: this.prefs.speed,
-      quality: this.prefs.quality,
-      autoAdvance: field === 'autoAdvance' ? value : this.prefs.autoAdvance,
-      pictureInPicture: field === 'pictureInPicture' ? value : this.prefs.pictureInPicture,
-      danmaku: field === 'danmaku' ? value : this.prefs.danmaku,
-      hardwareDecode: field === 'hardwareDecode' ? value : this.prefs.hardwareDecode,
-      fillStyle: this.prefs.fillStyle,
-      backgroundAudio: field === 'backgroundAudio' ? value : this.prefs.backgroundAudio,
-      episodeTransition: this.prefs.episodeTransition,
-      wifiOnlyDownload: field === 'wifiOnlyDownload' ? value : this.prefs.wifiOnlyDownload,
-      displayMode: this.prefs.displayMode,
-      themeMode: this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    if (field === 'autoAdvance') next.autoAdvance = value;
+    if (field === 'pictureInPicture') next.pictureInPicture = value;
+    if (field === 'danmaku') next.danmaku = value;
+    if (field === 'hardwareDecode') next.hardwareDecode = value;
+    if (field === 'backgroundAudio') next.backgroundAudio = value;
+    if (field === 'wifiOnlyDownload') next.wifiOnlyDownload = value;
+    if (field === 'verticalEpisodeSwipe') next.verticalEpisodeSwipe = value;
+    if (field === 'quietEpisodeAdvance') next.quietEpisodeAdvance = value;
+    next.sourceUpdatedAt = Date.now();
     this.prefs = next;
     await LocalStore.getInstance().savePlaybackPreferences(next);
   }
 
   private async updateTextPref(field: string, value: string): Promise<void> {
-    const next: PlaybackPreferences = {
-      speed: this.prefs.speed,
-      quality: this.prefs.quality,
-      autoAdvance: this.prefs.autoAdvance,
-      pictureInPicture: this.prefs.pictureInPicture,
-      danmaku: this.prefs.danmaku,
-      hardwareDecode: this.prefs.hardwareDecode,
-      fillStyle: this.prefs.fillStyle,
-      backgroundAudio: this.prefs.backgroundAudio,
-      episodeTransition: this.prefs.episodeTransition,
-      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
-      displayMode: field === 'displayMode' ? value : this.prefs.displayMode,
-      themeMode: field === 'themeMode' ? value : this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    if (field === 'displayMode') next.displayMode = value;
+    if (field === 'themeMode') next.themeMode = value;
+    next.sourceUpdatedAt = Date.now();
     this.prefs = next;
     await LocalStore.getInstance().savePlaybackPreferences(next);
   }

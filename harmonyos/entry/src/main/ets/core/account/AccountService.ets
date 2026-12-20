@@ -491,9 +491,15 @@ export class AccountService {
     return await CoreEngine.getInstance().getSubscribeList(offset, count);
   }
 
-  public async setSubscribe(seriesId: string, contentType: number, itemType: number, subscribe: boolean): Promise<boolean> {
+  public async setSubscribe(
+    seriesId: string,
+    contentType: number,
+    itemType: number,
+    subscribe: boolean,
+    itemId: string = ''
+  ): Promise<boolean> {
     await LocalStore.getInstance().setLocallySubscribed(seriesId, subscribe);
     if (!this.currentUser.isLoggedIn) return true;
-    return await CoreEngine.getInstance().setSubscribe(seriesId, contentType, itemType, subscribe);
+    return await CoreEngine.getInstance().setSubscribe(seriesId, contentType, itemType, subscribe, itemId);
   }
 }

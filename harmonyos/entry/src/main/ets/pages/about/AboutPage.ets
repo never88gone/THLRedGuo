@@ -188,6 +188,7 @@ struct AboutPage {
         }
         .padding({ left: 16, right: 16, top: 4, bottom: 40 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

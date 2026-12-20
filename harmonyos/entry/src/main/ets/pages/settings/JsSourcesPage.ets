@@ -2,6 +2,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
+import { CoreEngine } from '../../core/engine/CoreEngine';
 
 interface JsSourcePlugin {
   id: string;
@@ -10,26 +11,54 @@ interface JsSourcePlugin {
   version: string;
   status: string;
   isOfficial: boolean;
+  isReady: boolean;
   desc: string;
+  features: string[];
 }
 
 @Entry
 @Component
 struct JsSourcesPage {
-  @State sources: JsSourcePlugin[] = [
-    {
-      id: 'hongguo',
-      name: '官方免费短剧',
-      file: 'hongguo.js',
-      version: 'v1.1.0-dev.22',
-      status: '已激活 · 正在使用',
-      isOfficial: true,
-      desc: '官方规范短剧数据源，支持全网热门短剧搜索、分类筛选、选集播放与 1080P 超清直链解析。'
-    }
-  ];
+  @State sources: JsSourcePlugin[] = [];
+  @State isReloading: boolean = false;
 
-  private reloadSandbox(): void {
-    promptAction.showToast({ message: '已重新加载并扫描端侧 JS 数据源沙箱' });
+  aboutToAppear(): void {
+    this.syncRuntimeInfo();
+  }
+
+  onPageShow(): void {
+    this.syncRuntimeInfo();
+  }
+
+  private syncRuntimeInfo(): void {
+    const engine = CoreEngine.getInstance();
+    const meta = engine.getSpiderMeta();
+    const ready = engine.isRuntimeReady();
+    this.sources = [
+      {
+        id: meta.id || 'hongguo',
+        name: meta.name || '官方免费短剧',
+        file: 'hongguo.js',
+        version: 'v' + (meta.version || engine.getSpiderVersion()),
+        status: ready ? '已激活 · 正在使用' : '等待初始化',
+        isOfficial: true,
+        isReady: ready,
+        desc: meta.description || '官方规范短剧数据源，支持全网热门短剧搜索、分类筛选、选集播放与 1080P 超清直链解析。',
+        features: meta.features
+      }
+    ];
+  }
+
+  private async reloadSandbox(): Promise<void> {
+    if (this.isReloading) return;
+    this.isReloading = true;
+    try {
+      const ok = await CoreEngine.getInstance().reloadSpider();
+      this.syncRuntimeInfo();
+      promptAction.showToast({ message: ok ? '已重载端侧 JS 数据源沙箱并刷新会话' : '沙箱重载未就绪，请检查日志' });
+    } finally {
+      this.isReloading = false;
+    }
   }
 
   @Builder
@@ -62,10 +91,10 @@ struct JsSourcesPage {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Text('✓ ' + plugin.status)
+        Text((plugin.isReady ? '✓ ' : '• ') + plugin.status)
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
-          .fontColor(AppColors.success)
+          .fontColor(plugin.isReady ? AppColors.success : AppColors.warning)
           .backgroundColor(AppColors.whiteAlpha10)
           .borderRadius(8)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
@@ -81,16 +110,24 @@ struct JsSourcesPage {
         .fontColor(AppColors.textSecondary)
         .lineHeight(19)
 
+      if (plugin.features.length > 0) {
+        Text(`支持能力 (${plugin.features.length}): ${plugin.features.join(' · ')}`)
+          .fontSize(11.5)
+          .fontColor(AppColors.textMuted)
+          .lineHeight(17)
+      }
+
       Row() {
         Blank()
 
-        Button('重载插件')
+        Button(this.isReloading ? '重载中...' : '重载插件')
           .fontSize(12)
           .fontColor(AppColors.textPrimary)
           .backgroundColor(AppColors.whiteAlpha10)
           .borderRadius(14)
           .height(28)
           .padding({ left: 14, right: 14 })
+          .enabled(!this.isReloading)
           .onClick(() => {
             this.reloadSandbox();
           })
@@ -101,11 +138,11 @@ struct JsSourcesPage {
     .padding(AppDimensions.paddingMd)
     .backgroundColor(AppColors.bgCard)
     .borderRadius(AppDimensions.radiusMd)
+    .alignItems(HorizontalAlign.Start)
   }
 
   build() {
     Column() {
-      // 顶部导航栏
       Row() {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_arrow_back'))
@@ -131,10 +168,8 @@ struct JsSourcesPage {
       .width('100%')
       .padding({ left: 16, right: 16, top: 38, bottom: 12 })
 
-      // 内容列表
       Scroll() {
         Column({ space: 16 }) {
-          // 1. 开源合规与沙箱红线说明
           Column({ space: 8 }) {
             Text('开源合规与沙箱隔离')
               .fontSize(15)
@@ -152,12 +187,10 @@ struct JsSourcesPage {
           .borderRadius(AppDimensions.radiusMd)
           .alignItems(HorizontalAlign.Start)
 
-          // 2. 插件列表
           ForEach(this.sources, (plugin: JsSourcePlugin) => {
             this.PluginCard(plugin);
-          }, (plugin: JsSourcePlugin) => plugin.id)
+          }, (plugin: JsSourcePlugin) => `${plugin.id}_${plugin.version}_${plugin.isReady}`)
 
-          // 3. 沙箱环境指标
           Column({ space: 8 }) {
             Text('运行时沙箱指标')
               .fontSize(15)
@@ -166,7 +199,7 @@ struct JsSourcesPage {
 
             Text('• 运行时核心：CatPawOpen Spider Core Specification\n' +
                  '• 执行模式：HarmonyOS NEXT 端侧独立无网络代理沙箱\n' +
-                 '• 安全策略：防篡改哈希绑定，仅调度合规数据源\n' +
+                 '• 安全策略：防篡改签名校验，仅调度官方规范数据源\n' +
                  '• 视频解密协议：CENC AES-128-CTR 逐块硬解密')
               .fontSize(12)
               .fontColor(AppColors.textSecondary)
@@ -180,6 +213,7 @@ struct JsSourcesPage {
         }
         .padding({ left: 16, right: 16, top: 4, bottom: 40 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

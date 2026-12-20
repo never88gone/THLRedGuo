@@ -9,6 +9,7 @@ import { LocalStore } from '../../core/store/LocalStore';
 import { HomeAppBarView } from './components/HomeAppBarView';
 import { HomeSearchBarView } from './components/HomeSearchBarView';
 import { HomeDramaCardView } from './components/HomeDramaCardView';
+import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
 
 const TAG = 'HomePage';
 const DOMAIN = 0x0000;
@@ -275,14 +276,8 @@ export struct HomePage {
       }
 
       if (this.isLoading) {
-        Column({ space: 12 }) {
-          LoadingProgress()
-            .width(44)
-            .height(44)
-            .color(AppColors.hongguoRed)
-          Text('正在加载短剧列表...')
-            .fontSize(12)
-            .fontColor(AppColors.textSecondary)
+        Column() {
+          TanghuluLoadingView({ label: '正在加载短剧列表...' })
         }
         .width('100%')
         .layoutWeight(1)

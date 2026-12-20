@@ -11,7 +11,7 @@ import {
   SubscribePageResult,
   SocialDetailResult
 } from '../../models/Account';
-import { CatPawJsRuntime, NetworkDiagnosticLog } from '../js/CatPawJsRuntime';
+import { CatPawJsRuntime, NetworkDiagnosticLog, SpiderMetaInfo } from '../js/CatPawJsRuntime';
 import { CoverCacheService } from '../js/CoverCacheService';
 
 export class CoreEngine {
@@ -27,6 +27,14 @@ export class CoreEngine {
 
   public getSpiderVersion(): string {
     return this.runtime.getVersion();
+  }
+
+  public getSpiderMeta(): SpiderMetaInfo {
+    return this.runtime.getMeta();
+  }
+
+  public async reloadSpider(): Promise<boolean> {
+    return await this.runtime.reload();
   }
 
   public isRuntimeReady(): boolean {
@@ -204,7 +212,13 @@ export class CoreEngine {
     return await this.runtime.getSubscribeList(offset, count);
   }
 
-  public async setSubscribe(seriesId: string, contentType: number, itemType: number, subscribe: boolean): Promise<boolean> {
-    return await this.runtime.setSubscribe(seriesId, contentType, itemType, subscribe);
+  public async setSubscribe(
+    seriesId: string,
+    contentType: number,
+    itemType: number,
+    subscribe: boolean,
+    itemId: string = ''
+  ): Promise<boolean> {
+    return await this.runtime.setSubscribe(seriesId, contentType, itemType, subscribe, itemId);
   }
 }

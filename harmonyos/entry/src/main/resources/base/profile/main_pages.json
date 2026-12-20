@@ -23,6 +23,7 @@
     "pages/settings/SourceDiagnosticsPage",
     "pages/settings/JsSourcesPage",
     "pages/settings/BackupSettingsPage",
+    "pages/settings/WebDavSyncPage",
     "pages/settings/SourceSwitcherPage",
     "pages/privacy/PrivacySettingsPage",
     "pages/anchor/AnchorDetailPage"

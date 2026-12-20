@@ -34,20 +34,9 @@ struct PlayerFillSettingsPage {
 
   private async selectFillStyle(style: PlayerFillStyleType): Promise<void> {
     if (this.prefs.fillStyle === style) return;
-    const next: PlaybackPreferences = {
-      speed: this.prefs.speed,
-      quality: this.prefs.quality,
-      autoAdvance: this.prefs.autoAdvance,
-      pictureInPicture: this.prefs.pictureInPicture,
-      danmaku: this.prefs.danmaku,
-      hardwareDecode: this.prefs.hardwareDecode,
-      fillStyle: style,
-      backgroundAudio: this.prefs.backgroundAudio,
-      episodeTransition: this.prefs.episodeTransition,
-      wifiOnlyDownload: this.prefs.wifiOnlyDownload,
-      displayMode: this.prefs.displayMode,
-      themeMode: this.prefs.themeMode
-    };
+    const next = LocalStore.getInstance().getPlaybackPreferences();
+    next.fillStyle = style;
+    next.sourceUpdatedAt = Date.now();
     this.prefs = next;
     await LocalStore.getInstance().savePlaybackPreferences(next);
     promptAction.showToast({ message: `播放器填充样式已设为：${getFillStyleLabel(style)}` });

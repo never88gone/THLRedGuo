@@ -16,9 +16,12 @@ import {
   SocialEpisodeState
 } from '../../models/Account';
 import { normalizeCoverUrl } from '../../common/CoverUtils';
+import { RuntimeLogger } from '../log/RuntimeLogger';
 import {
   bridgeInit,
   getSpiderVersion,
+  getSpiderMeta,
+  bridgeReload,
   getDiagnosticsLogs,
   setAccountSessionCookie,
   bridgeHome,
@@ -126,6 +129,14 @@ export interface RawRankingResult {
   hasMore: boolean;
 }
 
+export interface SpiderMetaInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  features: string[];
+}
+
 export interface NetworkDiagnosticLog {
   time: number;
   method: string;
@@ -160,16 +171,46 @@ export class CatPawJsRuntime {
       const ok = bridgeInit();
       if (ok) {
         this.isInitialized = true;
+        RuntimeLogger.getInstance().info('JsSandbox', `CatPawOpen 运行时初始化成功，版本 v${getSpiderVersion()}`);
       } else {
         hilog.error(DOMAIN, TAG, 'Failed to initialize hongguo.js in bridge');
+        RuntimeLogger.getInstance().error('JsSandbox', 'hongguo.js 沙箱初始化失败');
       }
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'CatPawJsRuntime init error: %{public}s', JSON.stringify(err));
+      RuntimeLogger.getInstance().error('JsSandbox', `沙箱初始化异常: ${JSON.stringify(err)}`);
     }
   }
 
   public getVersion(): string {
     return getSpiderVersion();
+  }
+
+  public getMeta(): SpiderMetaInfo {
+    const raw = getSpiderMeta() as Record<string, Object>;
+    return {
+      id: String(raw['id'] || 'hongguo'),
+      name: String(raw['name'] || '官方免费短剧'),
+      version: String(raw['version'] || this.getVersion()),
+      description: String(raw['description'] || ''),
+      features: Array.isArray(raw['features']) ? (raw['features'] as string[]).slice() : []
+    };
+  }
+
+  public async reload(): Promise<boolean> {
+    try {
+      const ok = bridgeReload();
+      this.isInitialized = Boolean(ok);
+      if (ok) {
+        RuntimeLogger.getInstance().info('JsSandbox', `JS 站源沙箱已重载，当前版本 v${getSpiderVersion()}`);
+      } else {
+        RuntimeLogger.getInstance().warn('JsSandbox', 'JS 站源沙箱重载返回未就绪');
+      }
+      return this.isInitialized;
+    } catch (err) {
+      RuntimeLogger.getInstance().error('JsSandbox', `JS 站源沙箱重载失败: ${JSON.stringify(err)}`);
+      return false;
+    }
   }
 
   public isReady(): boolean {
@@ -894,6 +935,7 @@ export class CatPawJsRuntime {
           const it = rawItems[i];
           items.push({
             id: String(it['id'] || ''),
+            itemId: String(it['itemId'] || it['id'] || ''),
             title: String(it['title'] || ''),
             coverUrl: normalizeCoverUrl(String(it['cover'] || '')),
             intro: String(it['description'] || ''),
@@ -921,11 +963,31 @@ export class CatPawJsRuntime {
     return { items: [], hasMore: false, nextOffset: 0, onlineTotalCount: 0, offlineTotalCount: 0 };
   }
 
-  public async setSubscribe(seriesId: string, contentType: number, itemType: number, subscribe: boolean): Promise<boolean> {
+  public async setSubscribe(
+    seriesId: string,
+    contentType: number,
+    itemType: number,
+    subscribe: boolean,
+    itemId: string = ''
+  ): Promise<boolean> {
     await this.ensureReady();
     try {
-      const res = (await bridgeSubscribeAction(seriesId, contentType, itemType, subscribe)) as Record<string, Object> | null;
-      return Boolean(res && res['valid'] === true);
+      const res = (await bridgeSubscribeAction(seriesId, contentType, itemType, subscribe, itemId)) as Record<string, Object> | null;
+      if (!res || res['valid'] !== true) {
+        return false;
+      }
+      if (!subscribe && Array.isArray(res['delFailList'])) {
+        const failList = res['delFailList'] as Array<Object>;
+        const cleanSeriesId = seriesId.replace(/^hongguo:/, '');
+        const cleanItemId = itemId.replace(/^hongguo:/, '');
+        for (let i = 0; i < failList.length; i++) {
+          const failed = String(failList[i] || '');
+          if (failed && (failed === cleanSeriesId || (cleanItemId && failed === cleanItemId))) {
+            return false;
+          }
+        }
+      }
+      return true;
     } catch (_) {
       return false;
     }

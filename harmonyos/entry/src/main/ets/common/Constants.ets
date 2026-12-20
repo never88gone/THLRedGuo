@@ -1,7 +1,7 @@
 export class Constants {
   static readonly APP_NAME: string = '糖葫芦Haw';
   static readonly APP_VERSION: string = '1.0.0';
-  static readonly APP_BUILD_NUMBER: string = '263391235';
+  static readonly APP_BUILD_NUMBER: string = '263541052';
   static readonly OFFICIAL_SOURCE_ID: string = 'hongguo';
   static readonly OFFICIAL_SOURCE_NAME: string = '官方免费短剧';
   static readonly HONGGUO_SOURCE_PATH: string = 'sources/hongguo.js';
@@ -16,4 +16,10 @@ export class Constants {
   static readonly KEY_ACTIVE_SOURCE: string = 'active_source';
   static readonly KEY_DOWNLOAD_TASKS: string = 'download_tasks';
   static readonly KEY_LOCAL_SUBSCRIPTIONS: string = 'local_subscriptions';
+  static readonly KEY_DELETED_HISTORY: string = 'deleted_history_tombstones';
+  static readonly KEY_DELETED_FOLLOWS: string = 'deleted_follows_tombstones';
+  static readonly KEY_PRIVACY_LOCK_CONFIG: string = 'privacy_lock_config';
+  static readonly KEY_WEBDAV_CONFIG: string = 'webdav_sync_config';
+  static readonly KEY_WEBDAV_LAST_SYNC: string = 'webdav_last_sync_snapshot';
+  static readonly KEY_BACKUP_META: string = 'local_backup_meta';
 }

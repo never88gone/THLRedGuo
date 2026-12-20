@@ -15,8 +15,19 @@ struct ReleaseNotesPage {
   private readonly releaseHistory: VersionItem[] = [
     {
       version: 'v1.0.0',
-      date: '2026-12-05',
+      date: '2026-12-20',
       badge: '当前最新',
+      highlights: [
+        '新增 WebDAV 跨端双向云同步（PBKDF2-SHA256 + AES-256-GCM 端到端加密与 30 天墓碑合并，兼容 Flutter 版）',
+        '重构备份恢复、数字应用锁（setWindowPrivacyMode 后台隐私遮罩）、实时播放诊断日记与 JS 插件动态重载页',
+        '升级黑曜石红视觉体系与冰糖葫芦串渐亮加载动画，详情页新增离线并发队列与“仅选未缓存”去重保护',
+        '播放器新增左右滑屏快进 HUD、双击播停、横屏片源全屏自动旋屏、弹幕多轨道避让与推荐页上下滑防误触开关'
+      ]
+    },
+    {
+      version: 'v1.0.0',
+      date: '2026-12-05',
+      badge: '核心重构',
       highlights: [
         '同步 JS 运行时二进制 fetch（blob/base64）、cryptoHost.decryptAesCbc 硬件解密、封面钩子与 LRU 磁盘缓存服务',
         '离线下载新增 HLS（.m3u8）主/子清单解析、并发分片拉取、AES-128-CBC 端侧解密与本地无损合并播放支持',
@@ -177,10 +188,11 @@ struct ReleaseNotesPage {
         Column({ space: 16 }) {
           ForEach(this.releaseHistory, (item: VersionItem) => {
             this.VersionCard(item);
-          }, (item: VersionItem) => item.version)
+          }, (item: VersionItem) => `${item.version}_${item.date}`)
         }
         .padding({ left: 16, right: 16, top: 8, bottom: 40 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }

@@ -69,25 +69,102 @@ export struct AccountPage {
     }
   }
 
+  private normalizeDramaId(id: string): string {
+    return String(id || '').replace(/^hongguo:/, '');
+  }
+
+  private getLocalWatchEpisode(dramaId: string): number {
+    const target = this.normalizeDramaId(dramaId);
+    for (let i = 0; i < this.historyList.length; i++) {
+      if (this.normalizeDramaId(this.historyList[i].dramaId) === target) {
+        return this.historyList[i].episodeIndex > 0 ? this.historyList[i].episodeIndex : 0;
+      }
+    }
+    return 0;
+  }
+
+  private mergeCloudHistoryWithLocal(cloud: CloudWatchEntry[], local: WatchHistoryItem[]): CloudWatchEntry[] {
+    const mergedMap: Map<string, CloudWatchEntry> = new Map();
+    for (let i = 0; i < cloud.length; i++) {
+      const c = cloud[i];
+      const key = this.normalizeDramaId(c.dramaId);
+      if (!key) continue;
+      mergedMap.set(key, {
+        dramaId: c.dramaId,
+        dramaTitle: c.dramaTitle,
+        coverUrl: c.coverUrl,
+        episodeIndex: c.episodeIndex,
+        episodes: c.episodes,
+        positionMs: c.positionMs,
+        durationMs: c.durationMs,
+        updatedAt: c.updatedAt
+      });
+    }
+    for (let i = 0; i < local.length; i++) {
+      const l = local[i];
+      const key = this.normalizeDramaId(l.dramaId);
+      if (!key) continue;
+      const existing = mergedMap.get(key);
+      if (!existing) {
+        mergedMap.set(key, {
+          dramaId: l.dramaId,
+          dramaTitle: l.dramaTitle,
+          coverUrl: l.coverUrl,
+          episodeIndex: l.episodeIndex,
+          episodes: 0,
+          positionMs: l.positionMs,
+          durationMs: l.durationMs,
+          updatedAt: l.updatedAt
+        });
+      } else {
+        const useLocalEp = existing.episodeIndex <= 0 || l.updatedAt > existing.updatedAt;
+        mergedMap.set(key, {
+          dramaId: existing.dramaId || l.dramaId,
+          dramaTitle: existing.dramaTitle || l.dramaTitle,
+          coverUrl: existing.coverUrl || l.coverUrl,
+          episodeIndex: useLocalEp && l.episodeIndex > 0 ? l.episodeIndex : existing.episodeIndex,
+          episodes: existing.episodes,
+          positionMs: useLocalEp ? l.positionMs : existing.positionMs,
+          durationMs: useLocalEp ? l.durationMs : existing.durationMs,
+          updatedAt: Math.max(existing.updatedAt || 0, l.updatedAt || 0)
+        });
+      }
+    }
+    return Array.from(mergedMap.values()).sort((a: CloudWatchEntry, b: CloudWatchEntry) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
   async loadActiveTabData(): Promise<void> {
     this.isLoadingTab = true;
     this.errorMessage = '';
     const tab = this.currentTab;
     try {
+      this.historyList = await LocalStore.getInstance().getHistory();
       if (tab === 0) {
-        // 追剧 (如果登录则拉取云端追剧，失败或未登录则展示本地收藏)
+        this.favoriteList = await LocalStore.getInstance().getFavorites();
         if (this.user.isLoggedIn) {
           const cloud = await AccountService.getInstance().getCloudLibrary(false);
-          this.cloudFavorites = cloud;
+          const enriched: CloudWatchEntry[] = [];
+          for (let i = 0; i < cloud.length; i++) {
+            const c = cloud[i];
+            const localEp = this.getLocalWatchEpisode(c.dramaId);
+            enriched.push({
+              dramaId: c.dramaId,
+              dramaTitle: c.dramaTitle,
+              coverUrl: c.coverUrl,
+              episodeIndex: c.episodeIndex > 0 ? c.episodeIndex : localEp,
+              episodes: c.episodes,
+              positionMs: c.positionMs,
+              durationMs: c.durationMs,
+              updatedAt: c.updatedAt
+            });
+          }
+          this.cloudFavorites = enriched;
         }
-        this.favoriteList = await LocalStore.getInstance().getFavorites();
       } else if (tab === 1) {
-        // 历史记录 (如果登录则拉取云端历史记录，失败或未登录则展示本地历史)
         if (this.user.isLoggedIn) {
           const cloud = await AccountService.getInstance().getCloudLibrary(true);
-          this.cloudHistory = cloud;
+          this.cloudHistory = this.mergeCloudHistoryWithLocal(cloud, this.historyList);
         }
-        this.historyList = await LocalStore.getInstance().getHistory();
       } else if (tab === 2 && this.user.isLoggedIn) {
         // 点赞视频
         const page = await AccountService.getInstance().getLikedVideos(0, 30);
@@ -475,7 +552,7 @@ export struct AccountPage {
                     .margin({ top: 5, bottom: 2 })
                     .width('100%')
 
-                  Text('账号追剧')
+                  Text(entry.episodeIndex > 0 ? `看到第 ${entry.episodeIndex} 集` : '账号追剧')
                     .fontSize(10.5)
                     .fontColor(AppColors.hongguoRed)
                     .width('100%')
@@ -529,9 +606,9 @@ export struct AccountPage {
                     .width('100%')
 
                   Row() {
-                    Text('连载中')
+                    Text(this.getLocalWatchEpisode(drama.id) > 0 ? `看到第 ${this.getLocalWatchEpisode(drama.id)} 集` : '已收藏')
                       .fontSize(10.5)
-                      .fontColor(AppColors.textSecondary)
+                      .fontColor(this.getLocalWatchEpisode(drama.id) > 0 ? AppColors.hongguoRed : AppColors.textSecondary)
                       .layoutWeight(1)
 
                     Text('取消')
@@ -589,7 +666,7 @@ export struct AccountPage {
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
 
-                    Text(`第 ${entry.episodeIndex} 集`)
+                    Text(`第 ${entry.episodeIndex > 0 ? entry.episodeIndex : 1} 集`)
                       .fontSize(9.5)
                       .fontColor(AppColors.white)
                       .padding({ left: 5, right: 5, top: 2, bottom: 2 })

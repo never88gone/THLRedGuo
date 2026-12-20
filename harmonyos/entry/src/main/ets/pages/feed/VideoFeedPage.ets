@@ -4,11 +4,13 @@ import hilog from '@ohos.hilog';
 import { AppColors } from '../../common/AppColors';
 import { DramaItem, DramaDetail } from '../../models/Drama';
 import { PlaybackState, DanmakuItem } from '../../models/Episode';
+import { PlaybackPreferences } from '../../models/Preferences';
 import { PlayerController } from '../../core/player/PlayerController';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
 import { DanmakuOverlayView } from '../player/components/DanmakuOverlayView';
+import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
 
 const TAG = 'VideoFeedPage';
 const DOMAIN = 0x0000;
@@ -34,6 +36,10 @@ export struct VideoFeedPage {
   @State showPauseIcon: boolean = false;
   @State chromeVisible: boolean = true;
   @State danmakuEnabled: boolean = true;
+  @State danmakuOpacity: number = 0.85;
+  @State danmakuFontSize: number = 14;
+  @State danmakuAreaRatio: number = 0.55;
+  @State verticalEpisodeSwipe: boolean = true;
   @State danmakuItems: DanmakuItem[] = [];
 
   private swiperController: SwiperController = new SwiperController();
@@ -44,18 +50,33 @@ export struct VideoFeedPage {
   private loadingDramaId: string = '';
   private currentDanmakuId: string = '';
   private loadedDanmakuBuckets: Set<number> = new Set();
+  private danmakuRetries: Map<number, number> = new Map();
   private feedPage: number = 1;
   private hideChromeTimer: number = -1;
+  private prefsListener = (prefs: PlaybackPreferences) => {
+    this.danmakuEnabled = prefs.danmaku;
+    this.danmakuOpacity = prefs.danmakuOpacity;
+    this.danmakuFontSize = prefs.danmakuFontSize;
+    this.danmakuAreaRatio = prefs.danmakuAreaRatio;
+    this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
+    this.playerController.setSpeed(prefs.speed);
+  };
 
   aboutToAppear(): void {
     const prefs = LocalStore.getInstance().getPlaybackPreferences();
     this.danmakuEnabled = prefs.danmaku;
+    this.danmakuOpacity = prefs.danmakuOpacity;
+    this.danmakuFontSize = prefs.danmakuFontSize;
+    this.danmakuAreaRatio = prefs.danmakuAreaRatio;
+    this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
+    LocalStore.getInstance().addPreferencesListener(this.prefsListener);
     this.initPlayer();
     this.loadFeed();
   }
 
   aboutToDisappear(): void {
     this.clearHideTimer();
+    LocalStore.getInstance().removePreferencesListener(this.prefsListener);
     this.playerController.release();
   }
 
@@ -145,9 +166,25 @@ export struct VideoFeedPage {
     const bucket = Math.floor(posMs / 30000) * 30000;
     if (this.loadedDanmakuBuckets.has(bucket) || bucket >= durMs) return;
     this.loadedDanmakuBuckets.add(bucket);
-    const res = await CoreEngine.getInstance().getDanmaku(this.currentDanmakuId, bucket, durMs);
-    if (res.items.length > 0) {
-      this.danmakuItems = this.danmakuItems.concat(res.items);
+    try {
+      const res = await CoreEngine.getInstance().getDanmaku(this.currentDanmakuId, bucket, durMs);
+      if (res.items.length > 0) {
+        const existing = new Set(this.danmakuItems.map((d: DanmakuItem) => d.id));
+        const merged = this.danmakuItems.slice();
+        for (let i = 0; i < res.items.length; i++) {
+          if (!existing.has(res.items[i].id)) {
+            merged.push(res.items[i]);
+          }
+        }
+        merged.sort((a: DanmakuItem, b: DanmakuItem) => a.timeMs - b.timeMs);
+        this.danmakuItems = merged;
+      }
+    } catch (_) {
+      const attempts = (this.danmakuRetries.get(bucket) || 0) + 1;
+      if (attempts < 2) {
+        this.danmakuRetries.set(bucket, attempts);
+        this.loadedDanmakuBuckets.delete(bucket);
+      }
     }
   }
 
@@ -234,6 +271,7 @@ export struct VideoFeedPage {
     this.danmakuItems = [];
     this.currentDanmakuId = '';
     this.loadedDanmakuBuckets.clear();
+    this.danmakuRetries.clear();
 
     try {
       const detail: DramaDetail | null = await CoreEngine.getInstance().getDramaDetail(drama.id);
@@ -342,14 +380,8 @@ export struct VideoFeedPage {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.isLoading && this.feedItems.length === 0) {
-        Column({ space: 12 }) {
-          LoadingProgress()
-            .width(48)
-            .height(48)
-            .color(AppColors.hongguoRed)
-          Text('正在加载精选短剧视频...')
-            .fontSize(13)
-            .fontColor(AppColors.textSecondary)
+        Column() {
+          TanghuluLoadingView({ label: '正在加载精选短剧视频...' })
         }
         .justifyContent(FlexAlign.Center)
       } else {
@@ -382,7 +414,10 @@ export struct VideoFeedPage {
                   DanmakuOverlayView({
                     isDanmakuEnabled: this.danmakuEnabled,
                     currentPositionMs: this.progressMs,
-                    items: this.danmakuItems
+                    items: this.danmakuItems,
+                    danmakuOpacity: this.danmakuOpacity,
+                    danmakuFontSize: this.danmakuFontSize,
+                    danmakuAreaRatio: this.danmakuAreaRatio
                   })
                 }
                 .width('100%')
@@ -625,6 +660,7 @@ export struct VideoFeedPage {
           }, (drama: DramaItem) => drama.id)
         }
         .vertical(true)
+        .disableSwipe(!this.verticalEpisodeSwipe)
         .indicator(false)
         .loop(false)
         .width('100%')

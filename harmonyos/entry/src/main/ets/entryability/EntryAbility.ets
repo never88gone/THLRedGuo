@@ -7,6 +7,7 @@ import { LocalStore } from '../core/store/LocalStore';
 import { CatPawJsRuntime } from '../core/js/CatPawJsRuntime';
 import { AccountService } from '../core/account/AccountService';
 import { DownloadManager } from '../core/download/DownloadManager';
+import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
 import { AppColors } from '../common/AppColors';
 
 const TAG = 'EntryAbility';
@@ -21,6 +22,7 @@ export default class EntryAbility extends UIAbility {
 
   private async bootstrapServices(): Promise<void> {
     await LocalStore.getInstance().init(this.context);
+    await PrivacyLockService.getInstance().init();
     await CatPawJsRuntime.getInstance().init(this.context);
     await AccountService.getInstance().restoreSession();
     await DownloadManager.getInstance().init();
@@ -34,6 +36,7 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
     try {
       const windowClass = windowStage.getMainWindowSync();
+      PrivacyLockService.getInstance().setMainWindow(windowClass);
       try {
         windowClass.setWindowLayoutFullScreen(true);
       } catch (_) {}
@@ -66,5 +69,6 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     hilog.info(DOMAIN, TAG, 'Ability onBackground');
     AppStorage.setOrCreate('isAppForeground', false);
+    PrivacyLockService.getInstance().handleAppBackground();
   }
 }

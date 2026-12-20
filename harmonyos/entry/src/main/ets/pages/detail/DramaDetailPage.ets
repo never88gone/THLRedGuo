@@ -8,6 +8,7 @@ import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore, WatchHistoryItem } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
 import { DownloadManager } from '../../core/download/DownloadManager';
+import { DownloadStatus, DownloadTask } from '../../models/Download';
 
 const EP_PAGE_SIZE = 30;
 
@@ -34,6 +35,11 @@ struct DramaDetailPage {
   @State episodePage: number = 0;
   @State showDownloadPicker: boolean = false;
   @State selectedDownloadEps: number[] = [];
+  @State downloadStatusMap: Record<string, number> = {};
+
+  private downloadListener = (_tasks: DownloadTask[]) => {
+    this.syncDownloadStatuses();
+  };
 
   aboutToAppear(): void {
     const params = router.getParams() as Record<string, Object>;
@@ -47,7 +53,44 @@ struct DramaDetailPage {
       this.contentType = Number(params['contentType'] || 0);
       this.itemType = Number(params['itemType'] || 1);
     }
+    DownloadManager.getInstance().init().then(() => {
+      DownloadManager.getInstance().addListener(this.downloadListener);
+      this.syncDownloadStatuses();
+    });
     this.loadDetail();
+  }
+
+  aboutToDisappear(): void {
+    DownloadManager.getInstance().removeListener(this.downloadListener);
+  }
+
+  private syncDownloadStatuses(): void {
+    if (!this.dramaId || !this.detail) return;
+    const next: Record<string, number> = {};
+    for (let i = 0; i < this.detail.episodes.length; i++) {
+      const idx = this.detail.episodes[i].index;
+      next[String(idx)] = DownloadManager.getInstance().getEpisodeStatus(this.dramaId, idx);
+    }
+    this.downloadStatusMap = next;
+  }
+
+  private getEpDownloadStatus(epIndex: number): DownloadStatus {
+    const val = this.downloadStatusMap[String(epIndex)];
+    if (val !== undefined) return val as DownloadStatus;
+    return this.dramaId ? DownloadManager.getInstance().getEpisodeStatus(this.dramaId, epIndex) : DownloadStatus.IDLE;
+  }
+
+  private isEpProtectedFromEnqueue(epIndex: number): boolean {
+    const st = this.getEpDownloadStatus(epIndex);
+    return st === DownloadStatus.COMPLETED || st === DownloadStatus.DOWNLOADING || st === DownloadStatus.QUEUED;
+  }
+
+  private getEpBadgeLabel(epIndex: number): string {
+    const st = this.getEpDownloadStatus(epIndex);
+    if (st === DownloadStatus.COMPLETED) return '已缓存';
+    if (st === DownloadStatus.DOWNLOADING) return '下载中';
+    if (st === DownloadStatus.QUEUED) return '排队中';
+    return '';
   }
 
   onPageShow(): void {
@@ -91,6 +134,7 @@ struct DramaDetailPage {
       if (this.watchHistory && this.watchHistory.episodeIndex > 0) {
         this.episodePage = Math.floor((this.watchHistory.episodeIndex - 1) / EP_PAGE_SIZE);
       }
+      this.syncDownloadStatuses();
       this.loadSeasons();
     }
     this.isLoading = false;
@@ -174,6 +218,11 @@ struct DramaDetailPage {
   }
 
   toggleSelectDownloadEp(epIndex: number): void {
+    if (this.isEpProtectedFromEnqueue(epIndex)) {
+      const label = this.getEpBadgeLabel(epIndex);
+      promptAction.showToast({ message: `第${epIndex}集${label}，已自动跳过` });
+      return;
+    }
     const idx = this.selectedDownloadEps.indexOf(epIndex);
     if (idx >= 0) {
       this.selectedDownloadEps = this.selectedDownloadEps.filter((n: number) => n !== epIndex);
@@ -185,10 +234,17 @@ struct DramaDetailPage {
   selectAllCurrentPageForDownload(): void {
     const eps = this.getPagedEpisodes();
     const set = new Set<number>(this.selectedDownloadEps);
+    let added = 0;
     for (let i = 0; i < eps.length; i++) {
-      set.add(eps[i].index);
+      if (!this.isEpProtectedFromEnqueue(eps[i].index)) {
+        if (!set.has(eps[i].index)) added++;
+        set.add(eps[i].index);
+      }
     }
     this.selectedDownloadEps = Array.from(set);
+    if (added === 0) {
+      promptAction.showToast({ message: '本页剧集已全部缓存或已在队列中' });
+    }
   }
 
   commitDownloads(): void {
@@ -197,11 +253,12 @@ struct DramaDetailPage {
       return;
     }
     let queued = 0;
+    let skipped = 0;
     for (let i = 0; i < this.selectedDownloadEps.length; i++) {
       const epIdx = this.selectedDownloadEps[i];
       const ep = this.detail.episodes.find((e: EpisodeInfo) => e.index === epIdx);
       if (ep) {
-        DownloadManager.getInstance().enqueue(
+        const added = DownloadManager.getInstance().enqueue(
           this.detail.id,
           this.detail.title,
           this.detail.coverUrl,
@@ -209,12 +266,21 @@ struct DramaDetailPage {
           ep.title,
           ep.rawUrl
         );
-        queued++;
+        if (added) {
+          queued++;
+        } else {
+          skipped++;
+        }
       }
     }
     this.showDownloadPicker = false;
     this.selectedDownloadEps = [];
-    promptAction.showToast({ message: `已添加 ${queued} 集至离线下载队列` });
+    this.syncDownloadStatuses();
+    if (skipped > 0) {
+      promptAction.showToast({ message: `已加入 ${queued} 集，跳过 ${skipped} 集已缓存/队列中剧集` });
+    } else {
+      promptAction.showToast({ message: `已添加 ${queued} 集至离线下载队列` });
+    }
   }
 
   getTotalEpisodePages(): number {
@@ -469,7 +535,7 @@ struct DramaDetailPage {
                   Blank()
 
                   if (this.showDownloadPicker) {
-                    Button('全选本页')
+                    Button('仅选未缓存')
                       .fontSize(12)
                       .fontColor(AppColors.hongguoGold)
                       .backgroundColor(AppColors.transparent)
@@ -511,35 +577,49 @@ struct DramaDetailPage {
                 Grid() {
                   ForEach(this.getPagedEpisodes(), (ep: EpisodeInfo) => {
                     GridItem() {
-                      Button(`${ep.index}`)
-                        .width('100%')
-                        .height(44)
-                        .fontSize(14)
-                        .fontWeight(this.watchHistory?.episodeIndex === ep.index ? FontWeight.Bold : FontWeight.Normal)
-                        .fontColor(
-                          this.showDownloadPicker && this.selectedDownloadEps.indexOf(ep.index) >= 0
-                            ? AppColors.white
-                            : (this.watchHistory?.episodeIndex === ep.index ? AppColors.hongguoRed : AppColors.textPrimary)
-                        )
-                        .backgroundColor(
-                          this.showDownloadPicker && this.selectedDownloadEps.indexOf(ep.index) >= 0
-                            ? AppColors.hongguoRed
-                            : AppColors.bgCard
-                        )
-                        .border({
-                          width: this.watchHistory?.episodeIndex === ep.index ? 1 : 0,
-                          color: AppColors.hongguoRed
-                        })
-                        .borderRadius(AppDimensions.radiusSm)
-                        .onClick(() => {
-                          if (this.showDownloadPicker) {
-                            this.toggleSelectDownloadEp(ep.index);
-                          } else {
-                            this.playEpisode(ep.index, 0);
-                          }
-                        })
+                      Stack({ alignContent: Alignment.BottomEnd }) {
+                        Button(`${ep.index}`)
+                          .width('100%')
+                          .height(44)
+                          .fontSize(14)
+                          .fontWeight(this.watchHistory?.episodeIndex === ep.index ? FontWeight.Bold : FontWeight.Normal)
+                          .fontColor(
+                            this.showDownloadPicker && this.selectedDownloadEps.indexOf(ep.index) >= 0
+                              ? AppColors.white
+                              : (this.isEpProtectedFromEnqueue(ep.index) && this.showDownloadPicker
+                                ? AppColors.textMuted
+                                : (this.watchHistory?.episodeIndex === ep.index ? AppColors.hongguoRed : AppColors.textPrimary))
+                          )
+                          .backgroundColor(
+                            this.showDownloadPicker && this.selectedDownloadEps.indexOf(ep.index) >= 0
+                              ? AppColors.hongguoRed
+                              : AppColors.bgCard
+                          )
+                          .border({
+                            width: this.watchHistory?.episodeIndex === ep.index ? 1 : 0,
+                            color: AppColors.hongguoRed
+                          })
+                          .borderRadius(AppDimensions.radiusSm)
+                          .onClick(() => {
+                            if (this.showDownloadPicker) {
+                              this.toggleSelectDownloadEp(ep.index);
+                            } else {
+                              this.playEpisode(ep.index, 0);
+                            }
+                          })
+
+                        if (this.getEpBadgeLabel(ep.index)) {
+                          Text(this.getEpBadgeLabel(ep.index))
+                            .fontSize(8.5)
+                            .fontColor(this.getEpDownloadStatus(ep.index) === DownloadStatus.COMPLETED ? AppColors.success : AppColors.hongguoAmber)
+                            .padding({ left: 3, right: 3, top: 1, bottom: 1 })
+                            .margin({ right: 2, bottom: 2 })
+                        }
+                      }
+                      .width('100%')
+                      .height(44)
                     }
-                  }, (ep: EpisodeInfo) => `ep_${ep.index}`)
+                  }, (ep: EpisodeInfo) => `ep_${ep.index}_${this.downloadStatusMap[String(ep.index)] || 0}`)
                 }
                 .columnsTemplate('1fr 1fr 1fr 1fr 1fr')
                 .columnsGap(8)

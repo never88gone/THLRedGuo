@@ -10,6 +10,8 @@ import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHel
 struct StorageSettingsPage {
   @State freeText: string = '计算中...';
   @State downloadsText: string = '0.0 MB';
+  @State coversCacheText: string = '0 B';
+  @State exportsText: string = '0 B';
   @State cacheText: string = '0.0 MB';
   @State downloadsDir: string = '';
   @State isClearing: boolean = false;
@@ -26,6 +28,8 @@ struct StorageSettingsPage {
     const summary = StorageHelper.getSummary(LocalStore.getInstance().getContext());
     this.freeText = formatStorageBytes(summary.freeBytes);
     this.downloadsText = formatStorageBytes(summary.downloadsBytes);
+    this.coversCacheText = formatStorageBytes(summary.coversCacheBytes);
+    this.exportsText = formatStorageBytes(summary.exportsBytes);
     this.cacheText = formatStorageBytes(summary.cacheBytes);
     this.downloadsDir = summary.downloadsDir || '应用专属沙盒目录';
   }
@@ -106,7 +110,7 @@ struct StorageSettingsPage {
             .width('100%')
 
             Row() {
-              Text('临时缓存占用')
+              Text('临时与图片缓存总计')
                 .fontSize(14)
                 .fontColor(AppColors.textSecondary)
               Blank()
@@ -114,6 +118,28 @@ struct StorageSettingsPage {
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(AppColors.hongguoGold)
+            }
+            .width('100%')
+
+            Row() {
+              Text('封面解密缓存')
+                .fontSize(13)
+                .fontColor(AppColors.textMuted)
+              Blank()
+              Text(this.coversCacheText)
+                .fontSize(13)
+                .fontColor(AppColors.textSecondary)
+            }
+            .width('100%')
+
+            Row() {
+              Text('导出共享文件夹')
+                .fontSize(13)
+                .fontColor(AppColors.textMuted)
+              Blank()
+              Text(this.exportsText)
+                .fontSize(13)
+                .fontColor(AppColors.textSecondary)
             }
             .width('100%')
           }

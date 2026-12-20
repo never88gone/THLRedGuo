@@ -17,6 +17,37 @@ export interface WatchHistoryItem {
   updatedAt: number;
 }
 
+export interface BackupPayload {
+  format: string;
+  version: number;
+  exportedAtMs: number;
+  history: WatchHistoryItem[];
+  favorites: DramaItem[];
+  subscriptions: string[];
+  recentSearches: string[];
+  deletedHistory: Record<string, number>;
+  deletedFollows: Record<string, number>;
+  settings: PlaybackPreferences;
+}
+
+export interface BackupRestoreResult {
+  historyCount: number;
+  favoritesCount: number;
+  subscriptionsCount: number;
+  searchesCount: number;
+}
+
+export interface LocalBackupStats {
+  historyCount: number;
+  favoritesCount: number;
+  subscriptionsCount: number;
+  searchesCount: number;
+  downloadsCount: number;
+  lastBackupTimeMs: number;
+}
+
+const TOMBSTONE_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
+
 export type PreferencesListener = (prefs: PlaybackPreferences) => void;
 
 export class LocalStore {
@@ -45,6 +76,12 @@ export class LocalStore {
       backgroundAudio: src.backgroundAudio,
       episodeTransition: src.episodeTransition,
       wifiOnlyDownload: src.wifiOnlyDownload,
+      verticalEpisodeSwipe: src.verticalEpisodeSwipe,
+      quietEpisodeAdvance: src.quietEpisodeAdvance,
+      danmakuOpacity: src.danmakuOpacity,
+      danmakuFontSize: src.danmakuFontSize,
+      danmakuAreaRatio: src.danmakuAreaRatio,
+      sourceUpdatedAt: src.sourceUpdatedAt,
       displayMode: src.displayMode,
       themeMode: src.themeMode
     };
@@ -83,6 +120,12 @@ export class LocalStore {
           backgroundAudio: typeof parsed.backgroundAudio === 'boolean' ? parsed.backgroundAudio : DEFAULT_PLAYBACK_PREFERENCES.backgroundAudio,
           episodeTransition: typeof parsed.episodeTransition === 'boolean' ? parsed.episodeTransition : DEFAULT_PLAYBACK_PREFERENCES.episodeTransition,
           wifiOnlyDownload: typeof parsed.wifiOnlyDownload === 'boolean' ? parsed.wifiOnlyDownload : DEFAULT_PLAYBACK_PREFERENCES.wifiOnlyDownload,
+          verticalEpisodeSwipe: typeof parsed.verticalEpisodeSwipe === 'boolean' ? parsed.verticalEpisodeSwipe : DEFAULT_PLAYBACK_PREFERENCES.verticalEpisodeSwipe,
+          quietEpisodeAdvance: typeof parsed.quietEpisodeAdvance === 'boolean' ? parsed.quietEpisodeAdvance : DEFAULT_PLAYBACK_PREFERENCES.quietEpisodeAdvance,
+          danmakuOpacity: typeof parsed.danmakuOpacity === 'number' && parsed.danmakuOpacity >= 0.2 && parsed.danmakuOpacity <= 1.0 ? parsed.danmakuOpacity : DEFAULT_PLAYBACK_PREFERENCES.danmakuOpacity,
+          danmakuFontSize: typeof parsed.danmakuFontSize === 'number' && parsed.danmakuFontSize >= 11 && parsed.danmakuFontSize <= 22 ? parsed.danmakuFontSize : DEFAULT_PLAYBACK_PREFERENCES.danmakuFontSize,
+          danmakuAreaRatio: typeof parsed.danmakuAreaRatio === 'number' && parsed.danmakuAreaRatio >= 0.25 && parsed.danmakuAreaRatio <= 1.0 ? parsed.danmakuAreaRatio : DEFAULT_PLAYBACK_PREFERENCES.danmakuAreaRatio,
+          sourceUpdatedAt: typeof parsed.sourceUpdatedAt === 'number' ? parsed.sourceUpdatedAt : DEFAULT_PLAYBACK_PREFERENCES.sourceUpdatedAt,
           displayMode: typeof parsed.displayMode === 'string' && parsed.displayMode ? parsed.displayMode : DEFAULT_PLAYBACK_PREFERENCES.displayMode,
           themeMode: typeof parsed.themeMode === 'string' && parsed.themeMode ? parsed.themeMode : DEFAULT_PLAYBACK_PREFERENCES.themeMode
         };
@@ -144,6 +187,7 @@ export class LocalStore {
         list = list.slice(0, 100);
       }
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, JSON.stringify(list));
+      await this.removeTombstoneKey(Constants.KEY_DELETED_HISTORY, item.dramaId);
       await this.prefStore.flush();
     } catch (_) {}
   }
@@ -154,6 +198,7 @@ export class LocalStore {
       let list = await this.getHistory();
       list = list.filter((h: WatchHistoryItem) => h.dramaId !== dramaId);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, JSON.stringify(list));
+      await this.recordTombstoneKey(Constants.KEY_DELETED_HISTORY, dramaId, Date.now());
       await this.prefStore.flush();
     } catch (_) {}
   }
@@ -161,6 +206,13 @@ export class LocalStore {
   public async clearWatchHistoryOnly(): Promise<void> {
     if (!this.prefStore) return;
     try {
+      const existing = await this.getHistory();
+      const now = Date.now();
+      const tombstones = await this.getTombstones(Constants.KEY_DELETED_HISTORY);
+      for (let i = 0; i < existing.length; i++) {
+        tombstones[existing[i].dramaId] = now;
+      }
+      await this.saveTombstones(Constants.KEY_DELETED_HISTORY, tombstones);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, '[]');
       await this.prefStore.flush();
     } catch (_) {}
@@ -187,8 +239,10 @@ export class LocalStore {
     const exists = list.some((d: DramaItem) => d.id === item.id);
     if (exists) {
       list = list.filter((d: DramaItem) => d.id !== item.id);
+      await this.recordTombstoneKey(Constants.KEY_DELETED_FOLLOWS, item.id, Date.now());
     } else {
       list.unshift(item);
+      await this.removeTombstoneKey(Constants.KEY_DELETED_FOLLOWS, item.id);
     }
     await this.prefStore.put(Constants.KEY_FAVORITES, JSON.stringify(list));
     await this.prefStore.flush();
@@ -216,6 +270,9 @@ export class LocalStore {
     ids = ids.filter((id: string) => id !== dramaId);
     if (subscribed) {
       ids.unshift(dramaId);
+      await this.removeTombstoneKey(Constants.KEY_DELETED_FOLLOWS, dramaId);
+    } else {
+      await this.recordTombstoneKey(Constants.KEY_DELETED_FOLLOWS, dramaId, Date.now());
     }
     try {
       await this.prefStore.put(Constants.KEY_LOCAL_SUBSCRIPTIONS, JSON.stringify(ids));
@@ -258,6 +315,13 @@ export class LocalStore {
   public async clearAllHistory(): Promise<void> {
     if (!this.prefStore) return;
     try {
+      const existing = await this.getHistory();
+      const now = Date.now();
+      const tombstones = await this.getTombstones(Constants.KEY_DELETED_HISTORY);
+      for (let i = 0; i < existing.length; i++) {
+        tombstones[existing[i].dramaId] = now;
+      }
+      await this.saveTombstones(Constants.KEY_DELETED_HISTORY, tombstones);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, '[]');
       await this.prefStore.put(Constants.KEY_SEARCH_HISTORY, '[]');
       await this.prefStore.flush();
@@ -337,5 +401,265 @@ export class LocalStore {
       await this.prefStore.put(`${Constants.KEY_ACTIVE_SOURCE}_updated_at`, Date.now());
       await this.prefStore.flush();
     } catch (_) {}
+  }
+
+  public async getString(key: string, fallback: string = ''): Promise<string> {
+    if (!this.prefStore) return fallback;
+    try {
+      return await this.prefStore.get(key, fallback) as string;
+    } catch {
+      return fallback;
+    }
+  }
+
+  public async putString(key: string, value: string): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      await this.prefStore.put(key, value);
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  private async getTombstones(key: string): Promise<Record<string, number>> {
+    if (!this.prefStore) return {};
+    try {
+      const raw = await this.prefStore.get(key, '{}') as string;
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      const cutoff = Date.now() - TOMBSTONE_RETENTION_MS;
+      const cleaned: Record<string, number> = {};
+      const keys = Object.keys(parsed);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const ts = Number(parsed[k] || 0);
+        if (k && ts > cutoff) {
+          cleaned[k] = ts;
+        }
+      }
+      return cleaned;
+    } catch {
+      return {};
+    }
+  }
+
+  private async saveTombstones(key: string, map: Record<string, number>): Promise<void> {
+    if (!this.prefStore) return;
+    const cutoff = Date.now() - TOMBSTONE_RETENTION_MS;
+    const cleaned: Record<string, number> = {};
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const ts = Number(map[k] || 0);
+      if (k && ts > cutoff) {
+        cleaned[k] = ts;
+      }
+    }
+    try {
+      await this.prefStore.put(key, JSON.stringify(cleaned));
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  private async recordTombstoneKey(key: string, id: string, ts: number): Promise<void> {
+    if (!id) return;
+    const map = await this.getTombstones(key);
+    map[id] = ts;
+    await this.saveTombstones(key, map);
+  }
+
+  private async removeTombstoneKey(key: string, id: string): Promise<void> {
+    if (!id) return;
+    const map = await this.getTombstones(key);
+    const next: Record<string, number> = {};
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k !== id) {
+        next[k] = map[k];
+      }
+    }
+    await this.saveTombstones(key, next);
+  }
+
+  public async getDeletedHistory(): Promise<Record<string, number>> {
+    return await this.getTombstones(Constants.KEY_DELETED_HISTORY);
+  }
+
+  public async saveDeletedHistory(map: Record<string, number>): Promise<void> {
+    await this.saveTombstones(Constants.KEY_DELETED_HISTORY, map);
+  }
+
+  public async getDeletedFollows(): Promise<Record<string, number>> {
+    return await this.getTombstones(Constants.KEY_DELETED_FOLLOWS);
+  }
+
+  public async saveDeletedFollows(map: Record<string, number>): Promise<void> {
+    await this.saveTombstones(Constants.KEY_DELETED_FOLLOWS, map);
+  }
+
+  public async replaceWatchHistory(list: WatchHistoryItem[]): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      const trimmed = list.length > 200 ? list.slice(0, 200) : list.slice();
+      await this.prefStore.put(Constants.KEY_WATCH_HISTORY, JSON.stringify(trimmed));
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  public async replaceFavorites(list: DramaItem[]): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      await this.prefStore.put(Constants.KEY_FAVORITES, JSON.stringify(list.slice()));
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  public async replaceLocalSubscriptions(ids: string[]): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      await this.prefStore.put(Constants.KEY_LOCAL_SUBSCRIPTIONS, JSON.stringify(ids.slice()));
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  public async replaceRecentSearches(keywords: string[]): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      const trimmed = keywords.length > 20 ? keywords.slice(0, 20) : keywords.slice();
+      await this.prefStore.put(Constants.KEY_SEARCH_HISTORY, JSON.stringify(trimmed));
+      await this.prefStore.flush();
+    } catch (_) {}
+  }
+
+  public async getBackupStats(): Promise<LocalBackupStats> {
+    const history = await this.getHistory();
+    const favorites = await this.getFavorites();
+    const subscriptions = await this.getLocalSubscriptions();
+    const searches = await this.getRecentSearches();
+    const downloads = await this.getSavedDownloadTasks();
+    const lastStr = await this.getString(Constants.KEY_BACKUP_META, '0');
+    const parsedTs = Number(lastStr || '0');
+    return {
+      historyCount: history.length,
+      favoritesCount: favorites.length,
+      subscriptionsCount: subscriptions.length,
+      searchesCount: searches.length,
+      downloadsCount: downloads.length,
+      lastBackupTimeMs: Number.isFinite(parsedTs) ? parsedTs : 0
+    };
+  }
+
+  public async markLocalBackupTime(): Promise<number> {
+    const now = Date.now();
+    await this.putString(Constants.KEY_BACKUP_META, String(now));
+    return now;
+  }
+
+  public async exportBackupJson(): Promise<string> {
+    const payload: BackupPayload = {
+      format: 'thl_redlook_backup',
+      version: 1,
+      exportedAtMs: Date.now(),
+      history: await this.getHistory(),
+      favorites: await this.getFavorites(),
+      subscriptions: await this.getLocalSubscriptions(),
+      recentSearches: await this.getRecentSearches(),
+      deletedHistory: await this.getDeletedHistory(),
+      deletedFollows: await this.getDeletedFollows(),
+      settings: this.getPlaybackPreferences()
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  public async importBackupJson(raw: string): Promise<BackupRestoreResult> {
+    const parsed = JSON.parse(raw) as Partial<BackupPayload>;
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('无效的备份 JSON 数据');
+    }
+    const existingHistory = await this.getHistory();
+    const historyMap: Map<string, WatchHistoryItem> = new Map();
+    for (let i = 0; i < existingHistory.length; i++) {
+      historyMap.set(existingHistory[i].dramaId, existingHistory[i]);
+    }
+    const importedHistory = Array.isArray(parsed.history) ? parsed.history : [];
+    for (let i = 0; i < importedHistory.length; i++) {
+      const h = importedHistory[i];
+      if (!h || !h.dramaId) continue;
+      const cur = historyMap.get(h.dramaId);
+      if (!cur || (h.updatedAt || 0) >= (cur.updatedAt || 0)) {
+        historyMap.set(h.dramaId, h);
+      }
+    }
+    const mergedHistory = Array.from(historyMap.values()).sort(
+      (a: WatchHistoryItem, b: WatchHistoryItem) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
+    await this.replaceWatchHistory(mergedHistory);
+
+    const existingFavs = await this.getFavorites();
+    const favMap: Map<string, DramaItem> = new Map();
+    for (let i = 0; i < existingFavs.length; i++) {
+      favMap.set(existingFavs[i].id, existingFavs[i]);
+    }
+    const importedFavs = Array.isArray(parsed.favorites) ? parsed.favorites : [];
+    for (let i = 0; i < importedFavs.length; i++) {
+      const d = importedFavs[i];
+      if (d && d.id) {
+        favMap.set(d.id, d);
+      }
+    }
+    const mergedFavs = Array.from(favMap.values());
+    await this.replaceFavorites(mergedFavs);
+
+    const existingSubs = await this.getLocalSubscriptions();
+    const subSet: Set<string> = new Set(existingSubs);
+    const importedSubs = Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [];
+    for (let i = 0; i < importedSubs.length; i++) {
+      const sid = String(importedSubs[i] || '');
+      if (sid) subSet.add(sid);
+    }
+    const mergedSubs = Array.from(subSet.values());
+    await this.replaceLocalSubscriptions(mergedSubs);
+
+    const existingSearches = await this.getRecentSearches();
+    const searchSet: Set<string> = new Set(existingSearches);
+    const importedSearches = Array.isArray(parsed.recentSearches) ? parsed.recentSearches : [];
+    for (let i = 0; i < importedSearches.length; i++) {
+      const kw = String(importedSearches[i] || '').trim();
+      if (kw) searchSet.add(kw);
+    }
+    const mergedSearches = Array.from(searchSet.values());
+    await this.replaceRecentSearches(mergedSearches);
+
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      const curPrefs = this.getPlaybackPreferences();
+      const s = parsed.settings;
+      const mergedPrefs: PlaybackPreferences = {
+        speed: typeof s.speed === 'number' && s.speed > 0 ? s.speed : curPrefs.speed,
+        quality: typeof s.quality === 'number' ? s.quality : curPrefs.quality,
+        autoAdvance: typeof s.autoAdvance === 'boolean' ? s.autoAdvance : curPrefs.autoAdvance,
+        pictureInPicture: typeof s.pictureInPicture === 'boolean' ? s.pictureInPicture : curPrefs.pictureInPicture,
+        danmaku: typeof s.danmaku === 'boolean' ? s.danmaku : curPrefs.danmaku,
+        hardwareDecode: typeof s.hardwareDecode === 'boolean' ? s.hardwareDecode : curPrefs.hardwareDecode,
+        fillStyle: s.fillStyle === 'theme' || s.fillStyle === 'cover' || s.fillStyle === 'black' ? s.fillStyle : curPrefs.fillStyle,
+        backgroundAudio: typeof s.backgroundAudio === 'boolean' ? s.backgroundAudio : curPrefs.backgroundAudio,
+        episodeTransition: typeof s.episodeTransition === 'boolean' ? s.episodeTransition : curPrefs.episodeTransition,
+        wifiOnlyDownload: typeof s.wifiOnlyDownload === 'boolean' ? s.wifiOnlyDownload : curPrefs.wifiOnlyDownload,
+        verticalEpisodeSwipe: typeof s.verticalEpisodeSwipe === 'boolean' ? s.verticalEpisodeSwipe : curPrefs.verticalEpisodeSwipe,
+        quietEpisodeAdvance: typeof s.quietEpisodeAdvance === 'boolean' ? s.quietEpisodeAdvance : curPrefs.quietEpisodeAdvance,
+        danmakuOpacity: typeof s.danmakuOpacity === 'number' ? s.danmakuOpacity : curPrefs.danmakuOpacity,
+        danmakuFontSize: typeof s.danmakuFontSize === 'number' ? s.danmakuFontSize : curPrefs.danmakuFontSize,
+        danmakuAreaRatio: typeof s.danmakuAreaRatio === 'number' ? s.danmakuAreaRatio : curPrefs.danmakuAreaRatio,
+        sourceUpdatedAt: typeof s.sourceUpdatedAt === 'number' ? s.sourceUpdatedAt : curPrefs.sourceUpdatedAt,
+        displayMode: typeof s.displayMode === 'string' && s.displayMode ? s.displayMode : curPrefs.displayMode,
+        themeMode: typeof s.themeMode === 'string' && s.themeMode ? s.themeMode : curPrefs.themeMode
+      };
+      await this.savePlaybackPreferences(mergedPrefs);
+    }
+
+    return {
+      historyCount: importedHistory.length,
+      favoritesCount: importedFavs.length,
+      subscriptionsCount: importedSubs.length,
+      searchesCount: importedSearches.length
+    };
   }
 }

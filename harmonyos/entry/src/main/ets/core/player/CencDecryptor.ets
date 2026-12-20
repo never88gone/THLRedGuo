@@ -8,6 +8,7 @@ import { CencRegion } from './CencRegion';
 import { ChunkMapping } from './ChunkMapping';
 import { AesCipher } from './AesCipher';
 import { decryptCencBufferTask } from './CencDecryptTask';
+import { RuntimeLogger } from '../log/RuntimeLogger';
 
 const TAG = 'CencDecryptor';
 const DOMAIN = 0x0000;
@@ -69,10 +70,13 @@ export class CencDecryptor {
       const task = new taskpool.Task(decryptCencBufferTask, buffer, keyHex);
       task.setTransferList([buffer]);
       const result = await taskpool.execute(task) as ArrayBuffer;
-      hilog.info(DOMAIN, TAG, 'CENC taskpool decrypted in %{public}d ms', Date.now() - t0);
+      const cost = Date.now() - t0;
+      hilog.info(DOMAIN, TAG, 'CENC taskpool decrypted in %{public}d ms', cost);
+      RuntimeLogger.getInstance().info('CencDemux', `CENC AES-128-CTR 硬件任务池解密完成 (${cost}ms)`);
       return result;
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'taskpool fallback to main-thread slice: %{public}s', JSON.stringify(err));
+      RuntimeLogger.getInstance().warn('CencDemux', 'TaskPool 解密回退至主线程切片模式');
       await CencDecryptor.decryptBuffer(new Uint8Array(buffer), keyHex);
       return buffer;
     }

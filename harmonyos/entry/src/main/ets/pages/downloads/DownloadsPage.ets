@@ -72,7 +72,14 @@ export struct DownloadsPage {
     const kw = this.searchKeyword.trim().toLowerCase();
     return this.tasks.filter((t: DownloadTask) => {
       if (this.selectedTab === 1 && t.status !== DownloadStatus.COMPLETED) return false;
-      if (this.selectedTab === 2 && t.status !== DownloadStatus.DOWNLOADING && t.status !== DownloadStatus.PAUSED) return false;
+      if (
+        this.selectedTab === 2 &&
+        t.status !== DownloadStatus.DOWNLOADING &&
+        t.status !== DownloadStatus.QUEUED &&
+        t.status !== DownloadStatus.PAUSED
+      ) {
+        return false;
+      }
       if (kw && t.dramaTitle.toLowerCase().indexOf(kw) < 0 && t.episodeTitle.toLowerCase().indexOf(kw) < 0) return false;
       return true;
     });
@@ -100,7 +107,7 @@ export struct DownloadsPage {
       }
       group.tasks.push(t);
       if (t.status === DownloadStatus.COMPLETED) group.completedCount++;
-      else if (t.status === DownloadStatus.DOWNLOADING) group.downloadingCount++;
+      else if (t.status === DownloadStatus.DOWNLOADING || t.status === DownloadStatus.QUEUED) group.downloadingCount++;
       else if (t.status === DownloadStatus.FAILED) group.failedCount++;
       group.totalBytes += t.totalBytes || 0;
     }
@@ -236,7 +243,7 @@ export struct DownloadsPage {
   }
 
   private toggleTask(task: DownloadTask): void {
-    if (task.status === DownloadStatus.DOWNLOADING) {
+    if (task.status === DownloadStatus.DOWNLOADING || task.status === DownloadStatus.QUEUED) {
       DownloadManager.getInstance().pause(task.id);
     } else {
       DownloadManager.getInstance().resume(task.id);
@@ -489,7 +496,9 @@ export struct DownloadsPage {
                             ? `已就绪 · ${task.speed}`
                             : (task.status === DownloadStatus.DOWNLOADING
                               ? `${task.progress}% · ${task.speed}`
-                              : (task.status === DownloadStatus.PAUSED ? '已暂停' : (task.errorMessage || '下载失败'))))
+                              : (task.status === DownloadStatus.QUEUED
+                                ? '排队等待中'
+                                : (task.status === DownloadStatus.PAUSED ? '已暂停' : (task.errorMessage || '下载失败')))))
                             .fontSize(11)
                             .fontColor(task.status === DownloadStatus.FAILED ? AppColors.error : AppColors.textSecondary)
                         }
@@ -517,7 +526,7 @@ export struct DownloadsPage {
                               this.promptExportTasks([task]);
                             })
                         } else {
-                          Button(task.status === DownloadStatus.DOWNLOADING ? '暂停' : '重试')
+                          Button(task.status === DownloadStatus.DOWNLOADING || task.status === DownloadStatus.QUEUED ? '暂停' : '重试')
                             .fontSize(11)
                             .fontColor(AppColors.textPrimary)
                             .backgroundColor(AppColors.bgElevated)

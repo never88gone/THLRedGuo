@@ -47,10 +47,16 @@ struct PlayerPage {
   @State @Watch('onFullscreenChange') isFullscreen: boolean = false;
   @State isAudioOnly: boolean = false;
   @State danmakuEnabled: boolean = true;
+  @State danmakuOpacity: number = 0.85;
+  @State danmakuFontSize: number = 14;
+  @State danmakuAreaRatio: number = 0.55;
   @State fillStyle: PlayerFillStyleType = 'black';
   @State currentTab: number = 0;
   @State isFavorite: boolean = false;
   @State saveWarningText: string = '';
+  @State isSeekDragging: boolean = false;
+  @State seekPreviewMs: number = 0;
+  @State seekDeltaSec: number = 0;
 
   @State danmakuItems: DanmakuItem[] = [];
   private danmakuId: string = '';
@@ -78,14 +84,22 @@ struct PlayerPage {
   private lastSavedSecond: number = -1;
   private lastSavedAtMs: number = 0;
   private backgroundAudioPref: boolean = true;
+  private quietEpisodeAdvance: boolean = false;
+  private manualPaused: boolean = false;
+  private seekDragStartMs: number = 0;
   private isDisappeared: boolean = false;
   private retriedEpisodes: Set<number> = new Set();
+  private danmakuRetries: Map<number, number> = new Map();
   private fullscreenGen: number = 0;
   private appliedSystemFullScreen: boolean | null = null;
   private prefsListener = (prefs: PlaybackPreferences) => {
     this.fillStyle = prefs.fillStyle;
     this.danmakuEnabled = prefs.danmaku;
+    this.danmakuOpacity = prefs.danmakuOpacity;
+    this.danmakuFontSize = prefs.danmakuFontSize;
+    this.danmakuAreaRatio = prefs.danmakuAreaRatio;
     this.backgroundAudioPref = prefs.backgroundAudio;
+    this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
     this.playerController.setAutoAdvance(prefs.autoAdvance);
   };
 
@@ -95,8 +109,12 @@ struct PlayerPage {
       this.speed = prefs.speed;
       this.selectedQuality = prefs.quality;
       this.danmakuEnabled = prefs.danmaku;
+      this.danmakuOpacity = prefs.danmakuOpacity;
+      this.danmakuFontSize = prefs.danmakuFontSize;
+      this.danmakuAreaRatio = prefs.danmakuAreaRatio;
       this.fillStyle = prefs.fillStyle;
       this.backgroundAudioPref = prefs.backgroundAudio;
+      this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
       this.playerController.setAutoAdvance(prefs.autoAdvance);
       LocalStore.getInstance().addPreferencesListener(this.prefsListener);
 
@@ -120,6 +138,9 @@ struct PlayerPage {
         this.speed = state.speed;
         if (state.aspectRatio && state.aspectRatio > 0) {
           this.videoRatio = state.aspectRatio;
+          if (this.isFullscreen) {
+            this.applyFullscreenOrientation(true);
+          }
         }
 
         if (this.danmakuEnabled && this.danmakuId && state.duration > 0) {
@@ -159,6 +180,20 @@ struct PlayerPage {
 
   onFullscreenChange(): void {
     this.applySystemBars(this.isFullscreen, false);
+    this.applyFullscreenOrientation(this.isFullscreen);
+  }
+
+  private applyFullscreenOrientation(fullscreen: boolean): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      window.getLastWindow(ctx).then((win: window.Window) => {
+        if (fullscreen && this.videoRatio > 1.05) {
+          win.setPreferredOrientation(window.Orientation.LANDSCAPE).catch(() => {});
+        } else {
+          win.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {});
+        }
+      }).catch(() => {});
+    } catch (_) {}
   }
 
   private applySystemBars(fullscreen: boolean, force: boolean = false): void {
@@ -216,8 +251,22 @@ struct PlayerPage {
       if (!this.backgroundAudioPref && !this.isAudioOnly) {
         this.playerController.pause();
       }
-    } else if (this.isFullscreen) {
-      this.applySystemBars(true, true);
+    } else {
+      if (this.surfaceId) {
+        try {
+          const freshSurface = this.xComponentController.getXComponentSurfaceId();
+          if (freshSurface) {
+            this.surfaceId = freshSurface;
+          }
+        } catch (_) {}
+        this.playerController.setSurfaceId(this.surfaceId);
+      }
+      if (!this.backgroundAudioPref && !this.manualPaused && !this.isPlaying && this.duration > 0) {
+        this.playerController.play();
+      }
+      if (this.isFullscreen) {
+        this.applySystemBars(true, true);
+      }
     }
   }
 
@@ -225,6 +274,7 @@ struct PlayerPage {
     this.isDisappeared = true;
     this.saveWatchProgress(this.currentPosition, this.duration, true);
     this.applySystemBars(false, true);
+    this.applyFullscreenOrientation(false);
     LocalStore.getInstance().removePreferencesListener(this.prefsListener);
     if (this.controlsTimer !== -1) {
       clearTimeout(this.controlsTimer);
@@ -331,9 +381,11 @@ struct PlayerPage {
 
   async startPlayback(epIndex: number, avoidUrl: string = ''): Promise<void> {
     this.currentEpisodeIndex = epIndex;
+    this.manualPaused = false;
     this.isBuffering = true;
     this.danmakuItems = [];
     this.loadedDanmakuWindows.clear();
+    this.danmakuRetries.clear();
     this.danmakuId = '';
     const seekPos = this.initialPositionMs;
     this.initialPositionMs = 0;
@@ -414,16 +466,25 @@ struct PlayerPage {
     const bucket = Math.floor(posMs / 30000) * 30000;
     if (this.loadedDanmakuWindows.has(bucket) || bucket >= durMs) return;
     this.loadedDanmakuWindows.add(bucket);
-    const page = await CoreEngine.getInstance().getDanmaku(this.danmakuId, bucket, durMs);
-    if (page.items.length > 0) {
-      const existing = new Set(this.danmakuItems.map((d: DanmakuItem) => d.id));
-      const merged: DanmakuItem[] = this.danmakuItems.slice();
-      for (let i = 0; i < page.items.length; i++) {
-        if (!existing.has(page.items[i].id)) {
-          merged.push(page.items[i]);
+    try {
+      const page = await CoreEngine.getInstance().getDanmaku(this.danmakuId, bucket, durMs);
+      if (page.items.length > 0) {
+        const existing = new Set(this.danmakuItems.map((d: DanmakuItem) => d.id));
+        const merged: DanmakuItem[] = this.danmakuItems.slice();
+        for (let i = 0; i < page.items.length; i++) {
+          if (!existing.has(page.items[i].id)) {
+            merged.push(page.items[i]);
+          }
         }
+        merged.sort((a: DanmakuItem, b: DanmakuItem) => a.timeMs - b.timeMs);
+        this.danmakuItems = merged;
       }
-      this.danmakuItems = merged;
+    } catch (_) {
+      const attempts = (this.danmakuRetries.get(bucket) || 0) + 1;
+      if (attempts < 2) {
+        this.danmakuRetries.set(bucket, attempts);
+        this.loadedDanmakuWindows.delete(bucket);
+      }
     }
   }
 
@@ -505,7 +566,9 @@ struct PlayerPage {
       if (curIdx >= 0 && curIdx + 1 < this.seasons.length) {
         const nextSeason = this.seasons[curIdx + 1];
         if (nextSeason.playable !== false && nextSeason.releaseStatus !== 'upcoming') {
-          promptAction.showToast({ message: `自动连播 ${nextSeason.seasonName} 第1集` });
+          if (!this.quietEpisodeAdvance) {
+            promptAction.showToast({ message: `自动连播 ${nextSeason.seasonName} 第1集` });
+          }
           this.switchSeasonInPlace(nextSeason);
           return;
         }
@@ -516,32 +579,70 @@ struct PlayerPage {
 
   togglePlayPause(): void {
     if (this.isPlaying) {
+      this.manualPaused = true;
       this.saveWatchProgress(this.currentPosition, this.duration, true);
       this.playerController.pause();
     } else {
+      this.manualPaused = false;
       this.playerController.play();
     }
     this.resetControlsTimer();
   }
 
   cycleSpeed(): void {
-    const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
-    const currentIndex = speeds.indexOf(this.speed);
-    const nextSpeed = speeds[(currentIndex + 1) % speeds.length];
-    this.playerController.setSpeed(nextSpeed);
-    promptAction.showToast({ message: `倍速切换为 ${nextSpeed}x` });
-    this.resetControlsTimer();
+    const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    promptAction.showActionMenu({
+      title: '选择播放倍速',
+      buttons: [
+        { text: '0.5x', color: AppColors.textPrimary },
+        { text: '0.75x', color: AppColors.textPrimary },
+        { text: '1.0x (正常)', color: AppColors.textPrimary },
+        { text: '1.25x', color: AppColors.textPrimary },
+        { text: '1.5x', color: AppColors.textPrimary },
+        { text: '2.0x', color: AppColors.textPrimary }
+      ]
+    }, (err, data) => {
+      if (!err) {
+        const nextSpeed = speeds[data.index];
+        this.playerController.setSpeed(nextSpeed);
+        promptAction.showToast({ message: `倍速已切换为 ${nextSpeed}x` });
+        this.resetControlsTimer();
+      }
+    });
   }
 
   cycleQuality(): void {
     const list = this.availableQualities.length > 0 ? this.availableQualities : [1080, 720, 480];
-    const idx = list.indexOf(this.selectedQuality);
-    const nextQ = list[(idx + 1) % list.length];
-    this.selectedQuality = nextQ;
-    this.initialPositionMs = this.currentPosition;
-    promptAction.showToast({ message: `正在切换画质至 ${nextQ}P` });
-    this.startPlayback(this.currentEpisodeIndex);
-    this.resetControlsTimer();
+    const buttons: Array<promptAction.Button> = [];
+    for (let i = 0; i < Math.min(6, list.length); i++) {
+      const q = list[i];
+      buttons.push({
+        text: q === this.selectedQuality ? `${q}P (当前)` : `${q}P`,
+        color: q === this.selectedQuality ? AppColors.hongguoRed : AppColors.textPrimary
+      });
+    }
+    promptAction.showActionMenu({
+      title: '选择视频画质',
+      buttons: buttons as [promptAction.Button]
+    }, (err, data) => {
+      if (!err) {
+        const nextQ = list[data.index];
+        if (nextQ && nextQ !== this.selectedQuality) {
+          this.selectedQuality = nextQ;
+          this.initialPositionMs = this.currentPosition;
+          promptAction.showToast({ message: `正在切换画质至 ${nextQ}P` });
+          this.startPlayback(this.currentEpisodeIndex);
+          this.resetControlsTimer();
+        }
+      }
+    });
+  }
+
+  private formatSeekClock(ms: number): string {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
   }
 
   downloadCurrentEpisode(): void {
@@ -629,7 +730,10 @@ struct PlayerPage {
           DanmakuOverlayView({
             isDanmakuEnabled: this.danmakuEnabled,
             currentPositionMs: this.currentPosition,
-            items: this.danmakuItems
+            items: this.danmakuItems,
+            danmakuOpacity: this.danmakuOpacity,
+            danmakuFontSize: this.danmakuFontSize,
+            danmakuAreaRatio: this.danmakuAreaRatio
           })
         }
 
@@ -637,12 +741,69 @@ struct PlayerPage {
           .width('100%')
           .height('100%')
           .backgroundColor(AppColors.transparent)
-          .onClick(() => {
-            this.showControls = !this.showControls;
-            if (this.showControls) {
-              this.resetControlsTimer();
-            }
-          })
+          .gesture(
+            GestureGroup(
+              GestureMode.Exclusive,
+              TapGesture({ count: 2 }).onAction(() => {
+                this.togglePlayPause();
+              }),
+              TapGesture({ count: 1 }).onAction(() => {
+                this.showControls = !this.showControls;
+                if (this.showControls) {
+                  this.resetControlsTimer();
+                }
+              }),
+              PanGesture({ direction: PanDirection.Horizontal, distance: 10 })
+                .onActionStart(() => {
+                  if (this.duration > 0) {
+                    this.isSeekDragging = true;
+                    this.seekDragStartMs = this.currentPosition;
+                    this.seekPreviewMs = this.currentPosition;
+                    this.seekDeltaSec = 0;
+                  }
+                })
+                .onActionUpdate((event: GestureEvent) => {
+                  if (!this.isSeekDragging || this.duration <= 0) return;
+                  const deltaMs = Math.round(event.offsetX * 180);
+                  const targetMs = Math.max(0, Math.min(this.duration, this.seekDragStartMs + deltaMs));
+                  this.seekPreviewMs = targetMs;
+                  this.seekDeltaSec = Math.round((targetMs - this.seekDragStartMs) / 1000);
+                })
+                .onActionEnd(() => {
+                  if (this.isSeekDragging) {
+                    const target = this.seekPreviewMs;
+                    this.isSeekDragging = false;
+                    this.playerController.seek(target);
+                    this.resetControlsTimer();
+                  }
+                })
+                .onActionCancel(() => {
+                  this.isSeekDragging = false;
+                })
+            )
+          )
+
+        if (this.isSeekDragging) {
+          Column({ space: 6 }) {
+            Text(
+              `${this.seekDeltaSec >= 0 ? '+' : ''}${this.seekDeltaSec}s`
+            )
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.hongguoAmber)
+
+            Text(`${this.formatSeekClock(this.seekPreviewMs)} / ${this.formatSeekClock(this.duration)}`)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppColors.white)
+          }
+          .padding({ left: 18, right: 18, top: 10, bottom: 10 })
+          .backgroundColor(AppColors.maskDark80)
+          .border({ width: 1, color: AppColors.whiteAlpha12 })
+          .borderRadius(12)
+          .zIndex(9)
+          .hitTestBehavior(HitTestMode.None)
+        }
 
         if (this.isAudioOnly) {
           Column({ space: 10 }) {

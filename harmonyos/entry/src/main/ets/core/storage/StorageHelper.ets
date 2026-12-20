@@ -6,6 +6,9 @@ export interface StorageSummary {
   freeBytes: number;
   downloadsBytes: number;
   cacheBytes: number;
+  coversCacheBytes: number;
+  exportsBytes: number;
+  tempCacheBytes: number;
   downloadsDir: string;
 }
 
@@ -70,19 +73,35 @@ export class StorageHelper {
 
   public static getSummary(ctx: Context.UIAbilityContext | null): StorageSummary {
     if (!ctx) {
-      return { freeBytes: -1, downloadsBytes: 0, cacheBytes: 0, downloadsDir: '' };
+      return {
+        freeBytes: -1,
+        downloadsBytes: 0,
+        cacheBytes: 0,
+        coversCacheBytes: 0,
+        exportsBytes: 0,
+        tempCacheBytes: 0,
+        downloadsDir: ''
+      };
     }
     const downloadsDir = StorageHelper.getDownloadsDir(ctx);
+    const exportsDir = `${ctx.filesDir}/exports`;
+    const coversDir = `${ctx.cacheDir}/covers`;
     let freeBytes = -1;
     try {
       freeBytes = statvfs.getFreeSizeSync(ctx.filesDir);
     } catch (_) {}
     const downloadsBytes = StorageHelper.getDirectorySize(downloadsDir);
+    const exportsBytes = fs.accessSync(exportsDir) ? StorageHelper.getDirectorySize(exportsDir) : 0;
     const cacheBytes = StorageHelper.getDirectorySize(ctx.cacheDir);
+    const coversCacheBytes = fs.accessSync(coversDir) ? StorageHelper.getDirectorySize(coversDir) : 0;
+    const tempCacheBytes = Math.max(0, cacheBytes - coversCacheBytes);
     return {
       freeBytes,
       downloadsBytes,
       cacheBytes,
+      coversCacheBytes,
+      exportsBytes,
+      tempCacheBytes,
       downloadsDir
     };
   }
@@ -104,6 +123,7 @@ export class StorageHelper {
         try {
           const stat = fs.statSync(full);
           if (stat.isDirectory()) {
+            StorageHelper.removeChildren(full);
             fs.rmdirSync(full);
           } else {
             fs.unlinkSync(full);

@@ -43,6 +43,23 @@ export function getSpiderVersion() {
   return (spider && spider.meta && spider.meta.version) ? String(spider.meta.version) : '1.1.0';
 }
 
+export function getSpiderMeta() {
+  const m = (spider && spider.meta) ? spider.meta : {};
+  return {
+    id: String(m.id || 'hongguo'),
+    name: String(m.name || '官方免费短剧'),
+    version: String(m.version || '1.1.0'),
+    description: String(m.description || ''),
+    features: Array.isArray(m.features) ? m.features.slice() : []
+  };
+}
+
+export function bridgeReload() {
+  isReady = false;
+  resetSession();
+  return bridgeInit();
+}
+
 export function getDiagnosticsLogs() {
   return Array.isArray(globalThis.__thlDiagnosticsLog) ? globalThis.__thlDiagnosticsLog.slice() : [];
 }
@@ -402,14 +419,19 @@ export async function bridgeSubscribeList(offset, count) {
   });
 }
 
-export async function bridgeSubscribeAction(seriesId, contentType, itemType, subscribe) {
+export async function bridgeSubscribeAction(seriesId, contentType, itemType, subscribe, itemId) {
   const cleanId = String(seriesId || '').replace(/^hongguo:/, '');
+  const cleanItemId = String(itemId || '').replace(/^hongguo:/, '').trim();
   const action = subscribe ? 'subscribeAction' : 'subscribeDelete';
-  return await bridgeAccountCall(action, {
+  const payload = {
     seriesId: cleanId,
     contentType: Number(contentType || 1002),
     itemType: Number(itemType || 1)
-  });
+  };
+  if (!subscribe && cleanItemId) {
+    payload.itemId = cleanItemId;
+  }
+  return await bridgeAccountCall(action, payload);
 }
 
 export function bridgeHasCoverFeature() {

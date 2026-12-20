@@ -4,6 +4,7 @@ import hilog from '@ohos.hilog';
 import { PlayResult, PlaybackState } from '../../models/Episode';
 import { CencDecryptor } from './CencDecryptor';
 import { LocalStore } from '../store/LocalStore';
+import { RuntimeLogger } from '../log/RuntimeLogger';
 
 const TAG = 'PlayerController';
 const DOMAIN = 0x0000;
@@ -103,6 +104,10 @@ export class PlayerController {
             this.avPlayer.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT;
           } catch (_) {}
           this.currentState.duration = this.avPlayer.duration;
+          RuntimeLogger.getInstance().info(
+            'PlayerCore',
+            `剧集就绪 第${this.currentState.episodeIndex}集 (${Math.round(this.currentState.duration / 1000)}s)`
+          );
           if (this.pendingSeekMs > 1500 && this.currentState.duration > 0 && this.pendingSeekMs < this.currentState.duration - 2000) {
             try {
               this.avPlayer.seek(this.pendingSeekMs);
@@ -142,6 +147,7 @@ export class PlayerController {
           this.currentState.isPlaying = false;
           this.currentState.isBuffering = false;
           this.currentState.errorMessage = '视频解码失败，正在尝试恢复';
+          RuntimeLogger.getInstance().error('PlayerCore', `AVPlayer 解码状态异常 (第${this.currentState.episodeIndex}集)`);
           this.notify();
           if (this.onErrorCallback) {
             this.onErrorCallback('视频播放遇到错误');
@@ -193,6 +199,7 @@ export class PlayerController {
     this.currentState.isPlaying = false;
     this.currentState.isBuffering = true;
     this.currentState.errorMessage = undefined;
+    RuntimeLogger.getInstance().info('Playback', `开始加载 《${dramaTitle}》 第${epIndex}集`);
     this.notify();
 
     if (!this.avPlayer) return;

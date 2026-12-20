@@ -6,7 +6,8 @@ export enum DownloadStatus {
   DOWNLOADING = 1,
   PAUSED = 2,
   COMPLETED = 3,
-  FAILED = 4
+  FAILED = 4,
+  QUEUED = 5
 }
 
 export interface DownloadTask {

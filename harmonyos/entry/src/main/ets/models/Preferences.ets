@@ -11,6 +11,12 @@ export interface PlaybackPreferences {
   backgroundAudio: boolean;
   episodeTransition: boolean;
   wifiOnlyDownload: boolean;
+  verticalEpisodeSwipe: boolean;
+  quietEpisodeAdvance: boolean;
+  danmakuOpacity: number;
+  danmakuFontSize: number;
+  danmakuAreaRatio: number;
+  sourceUpdatedAt: number;
   displayMode: string;
   themeMode: string;
 }
@@ -26,6 +32,12 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   backgroundAudio: true,
   episodeTransition: true,
   wifiOnlyDownload: true,
+  verticalEpisodeSwipe: true,
+  quietEpisodeAdvance: false,
+  danmakuOpacity: 0.85,
+  danmakuFontSize: 14,
+  danmakuAreaRatio: 0.55,
+  sourceUpdatedAt: 0,
   displayMode: '自动识别设备',
   themeMode: '深色模式'
 };

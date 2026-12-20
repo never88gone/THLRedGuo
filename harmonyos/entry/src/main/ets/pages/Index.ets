@@ -1,4 +1,5 @@
 import { AppColors } from '../common/AppColors';
+import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
 import { HomePage } from './home/HomePage';
 import { VideoFeedPage } from './feed/VideoFeedPage';
 import { AccountPage } from './account/AccountPage';
@@ -9,6 +10,11 @@ import { SettingsPage } from './settings/SettingsPage';
 @Component
 struct Index {
   @State currentIndex: number = 0;
+  @StorageProp('isPrivacyLocked') isPrivacyLocked: boolean = false;
+  @StorageProp('isAppForeground') isAppForeground: boolean = true;
+  @StorageProp('hideInRecentsEnabled') hideInRecentsEnabled: boolean = false;
+  @State unlockPin: string = '';
+  @State unlockError: string = '';
   private controller: TabsController = new TabsController();
 
   aboutToAppear(): void {
@@ -22,6 +28,50 @@ struct Index {
 
   onPageHide(): void {
     AppStorage.setOrCreate<boolean>('isIndexVisible', false);
+  }
+
+  private async tryUnlock(): Promise<void> {
+    if (this.unlockPin.length < 4) {
+      this.unlockError = '请输入完整的 4-6 位数字密码';
+      return;
+    }
+    const ok = await PrivacyLockService.getInstance().unlockWithPin(this.unlockPin);
+    if (ok) {
+      this.unlockPin = '';
+      this.unlockError = '';
+    } else {
+      this.unlockPin = '';
+      this.unlockError = '密码验证失败，请重新输入';
+    }
+  }
+
+  private pushDigit(digit: string): void {
+    if (this.unlockPin.length >= 6) return;
+    this.unlockPin += digit;
+    this.unlockError = '';
+    if (this.unlockPin.length >= 4) {
+      PrivacyLockService.getInstance().unlockWithPin(this.unlockPin).then((ok: boolean) => {
+        if (ok) {
+          this.unlockPin = '';
+          this.unlockError = '';
+        }
+      });
+    }
+  }
+
+  @Builder
+  KeypadButton(label: string, onTap: () => void) {
+    Button(label)
+      .width(72)
+      .height(54)
+      .fontSize(20)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(AppColors.textPrimary)
+      .backgroundColor(AppColors.bgCard)
+      .borderRadius(27)
+      .onClick(() => {
+        onTap();
+      })
   }
 
   @Builder
@@ -44,43 +94,143 @@ struct Index {
   }
 
   build() {
-    Column() {
-      Tabs({ barPosition: BarPosition.End, controller: this.controller }) {
-        TabContent() {
-          HomePage()
-        }
-        .tabBar(this.TabBuilder('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active')))
+    Stack({ alignContent: Alignment.Center }) {
+      Column() {
+        Tabs({ barPosition: BarPosition.End, controller: this.controller }) {
+          TabContent() {
+            HomePage()
+          }
+          .tabBar(this.TabBuilder('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active')))
 
-        TabContent() {
-          VideoFeedPage()
-        }
-        .tabBar(this.TabBuilder('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active')))
+          TabContent() {
+            VideoFeedPage()
+          }
+          .tabBar(this.TabBuilder('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active')))
 
-        TabContent() {
-          AccountPage()
-        }
-        .tabBar(this.TabBuilder('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account')))
+          TabContent() {
+            AccountPage()
+          }
+          .tabBar(this.TabBuilder('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account')))
 
-        TabContent() {
-          DownloadsPage()
-        }
-        .tabBar(this.TabBuilder('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active')))
+          TabContent() {
+            DownloadsPage()
+          }
+          .tabBar(this.TabBuilder('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active')))
 
-        TabContent() {
-          SettingsPage()
+          TabContent() {
+            SettingsPage()
+          }
+          .tabBar(this.TabBuilder('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings')))
         }
-        .tabBar(this.TabBuilder('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings')))
+        .barHeight(66)
+        .barBackgroundColor(AppColors.bottomNavBg)
+        .animationDuration(200)
+        .onChange((index: number) => {
+          this.currentIndex = index;
+          AppStorage.setOrCreate<number>('activeMainTab', index);
+        })
       }
-      .barHeight(66)
-      .barBackgroundColor(AppColors.bottomNavBg)
-      .animationDuration(200)
-      .onChange((index: number) => {
-        this.currentIndex = index;
-        AppStorage.setOrCreate<number>('activeMainTab', index);
-      })
+      .width('100%')
+      .height('100%')
+      .backgroundColor(AppColors.bgDark)
+
+      if (this.hideInRecentsEnabled && !this.isAppForeground && !this.isPrivacyLocked) {
+        Column({ space: 10 }) {
+          Text('糖葫芦Haw')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(AppColors.textPrimary)
+          Text('已启用后台隐私保护')
+            .fontSize(13)
+            .fontColor(AppColors.textSecondary)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppColors.bgDark)
+      }
+
+      if (this.isPrivacyLocked) {
+        Column({ space: 20 }) {
+          Column({ space: 8 }) {
+            Text('应用已锁定')
+              .fontSize(22)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.textPrimary)
+            Text('请输入 4-6 位数字隐私密码解锁')
+              .fontSize(13)
+              .fontColor(AppColors.textSecondary)
+          }
+          .alignItems(HorizontalAlign.Center)
+
+          Row({ space: 12 }) {
+            ForEach([0, 1, 2, 3, 4, 5], (idx: number) => {
+              Column()
+                .width(14)
+                .height(14)
+                .borderRadius(7)
+                .backgroundColor(idx < this.unlockPin.length ? AppColors.hongguoRed : AppColors.whiteAlpha20)
+            }, (idx: number) => `pin_dot_${idx}`)
+          }
+          .padding({ top: 6, bottom: 6 })
+
+          if (this.unlockError) {
+            Text(this.unlockError)
+              .fontSize(12.5)
+              .fontColor(AppColors.error)
+          }
+
+          Column({ space: 12 }) {
+            Row({ space: 16 }) {
+              this.KeypadButton('1', () => this.pushDigit('1'))
+              this.KeypadButton('2', () => this.pushDigit('2'))
+              this.KeypadButton('3', () => this.pushDigit('3'))
+            }
+            Row({ space: 16 }) {
+              this.KeypadButton('4', () => this.pushDigit('4'))
+              this.KeypadButton('5', () => this.pushDigit('5'))
+              this.KeypadButton('6', () => this.pushDigit('6'))
+            }
+            Row({ space: 16 }) {
+              this.KeypadButton('7', () => this.pushDigit('7'))
+              this.KeypadButton('8', () => this.pushDigit('8'))
+              this.KeypadButton('9', () => this.pushDigit('9'))
+            }
+            Row({ space: 16 }) {
+              Button('删除')
+                .width(72)
+                .height(54)
+                .fontSize(14)
+                .fontColor(AppColors.textSecondary)
+                .backgroundColor(AppColors.transparent)
+                .onClick(() => {
+                  if (this.unlockPin.length > 0) {
+                    this.unlockPin = this.unlockPin.slice(0, this.unlockPin.length - 1);
+                    this.unlockError = '';
+                  }
+                })
+              this.KeypadButton('0', () => this.pushDigit('0'))
+              Button('解锁')
+                .width(72)
+                .height(54)
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(AppColors.white)
+                .backgroundColor(AppColors.hongguoRed)
+                .borderRadius(27)
+                .onClick(() => {
+                  this.tryUnlock();
+                })
+            }
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppColors.bgDark)
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
   }
 }

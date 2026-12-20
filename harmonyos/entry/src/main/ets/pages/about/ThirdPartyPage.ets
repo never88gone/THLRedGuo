@@ -22,7 +22,7 @@ struct ThirdPartyPage {
     {
       name: 'CatPawOpen Spider Core Specification',
       license: 'Apache-2.0',
-      version: 'v1.1.0-dev.22',
+      version: 'v1.1.0-dev.23',
       description: '端侧独立沙箱 JavaScript 站源解释规范，驱动 hongguo.js 动态调度与解析。'
     },
     {
@@ -136,6 +136,7 @@ struct ThirdPartyPage {
         }
         .padding({ left: 16, right: 16, top: 4, bottom: 40 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
     }
