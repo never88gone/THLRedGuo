@@ -5,6 +5,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 主播作品列表短剧单项组件
 class AnchorDramaItemTile extends StatelessWidget {
@@ -27,11 +28,13 @@ class AnchorDramaItemTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        key: ValueKey('anchor-drama-${drama.id}'),
-        color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      child: TvFocusHighlight(
+        borderRadius: 12,
+        child: Material(
+          key: ValueKey('anchor-drama-${drama.id}'),
+          color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -105,6 +108,7 @@ class AnchorDramaItemTile extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

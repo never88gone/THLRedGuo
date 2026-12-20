@@ -5,6 +5,7 @@ import 'package:THLRedLook/core/series/hongguo_series.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/player/episode_grid_tile.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 移动端沉浸式选集半屏抽屉面板
 class PlayerEpisodesSheetView extends StatefulWidget {
@@ -188,44 +189,48 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
                                 ),
                               ),
                               // 正序/倒序切换胶囊按钮
-                              InkWell(
-                                borderRadius: BorderRadius.circular(20),
-                                onTap: () {
-                                  setState(() => _isReversed = !_isReversed);
-                                  _resetScrollPosition();
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.darkSurfaceHigh,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: AppColors.whiteWithAlpha(0.04),
+                              TvFocusHighlight(
+                                borderRadius: 20,
+                                highContrast: true,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () {
+                                    setState(() => _isReversed = !_isReversed);
+                                    _resetScrollPosition();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
                                     ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _isReversed
-                                            ? Icons.arrow_downward_rounded
-                                            : Icons.arrow_upward_rounded,
-                                        size: 13,
-                                        color: AppColors.textSecondaryDark,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.darkSurfaceHigh,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: AppColors.whiteWithAlpha(0.04),
                                       ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        _isReversed ? '倒序' : '正序',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isReversed
+                                              ? Icons.arrow_downward_rounded
+                                              : Icons.arrow_upward_rounded,
+                                          size: 13,
                                           color: AppColors.textSecondaryDark,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _isReversed ? '倒序' : '正序',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textSecondaryDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -300,54 +305,58 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
                                   final sEntry = widget.seriesEntries[sIdx];
                                   final isCurrentSeason =
                                       sEntry.drama.id == widget.currentDramaId;
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(17),
-                                    onTap: isCurrentSeason || !sEntry.playable
-                                        ? null
-                                        : () => widget.onSeasonSelected?.call(
-                                              sEntry.drama,
-                                            ),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 180),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isCurrentSeason
-                                            ? AppColors.hongguoRed
-                                            : AppColors.darkSurfaceElevated,
-                                        borderRadius: BorderRadius.circular(17),
-                                        border: Border.all(
+                                  return TvFocusHighlight(
+                                    borderRadius: 17,
+                                    highContrast: true,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(17),
+                                      onTap: isCurrentSeason || !sEntry.playable
+                                          ? null
+                                          : () => widget.onSeasonSelected?.call(
+                                                sEntry.drama,
+                                              ),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 180),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: isCurrentSeason
                                               ? AppColors.hongguoRed
-                                              : AppColors.whiteWithAlpha(0.08),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (isCurrentSeason) ...[
-                                            const Icon(
-                                              Icons.play_circle_fill_rounded,
-                                              size: 14,
-                                              color: AppColors.textPrimaryDark,
-                                            ),
-                                            const SizedBox(width: 4),
-                                          ],
-                                          Text(
-                                            sEntry.label,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: isCurrentSeason
-                                                  ? FontWeight.bold
-                                                  : FontWeight.w500,
-                                              color: isCurrentSeason
-                                                  ? AppColors.textPrimaryDark
-                                                  : AppColors.textSecondaryDark,
-                                            ),
+                                              : AppColors.darkSurfaceElevated,
+                                          borderRadius: BorderRadius.circular(17),
+                                          border: Border.all(
+                                            color: isCurrentSeason
+                                                ? AppColors.hongguoRed
+                                                : AppColors.whiteWithAlpha(0.08),
                                           ),
-                                        ],
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (isCurrentSeason) ...[
+                                              const Icon(
+                                                Icons.play_circle_fill_rounded,
+                                                size: 14,
+                                                color: AppColors.textPrimaryDark,
+                                              ),
+                                              const SizedBox(width: 4),
+                                            ],
+                                            Text(
+                                              sEntry.label,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: isCurrentSeason
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w500,
+                                                color: isCurrentSeason
+                                                    ? AppColors.textPrimaryDark
+                                                    : AppColors.textSecondaryDark,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   );
@@ -368,40 +377,44 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
                                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                                 itemBuilder: (context, gIdx) {
                                   final isSelected = gIdx == _selectedGroupIndex;
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(16),
-                                    onTap: () {
-                                      setState(() => _selectedGroupIndex = gIdx);
-                                      _resetScrollPosition();
-                                    },
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 150),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                      ),
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? AppColors.hongguoRedWithAlpha(0.14)
-                                            : AppColors.darkSurfaceHigh,
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? AppColors.hongguoRedWithAlpha(0.5)
-                                              : AppColors.whiteWithAlpha(0.03),
-                                          width: 0.8,
+                                  return TvFocusHighlight(
+                                    borderRadius: 16,
+                                    highContrast: true,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(16),
+                                      onTap: () {
+                                        setState(() => _selectedGroupIndex = gIdx);
+                                        _resetScrollPosition();
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 150),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
                                         ),
-                                      ),
-                                      child: Text(
-                                        _groupLabel(gIdx),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
                                           color: isSelected
-                                              ? AppColors.hongguoRed
-                                              : AppColors.textSecondaryDark,
+                                              ? AppColors.hongguoRedWithAlpha(0.14)
+                                              : AppColors.darkSurfaceHigh,
+                                          borderRadius: BorderRadius.circular(16),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? AppColors.hongguoRedWithAlpha(0.5)
+                                                : AppColors.whiteWithAlpha(0.03),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _groupLabel(gIdx),
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: isSelected
+                                                ? AppColors.hongguoRed
+                                                : AppColors.textSecondaryDark,
+                                          ),
                                         ),
                                       ),
                                     ),

@@ -5,6 +5,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/utils/theme/app_shadows.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 播放器底部控制层（进度条、清晰度、倍速、音量、画中画、全屏）
 class PlayerBottomBarView extends StatelessWidget {
@@ -96,40 +97,39 @@ class PlayerBottomBarView extends StatelessWidget {
 
     return Tooltip(
       message: tooltip,
-      child: Semantics(
-        button: true,
+      child: TvFocusableControl(
+        key: key,
         enabled: isEnabled,
-        label: tooltip,
-        child: GestureDetector(
-          key: key,
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: SizedBox(
-            width: targetWidth,
-            height: 48,
-            child: Center(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                width: visualWidth,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: background,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: border, width: 0.8),
-                  boxShadow: selected ? AppShadows.pillGlow : null,
-                ),
-                child: IconTheme.merge(
-                  data: IconThemeData(color: foreground, size: 20),
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: 13.5,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    child: child,
+        borderRadius: 18,
+        highContrast: true,
+        borderWidth: 2.5,
+        semanticLabel: tooltip,
+        onTap: onPressed,
+        child: SizedBox(
+          width: targetWidth,
+          height: 48,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: visualWidth,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: border, width: 0.8),
+                boxShadow: selected ? AppShadows.pillGlow : null,
+              ),
+              child: IconTheme.merge(
+                data: IconThemeData(color: foreground, size: 20),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 13.5,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
                   ),
+                  child: child,
                 ),
               ),
             ),
@@ -174,23 +174,22 @@ class PlayerBottomBarView extends StatelessWidget {
           children: [
             Tooltip(
               message: isMuted ? '取消静音 (M)' : '静音 (M)',
-              child: Semantics(
-                button: true,
+              child: TvFocusableControl(
+                key: const ValueKey('player-volume-button'),
                 enabled: isEnabled,
-                label: isMuted ? '取消静音' : '静音',
-                child: GestureDetector(
-                  key: const ValueKey('player-volume-button'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: enabled ? onToggleMute : null,
-                  child: SizedBox(
-                    width: 32,
-                    height: 36,
-                    child: Center(
-                      child: Icon(
-                        volumeIcon,
-                        size: 20,
-                        color: AppColors.whiteWithAlpha(isEnabled ? 0.92 : 0.36),
-                      ),
+                borderRadius: 16,
+                highContrast: true,
+                borderWidth: 2.5,
+                semanticLabel: isMuted ? '取消静音' : '静音',
+                onTap: enabled ? onToggleMute : null,
+                child: SizedBox(
+                  width: 32,
+                  height: 36,
+                  child: Center(
+                    child: Icon(
+                      volumeIcon,
+                      size: 20,
+                      color: AppColors.whiteWithAlpha(isEnabled ? 0.92 : 0.36),
                     ),
                   ),
                 ),

@@ -376,6 +376,16 @@ class DuanjuApp extends StatelessWidget {
     builder: (context, child) {
       final mode = store?.displayMode ?? 'auto';
       final tv = mode == 'television' || mode == 'auto' && television;
+      final strategy = tv
+          ? FocusHighlightStrategy.alwaysTraditional
+          : FocusHighlightStrategy.automatic;
+      if (FocusManager.instance.highlightStrategy != strategy) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (FocusManager.instance.highlightStrategy != strategy) {
+            FocusManager.instance.highlightStrategy = strategy;
+          }
+        });
+      }
       final theme = Theme.of(context);
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.systemBars(theme.brightness),

@@ -4,6 +4,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/core/series/hongguo_series.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/player/player_episode_grid.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 桌面端与宽屏模式下的右侧选集分栏组件
 class PlayerDesktopPanelView extends StatelessWidget {
@@ -84,41 +85,45 @@ class PlayerDesktopPanelView extends StatelessWidget {
                       final isCurrent = entry.drama.id == currentDramaId;
                       return Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: InkWell(
-                          key: ValueKey('player-season-${entry.drama.id}'),
-                          onTap: isCurrent || !entry.playable ? null : () => onSeasonSelected?.call(entry.drama),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isCurrent
-                                  ? AppColors.hongguoRed
-                                  : (isDark ? AppColors.darkSurfaceHighest : AppColors.lightSurfaceHigh),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
+                        child: TvFocusHighlight(
+                          borderRadius: 8,
+                          highContrast: isCurrent,
+                          child: InkWell(
+                            key: ValueKey('player-season-${entry.drama.id}'),
+                            onTap: isCurrent || !entry.playable ? null : () => onSeasonSelected?.call(entry.drama),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
                                 color: isCurrent
                                     ? AppColors.hongguoRed
-                                    : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (isCurrent) ...[
-                                  const Icon(Icons.play_arrow_rounded, size: 12, color: AppColors.white),
-                                  const SizedBox(width: 2),
-                                ],
-                                Text(
-                                  entry.label,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                                    color: isCurrent
-                                        ? AppColors.white
-                                        : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
-                                  ),
+                                    : (isDark ? AppColors.darkSurfaceHighest : AppColors.lightSurfaceHigh),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: isCurrent
+                                      ? AppColors.hongguoRed
+                                      : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
                                 ),
-                              ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (isCurrent) ...[
+                                    const Icon(Icons.play_arrow_rounded, size: 12, color: AppColors.white),
+                                    const SizedBox(width: 2),
+                                  ],
+                                  Text(
+                                    entry.label,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                                      color: isCurrent
+                                          ? AppColors.white
+                                          : (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

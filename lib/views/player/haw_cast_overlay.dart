@@ -6,6 +6,7 @@ import 'package:THLRedLook/core/cast/haw_cast_models.dart';
 import 'package:THLRedLook/core/cast/haw_cast_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 正在投屏时的播放器遥控控制器页面（同时适配手机半屏紧凑视图与全屏/桌面大屏视图）
 class HawCastOverlay extends StatefulWidget {
@@ -77,22 +78,26 @@ class _HawCastOverlayState extends State<HawCastOverlay> {
     final size = primary ? (compact ? 42.0 : 54.0) : (compact ? 34.0 : 42.0);
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: primary
-            ? AppColors.hongguoRed
-            : AppColors.whiteWithAlpha(enabled ? 0.14 : 0.06),
-        shape: const CircleBorder(),
-        child: InkWell(
-          key: key,
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              icon,
-              size: primary ? (compact ? 24 : 30) : (compact ? 18 : 22),
-              color: enabled ? AppColors.white : AppColors.white38,
+      child: TvFocusHighlight(
+        shape: BoxShape.circle,
+        highContrast: true,
+        child: Material(
+          color: primary
+              ? AppColors.hongguoRed
+              : AppColors.whiteWithAlpha(enabled ? 0.14 : 0.06),
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: key,
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(
+                icon,
+                size: primary ? (compact ? 24 : 30) : (compact ? 18 : 22),
+                color: enabled ? AppColors.white : AppColors.white38,
+              ),
             ),
           ),
         ),
@@ -108,29 +113,33 @@ class _HawCastOverlayState extends State<HawCastOverlay> {
     bool danger = false,
     bool compact = false,
   }) {
-    return OutlinedButton.icon(
-      key: key,
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor:
-            danger ? AppColors.hongguoRedLight : AppColors.white,
-        backgroundColor: danger ? AppColors.accentSubtle12 : AppColors.black35,
-        side: BorderSide(
-          color: danger
-              ? AppColors.hongguoRedWithAlpha(0.55)
-              : AppColors.white24,
+    return TvFocusHighlight(
+      borderRadius: 20,
+      highContrast: true,
+      child: OutlinedButton.icon(
+        key: key,
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          foregroundColor:
+              danger ? AppColors.hongguoRedLight : AppColors.white,
+          backgroundColor: danger ? AppColors.accentSubtle12 : AppColors.black35,
+          side: BorderSide(
+            color: danger
+                ? AppColors.hongguoRedWithAlpha(0.55)
+                : AppColors.white24,
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 12,
+            vertical: compact ? 4 : 8,
+          ),
+          minimumSize: Size(0, compact ? 28 : 34),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 8 : 12,
-          vertical: compact ? 4 : 8,
+        icon: Icon(icon, size: compact ? 14 : 16),
+        label: Text(
+          label,
+          style: TextStyle(fontSize: compact ? 11.5 : 12.5),
         ),
-        minimumSize: Size(0, compact ? 28 : 34),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      icon: Icon(icon, size: compact ? 14 : 16),
-      label: Text(
-        label,
-        style: TextStyle(fontSize: compact ? 11.5 : 12.5),
       ),
     );
   }

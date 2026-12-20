@@ -7,6 +7,7 @@ import 'package:THLRedLook/pages/settings/storage_page.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/drama/drama_cover_view.dart';
 import 'package:THLRedLook/views/downloads/download_job_card.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 按短剧剧集分类聚合的下载合集卡片
 /// 支持封面海报展示、进度百分比、状态徽章、展开分集内嵌面板与专属批量操作
@@ -77,45 +78,48 @@ class DownloadCollectionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. 卡片主体头部（短剧聚合信息）
-          InkWell(
-            onTap: onToggleExpand,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 左侧封面与多选勾选
-                  _buildCover(context),
-                  const SizedBox(width: 12),
-                  // 中间信息区
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 剧名
-                        Text(
-                          collection.drama.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                            height: 1.25,
+          TvFocusHighlight(
+            borderRadius: 16,
+            child: InkWell(
+              onTap: onToggleExpand,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 左侧封面与多选勾选
+                    _buildCover(context),
+                    const SizedBox(width: 12),
+                    // 中间信息区
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 剧名
+                          Text(
+                            collection.drama.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              height: 1.25,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 5),
-                        // 标签与状态小条
-                        _buildMetaTags(context),
-                        const SizedBox(height: 8),
-                        // 进度条与容量文本
-                        _buildProgressBar(context, isAllDone),
-                      ],
+                          const SizedBox(height: 5),
+                          // 标签与状态小条
+                          _buildMetaTags(context),
+                          const SizedBox(height: 8),
+                          // 进度条与容量文本
+                          _buildProgressBar(context, isAllDone),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  // 右侧操作与菜单
-                  _buildTrailing(context),
-                ],
+                    const SizedBox(width: 8),
+                    // 右侧操作与菜单
+                    _buildTrailing(context),
+                  ],
+                ),
               ),
             ),
           ),
@@ -335,26 +339,29 @@ class DownloadCollectionCard extends StatelessWidget {
               onPressed: onToggleExpand,
             ),
             // 合集专属菜单
-            PopupMenuButton<String>(
-              tooltip: '${collection.drama.title} · 合集操作',
-              enabled: !busy,
-              onSelected: onCommand,
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'update',
-                  enabled: !updaterBusy,
-                  child: const Text('更新本剧 · 补充新增与缺失'),
-                ),
-                const PopupMenuItem(value: 'select', child: Text('选择本剧所有分集')),
-                if (collection.completed > 0)
-                  const PopupMenuItem(value: 'export', child: Text('导出本剧已下载视频')),
-                const PopupMenuItem(value: 'pause', child: Text('暂停本合集')),
-                const PopupMenuItem(value: 'resume', child: Text('继续 / 重试本合集')),
-                const PopupMenuItem(value: 'archive', child: Text('清理已完成任务，保留视频')),
-                if (filter == 'archived')
-                  const PopupMenuItem(value: 'restore', child: Text('恢复到任务列表')),
-                const PopupMenuItem(value: 'remove', child: Text('取消任务并删除视频')),
-              ],
+            TvFocusHighlight(
+              shape: BoxShape.circle,
+              child: PopupMenuButton<String>(
+                tooltip: '${collection.drama.title} · 合集操作',
+                enabled: !busy,
+                onSelected: onCommand,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'update',
+                    enabled: !updaterBusy,
+                    child: const Text('更新本剧 · 补充新增与缺失'),
+                  ),
+                  const PopupMenuItem(value: 'select', child: Text('选择本剧所有分集')),
+                  if (collection.completed > 0)
+                    const PopupMenuItem(value: 'export', child: Text('导出本剧已下载视频')),
+                  const PopupMenuItem(value: 'pause', child: Text('暂停本合集')),
+                  const PopupMenuItem(value: 'resume', child: Text('继续 / 重试本合集')),
+                  const PopupMenuItem(value: 'archive', child: Text('清理已完成任务，保留视频')),
+                  if (filter == 'archived')
+                    const PopupMenuItem(value: 'restore', child: Text('恢复到任务列表')),
+                  const PopupMenuItem(value: 'remove', child: Text('取消任务并删除视频')),
+                ],
+              ),
             ),
           ],
         ),
@@ -379,17 +386,20 @@ class DownloadCollectionCard extends StatelessWidget {
             ),
           ),
           if (selecting)
-            InkWell(
-              borderRadius: BorderRadius.circular(4),
-              onTap: busy ? null : onSelect,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Text(
-                  allSelected ? '取消全选本剧' : '全选本剧 ($selectedCount/${collection.jobs.length})',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.hongguoRed,
-                    fontWeight: FontWeight.w600,
+            TvFocusHighlight(
+              borderRadius: 6,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: busy ? null : onSelect,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Text(
+                    allSelected ? '取消全选本剧' : '全选本剧 ($selectedCount/${collection.jobs.length})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.hongguoRed,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),

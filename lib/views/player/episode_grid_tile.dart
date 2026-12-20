@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 播放器选集面板中的单集按钮卡片
 class EpisodeGridTile extends StatelessWidget {
@@ -20,10 +21,13 @@ class EpisodeGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: ValueKey('episode-option-$epIndex'),
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
+    return TvFocusHighlight(
+      borderRadius: 12,
+      highContrast: true,
+      child: InkWell(
+        key: ValueKey('episode-option-$epIndex'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: BoxDecoration(
@@ -85,6 +89,7 @@ class EpisodeGridTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

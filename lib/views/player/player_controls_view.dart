@@ -335,9 +335,11 @@ class _PlayerControlsState extends State<PlayerControls> {
                 opacity: _visible ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeInOut,
-                child: IgnorePointer(
-                  ignoring: !_visible,
-                  child: Stack(
+                child: ExcludeFocus(
+                  excluding: !_visible,
+                  child: IgnorePointer(
+                    ignoring: !_visible,
+                    child: Stack(
                     fit: StackFit.expand,
                     children: [
                       const IgnorePointer(
@@ -485,6 +487,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
               PlayerGestureHudOverlay(interactions: widget.interactions),

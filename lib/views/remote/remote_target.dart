@@ -93,14 +93,30 @@ class _RemoteTargetState extends State<RemoteTarget> {
               borderRadius: BorderRadius.circular(widget.radius),
               border: Border.all(
                 color: _focused
-                    ? Theme.of(context).colorScheme.primary
+                    ? (widget.selected
+                          ? (Theme.of(context).brightness == Brightness.dark
+                                ? AppColors.white
+                                : AppColors.black85)
+                          : Theme.of(context).colorScheme.primary)
                     : widget.selected
                     ? Theme.of(context).colorScheme.primary
                     : widget.outlined
                     ? Theme.of(context).colorScheme.outlineVariant
                     : AppColors.transparent,
-                width: widget.borderWidth,
+                width: _focused && widget.borderWidth < 2.8
+                    ? 2.8
+                    : widget.borderWidth,
               ),
+              boxShadow: _focused
+                  ? [
+                      BoxShadow(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.34),
+                        blurRadius: 8,
+                      ),
+                    ]
+                  : null,
             ),
             child: Padding(
               padding: widget.padding,

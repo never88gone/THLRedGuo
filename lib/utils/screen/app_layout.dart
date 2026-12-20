@@ -4,40 +4,94 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:THLRedLook/utils/theme/app_colors.dart';
+
 export 'package:THLRedLook/utils/build/app_build.dart';
 
 const appVersion = '1.0.0';
 
 ThemeData televisionTheme(ThemeData theme) {
   final colors = theme.colorScheme;
+  final isDark = theme.brightness == Brightness.dark;
+  final highContrastBorder = isDark ? AppColors.white : AppColors.black85;
+  final outlineFocusBorder = isDark ? AppColors.white : colors.primary;
   final focusSide = WidgetStateProperty.resolveWith<BorderSide?>(
     (states) => states.contains(WidgetState.focused)
-        ? BorderSide(color: colors.primary, width: 3)
+        ? BorderSide(color: outlineFocusBorder, width: 3)
+        : null,
+  );
+  final filledFocusSide = WidgetStateProperty.resolveWith<BorderSide?>(
+    (states) => states.contains(WidgetState.focused)
+        ? BorderSide(color: highContrastBorder, width: 3)
         : null,
   );
   final focusBackground = WidgetStateProperty.resolveWith<Color?>(
-    (states) =>
-        states.contains(WidgetState.focused) ? colors.primaryContainer : null,
+    (states) => states.contains(WidgetState.focused)
+        ? colors.primary.withValues(alpha: isDark ? 0.28 : 0.16)
+        : null,
+  );
+  final focusOverlay = WidgetStateProperty.resolveWith<Color?>(
+    (states) => states.contains(WidgetState.focused)
+        ? (isDark ? AppColors.white24 : AppColors.black12)
+        : null,
   );
   final button = ButtonStyle(
     side: focusSide,
+    overlayColor: focusOverlay,
+    minimumSize: const WidgetStatePropertyAll(Size(52, 48)),
+    textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 17)),
+  );
+  final filledButton = ButtonStyle(
+    side: filledFocusSide,
+    overlayColor: focusOverlay,
+    elevation: WidgetStateProperty.resolveWith<double?>(
+      (states) => states.contains(WidgetState.focused) ? 6 : null,
+    ),
     minimumSize: const WidgetStatePropertyAll(Size(52, 48)),
     textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 17)),
   );
   return theme.copyWith(
-    focusColor: colors.primaryContainer,
+    focusColor: colors.primary.withValues(alpha: isDark ? 0.28 : 0.18),
     iconButtonTheme: IconButtonThemeData(
       style: button.copyWith(backgroundColor: focusBackground),
     ),
-    filledButtonTheme: FilledButtonThemeData(style: button),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: button),
+    filledButtonTheme: FilledButtonThemeData(style: filledButton),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: filledButton),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: button.copyWith(backgroundColor: focusBackground),
+    ),
     textButtonTheme: TextButtonThemeData(
       style: button.copyWith(backgroundColor: focusBackground),
+    ),
+    chipTheme: theme.chipTheme.copyWith(
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: highContrastBorder, width: 2.8);
+        }
+        return theme.chipTheme.side ??
+            BorderSide(
+              color: colors.outlineVariant.withValues(alpha: 0.6),
+              width: 0.8,
+            );
+      }),
+      pressElevation: 4,
+    ),
+    listTileTheme: theme.listTileTheme.copyWith(
+      selectedTileColor: colors.primary.withValues(alpha: isDark ? 0.20 : 0.12),
+    ),
+    switchTheme: theme.switchTheme.copyWith(
+      overlayColor: focusOverlay,
+    ),
+    checkboxTheme: theme.checkboxTheme.copyWith(
+      overlayColor: focusOverlay,
+    ),
+    radioTheme: theme.radioTheme.copyWith(
+      overlayColor: focusOverlay,
     ),
     inputDecorationTheme: theme.inputDecorationTheme.copyWith(
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: colors.primary, width: 3),
+        borderSide: BorderSide(color: outlineFocusBorder, width: 3),
       ),
     ),
   );

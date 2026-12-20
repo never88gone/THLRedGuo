@@ -10,6 +10,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/player/player_episode_grid.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 移动端半屏沉浸模式下的底部信息与交互面板（选集、简介、下载）
 class PlayerMobilePanelView extends StatefulWidget {
@@ -47,35 +48,38 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
     final colorScheme = theme.colorScheme;
 
     return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => _currentTab = index),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: selected
-                    ? (theme.brightness == Brightness.dark
-                          ? AppColors.textPrimaryDark
-                          : AppColors.textPrimaryLight)
-                    : colorScheme.onSurfaceVariant,
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      child: TvFocusHighlight(
+        borderRadius: 12,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _currentTab = index),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected
+                      ? (theme.brightness == Brightness.dark
+                            ? AppColors.textPrimaryDark
+                            : AppColors.textPrimaryLight)
+                      : colorScheme.onSurfaceVariant,
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: selected ? 22 : 0,
-              height: 3,
-              decoration: BoxDecoration(
-                color: selected ? AppColors.hongguoRed : AppColors.transparent,
-                borderRadius: BorderRadius.circular(1.5),
+              const SizedBox(height: 4),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: selected ? 22 : 0,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.hongguoRed : AppColors.transparent,
+                  borderRadius: BorderRadius.circular(1.5),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -212,8 +216,11 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
           color: AppColors.transparent,
           child: Tooltip(
             message: isFollowed ? '取消追剧' : '加入追剧',
-            child: InkWell(
-              key: const ValueKey('player-follow-status'),
+            child: TvFocusHighlight(
+              borderRadius: 16,
+              highContrast: isFollowed,
+              child: InkWell(
+                key: const ValueKey('player-follow-status'),
               onTap: () => saveUserChange(
                 context,
                 () => widget.store.setFavorite(drama, !isFollowed),
@@ -261,6 +268,7 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         );
@@ -356,8 +364,11 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
                       final isCurrent = entry.drama.id == currentId;
                       return Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: InkWell(
-                          key: ValueKey('player-season-${entry.drama.id}'),
+                        child: TvFocusHighlight(
+                          borderRadius: 8,
+                          highContrast: isCurrent,
+                          child: InkWell(
+                            key: ValueKey('player-season-${entry.drama.id}'),
                           onTap: isCurrent || !entry.playable
                               ? null
                               : () =>
@@ -411,6 +422,7 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
                               ],
                             ),
                           ),
+                        ),
                         ),
                       );
                     },

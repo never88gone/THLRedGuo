@@ -13,6 +13,7 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/pages/settings/js_sources_page.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 弹出数据源切换底部面板，支持用户直观浏览所有已解锁站源并一键切换。
 Future<SourceSite?> showSourceSwitcherSheet(
@@ -159,21 +160,24 @@ class _SourceSwitcherContent extends StatelessWidget {
                     final site = sources[index];
                     final selected = site.id == currentSource.id;
                     final isPrivate = store.isPrivateSource(site.id);
-                    return Card(
-                      elevation: 0,
-                      color: selected
-                          ? AppColors.accentSubtle12
-                          : (isDark ? AppColors.darkCard : AppColors.greyLight),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: selected
-                              ? AppColors.hongguoRed
-                              : AppColors.transparent,
-                          width: 1.5,
+                    return TvFocusHighlight(
+                      borderRadius: 12,
+                      highContrast: selected,
+                      child: Card(
+                        elevation: 0,
+                        color: selected
+                            ? AppColors.accentSubtle12
+                            : (isDark ? AppColors.darkCard : AppColors.greyLight),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: selected
+                                ? AppColors.hongguoRed
+                                : AppColors.transparent,
+                            width: 1.5,
+                          ),
                         ),
-                      ),
-                      child: ListTile(
+                        child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: selected
                               ? AppColors.hongguoRed
@@ -326,6 +330,7 @@ class _SourceSwitcherContent extends StatelessWidget {
                             );
                         },
                         onLongPress: () => _handleDeleteSource(context, site),
+                      ),
                       ),
                     );
                   },

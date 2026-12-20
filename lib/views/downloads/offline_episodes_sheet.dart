@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/download/download_job.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class OfflineEpisodesSheet extends StatelessWidget {
   const OfflineEpisodesSheet({
@@ -75,25 +76,29 @@ class OfflineEpisodesSheet extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final isCurrent = index == currentIndex;
                   final job = completedJobs[index];
-                  return InkWell(
-                    onTap: () {
-                      Navigator.pop(context);
-                      onSelectEpisode(index);
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isCurrent
-                            ? AppColors.hongguoRed
-                            : AppColors.offlinePlayerPanel,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '${job.episode.number}',
-                        style: TextStyle(
-                          color: AppColors.white,
-                          fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                  return TvFocusHighlight(
+                    borderRadius: 8,
+                    highContrast: true,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(context);
+                        onSelectEpisode(index);
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isCurrent
+                              ? AppColors.hongguoRed
+                              : AppColors.offlinePlayerPanel,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${job.episode.number}',
+                          style: TextStyle(
+                            color: AppColors.white,
+                            fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                          ),
                         ),
                       ),
                     ),

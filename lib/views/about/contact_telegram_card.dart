@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// Telegram 官方交流与反馈卡片
 class ContactTelegramCard extends StatelessWidget {
@@ -124,8 +125,10 @@ class ContactTelegramCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            InkWell(
-              onTap: onShowQrDialog,
+            TvFocusHighlight(
+              borderRadius: 10,
+              child: InkWell(
+                onTap: onShowQrDialog,
               borderRadius: BorderRadius.circular(10),
               child: Tooltip(
                 message: '轻触放大二维码',
@@ -174,6 +177,7 @@ class ContactTelegramCard extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
             ),
           ],
         ),

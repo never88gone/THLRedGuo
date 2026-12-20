@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 极简单行紧凑渠道卡片（邮箱 / GitHub）
 class ContactChannelTile extends StatelessWidget {
@@ -98,20 +99,23 @@ class ContactChannelTile extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                OutlinedButton.icon(
-                  key: ValueKey(copyBtnKey),
-                  onPressed: onCopy,
-                  icon: const Icon(Icons.copy_rounded, size: 13),
-                  label: const Text('复制', style: TextStyle(fontSize: 11)),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                    minimumSize: const Size(0, 32),
-                    side: BorderSide(
-                      color: isDark ? AppColors.white15 : theme.colorScheme.outlineVariant,
-                      width: 0.8,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                TvFocusHighlight(
+                  borderRadius: 8,
+                  child: OutlinedButton.icon(
+                    key: ValueKey(copyBtnKey),
+                    onPressed: onCopy,
+                    icon: const Icon(Icons.copy_rounded, size: 13),
+                    label: const Text('复制', style: TextStyle(fontSize: 11)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                      minimumSize: const Size(0, 32),
+                      side: BorderSide(
+                        color: isDark ? AppColors.white15 : theme.colorScheme.outlineVariant,
+                        width: 0.8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 首页顶部导航栏组件
 class HomeAppBarView extends StatelessWidget implements PreferredSizeWidget {
@@ -78,10 +79,12 @@ class HomeAppBarView extends StatelessWidget implements PreferredSizeWidget {
       title: selectionMode
           ? const Text('选择短剧', maxLines: 1, overflow: TextOverflow.ellipsis)
           : tab == 0
-          ? InkWell(
-              key: const ValueKey('source-switch'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: onOpenSourceSwitcher,
+          ? TvFocusHighlight(
+              borderRadius: 12,
+              child: InkWell(
+                key: const ValueKey('source-switch'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: onOpenSourceSwitcher,
               child: Container(
                 constraints: BoxConstraints(
                   maxWidth: (screenWidth - 240).clamp(100.0, 200.0),
@@ -116,6 +119,7 @@ class HomeAppBarView extends StatelessWidget implements PreferredSizeWidget {
                   ),
                 ),
               ),
+            )
             )
           : const Text(appName),
       actions: [
