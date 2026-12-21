@@ -1,8 +1,8 @@
 {
   "app": {
-    "bundleName": "com.never88gone.airdrop",
+    "bundleName": "com.never88gone.redlook",
     "vendor": "never88gone",
-    "versionCode": 263541052,
+    "versionCode": 263552217,
     "versionName": "1.0.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"

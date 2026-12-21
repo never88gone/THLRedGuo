@@ -1,0 +1,92 @@
+name: Publish HarmonyOS Internal Test to AGC
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_desc:
+        description: '内部测试版本说明（不超过 50 字）'
+        type: string
+        required: true
+        default: '内部测试自动分发构建'
+      submit_test:
+        description: '上传并绑定测试版本后自动提交内部分发'
+        type: boolean
+        required: true
+        default: true
+      test_group_ids:
+        description: '可选测试用户组 ID（英文逗号分隔）'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agc-internal-release
+  cancel-in-progress: false
+
+env:
+  TZ: 'Asia/Shanghai'
+
+jobs:
+  build-and-publish-agc:
+    name: 构建 Release .app 并自动上传 AGC 内部分发
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: 安装 Linux 必要图形渲染系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 || sudo apt-get install -y libgl1-mesa-dri || true
+      - name: 配置 HarmonyOS / OpenHarmony CLI 工具链
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: 6.1.1.280
+          cache: true
+      - name: 赋予 CLI 工具链可执行权限
+        run: |
+          chmod +x harmonyos/hvigorw || true
+          if [ -d "$HOME/ohos-sdk/command-line-tools/bin" ]; then
+            chmod +x $HOME/ohos-sdk/command-line-tools/bin/* || true
+          fi
+      - name: 构建带 Release 签名的 HarmonyOS .app 包
+        env:
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
+          HARMONYOS_SIGNING_CONFIG: ${{ secrets.HARMONYOS_SIGNING_CONFIG }}
+          HARMONYOS_KEYSTORE_BASE64: ${{ secrets.HARMONYOS_KEYSTORE_BASE64 }}
+          HARMONYOS_KEYSTORE_PASSWORD: ${{ secrets.HARMONYOS_KEYSTORE_PASSWORD }}
+          HARMONYOS_KEY_ALIAS: ${{ secrets.HARMONYOS_KEY_ALIAS }}
+          HARMONYOS_KEY_PASSWORD: ${{ secrets.HARMONYOS_KEY_PASSWORD }}
+          HARMONYOS_CERT_BASE64: ${{ secrets.HARMONYOS_CERT_BASE64 }}
+          HARMONYOS_PROFILE_BASE64: ${{ secrets.HARMONYOS_PROFILE_BASE64 }}
+        run: |
+          python .github/ci/build_harmonyos.py --format app --build-mode release
+      - name: 上传 AGC 内部分发测试版本（仅邀请测试）
+        env:
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_CLIENT_ID: ${{ secrets.AGC_CLIENT_ID }}
+          AGC_CLIENT_SECRET: ${{ secrets.AGC_CLIENT_SECRET }}
+          AGC_TEST_TYPE: '3'
+          AGC_TEST_DESC: ${{ inputs.test_desc }}
+          AGC_TEST_GROUP_IDS: ${{ inputs.test_group_ids || vars.AGC_TEST_GROUP_IDS || secrets.AGC_TEST_GROUP_IDS }}
+          AGC_SUBMIT_TEST: ${{ inputs.submit_test && 'true' || 'false' }}
+        run: |
+          python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
+      - name: 归档本次发布的 .app 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmonyos-agc-internal-app
+          path: dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
+          retention-days: 7

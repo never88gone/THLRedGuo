@@ -74,17 +74,53 @@ jobs:
             chmod +x $HOME/ohos-sdk/command-line-tools/bin/* || true
           fi
 
-      - name: 注入官方签名并执行 HAP 打包构建
+      - name: 注入签名与站源配置并执行 HarmonyOS 打包构建
         env:
           HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
+          HARMONYOS_SIGNING_CONFIG: ${{ secrets.HARMONYOS_SIGNING_CONFIG }}
+          HARMONYOS_KEYSTORE_BASE64: ${{ secrets.HARMONYOS_KEYSTORE_BASE64 }}
+          HARMONYOS_KEYSTORE_PASSWORD: ${{ secrets.HARMONYOS_KEYSTORE_PASSWORD }}
+          HARMONYOS_KEY_ALIAS: ${{ secrets.HARMONYOS_KEY_ALIAS }}
+          HARMONYOS_KEY_PASSWORD: ${{ secrets.HARMONYOS_KEY_PASSWORD }}
+          HARMONYOS_CERT_BASE64: ${{ secrets.HARMONYOS_CERT_BASE64 }}
+          HARMONYOS_PROFILE_BASE64: ${{ secrets.HARMONYOS_PROFILE_BASE64 }}
         run: |
-          python .github/ci/build_harmonyos.py
+          if [ -n "${HARMONYOS_SIGNING_CONFIG:-}" ] || ( [ -n "${HARMONYOS_KEYSTORE_BASE64:-}" ] && [ -n "${HARMONYOS_CERT_BASE64:-}" ] && [ -n "${HARMONYOS_PROFILE_BASE64:-}" ] ); then
+            echo "检测到 Release 签名配置，同时构建 .hap 与 AGC 发布用 .app"
+            python .github/ci/build_harmonyos.py --format both
+          else
+            echo "未配置 Release 签名 Secrets，执行默认 HAP 构建"
+            python .github/ci/build_harmonyos.py --format hap
+          fi
+
+      - name: 自动上传至华为 AGC 内部分发（仅内部/邀请测试）
+        if: github.event_name != 'pull_request'
+        env:
+          AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
+          AGC_CLIENT_ID: ${{ secrets.AGC_CLIENT_ID }}
+          AGC_CLIENT_SECRET: ${{ secrets.AGC_CLIENT_SECRET }}
+          AGC_TEST_TYPE: '3'
+          AGC_TEST_DESC: 'CI 自动内部分发构建 (${{ github.sha }})'
+          AGC_TEST_GROUP_IDS: ${{ vars.AGC_TEST_GROUP_IDS || secrets.AGC_TEST_GROUP_IDS }}
+          AGC_SUBMIT_TEST: 'true'
+        run: |
+          if [ -z "${AGC_APP_ID:-}" ] || [ -z "${AGC_CLIENT_ID:-}" ] || [ -z "${AGC_CLIENT_SECRET:-}" ]; then
+            echo "未配置 AGC_APP_ID / AGC_CLIENT_ID / AGC_CLIENT_SECRET，跳过 AGC 内部分发上传"
+            exit 0
+          fi
+          if [ ! -f dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app ]; then
+            echo "未生成 Release .app（缺少 Release 签名配置），跳过 AGC 内部分发上传"
+            exit 0
+          fi
+          python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
 
       - name: 上传 HarmonyOS HAP 安装包构建产物
         uses: actions/upload-artifact@v4
         with:
           name: harmonyos-hap-output
-          path: dist/harmonyos/*
+          path: |
+            dist/harmonyos/*.hap
+            dist/harmonyos/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
