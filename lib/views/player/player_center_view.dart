@@ -191,7 +191,9 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
 
     final television = AppLayout.isTelevision(context);
     final lightweight =
-        television || Theme.of(context).platform == TargetPlatform.android;
+        television ||
+        Theme.of(context).platform == TargetPlatform.android ||
+        Theme.of(context).platform == TargetPlatform.windows;
     final buttonSurface = Container(
       width: widget.size,
       height: widget.size,

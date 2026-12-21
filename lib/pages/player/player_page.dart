@@ -315,11 +315,9 @@ class PlayerScreenState extends State<PlayerScreen>
         ((Platform.isAndroid || Platform.isIOS)
             ? LunaExoPlayer()
             : MpvLifecycleGuard.createPlayer(
-                configuration: PlayerConfiguration(
+                configuration: const PlayerConfiguration(
                   bufferSize: 32 * 1024 * 1024,
-                  logLevel: Platform.isWindows
-                      ? MPVLogLevel.v
-                      : MPVLogLevel.error,
+                  logLevel: MPVLogLevel.error,
                 ),
               ));
     if (_player is LunaExoPlayer) {
@@ -334,7 +332,7 @@ class PlayerScreenState extends State<PlayerScreen>
                   !Platform.isIOS &&
                   preferences.decoderMode == PlaybackDecoderMode.hardware,
               hwdec: preferences.decoderMode == PlaybackDecoderMode.hardware
-                  ? (Platform.isWindows ? 'auto-copy-safe' : 'auto-safe')
+                  ? 'auto-safe'
                   : 'no',
             ),
           )
@@ -2434,6 +2432,21 @@ class PlayerScreenState extends State<PlayerScreen>
             await platform.setProperty('vd-lavc-fast', 'no');
             await platform.setProperty('video-sync', 'audio');
             await platform.setProperty('framedrop', 'vo');
+          } else if (Platform.isWindows) {
+            await platform.setProperty('vd-lavc-threads', '0');
+            await platform.setProperty('framedrop', 'vo');
+            await platform.setProperty('cache', 'yes');
+            await platform.setProperty('cache-secs', '30');
+            await platform.setProperty(
+              'demuxer-max-bytes',
+              '${96 * 1024 * 1024}',
+            );
+            await platform.setProperty(
+              'demuxer-max-back-bytes',
+              '${32 * 1024 * 1024}',
+            );
+            await platform.setProperty('demuxer-readahead-secs', '15');
+            await platform.setProperty('demuxer-seekable-cache', 'yes');
           }
           await platform.setProperty(
             'demuxer-lavf-o',
@@ -2803,7 +2816,7 @@ class PlayerScreenState extends State<PlayerScreen>
         await native.setProperty(
           'hwdec',
           nextPreferences.decoderMode == PlaybackDecoderMode.hardware
-              ? 'auto-copy-safe'
+              ? 'auto-safe'
               : 'no',
         );
       }

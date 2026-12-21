@@ -109,7 +109,7 @@ class DanmakuController extends ChangeNotifier {
     bool discontinuity = false,
   }) {
     if (_closed) return;
-    final wasVisible = visible, wasMoving = moving;
+    final wasVisible = visible, wasMoving = moving, wasAvailable = _available;
     final previousRate = rate;
     final previousPositionMs = positionMs;
     final nextPosition = position.inMilliseconds.clamp(0, danmakuMaxDurationMs);
@@ -187,7 +187,14 @@ class DanmakuController extends ChangeNotifier {
         wasMoving != moving) {
       _resetMotion();
     }
-    notifyListeners();
+    if (wasVisible ||
+        visible ||
+        wasAvailable != available ||
+        wasMoving != moving ||
+        jumped ||
+        significantDurationChange) {
+      notifyListeners();
+    }
     _ensureWindow();
   }
 

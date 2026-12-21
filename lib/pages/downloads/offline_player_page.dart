@@ -148,7 +148,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           native,
           configuration: VideoControllerConfiguration(
             enableHardwareAcceleration: !Platform.isIOS,
-            hwdec: Platform.isWindows ? 'auto-copy-safe' : 'auto-safe',
+            hwdec: 'auto-safe',
           ),
         );
       }
@@ -365,6 +365,10 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
       final platform = player.platform;
       if (platform is NativePlayer) {
+        if (Platform.isWindows) {
+          await platform.setProperty('vd-lavc-threads', '0');
+          await platform.setProperty('framedrop', 'vo');
+        }
         await platform.setProperty(
           'demuxer-lavf-o',
           [
