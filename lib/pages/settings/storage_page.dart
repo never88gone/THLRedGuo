@@ -29,12 +29,14 @@ class StorageScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.store,
+    this.title,
     this.portableStorage,
     this.directoryPicker,
   });
 
   final AppRepository repository;
   final LocalStore store;
+  final String? title;
   final WindowsPortableStorage? portableStorage;
   final Future<String?> Function(String dialogTitle)? directoryPicker;
 
@@ -58,16 +60,18 @@ class _StorageScreenState extends State<StorageScreen> {
   }
 
   Future<void> _refresh() async {
-    try {
-      final info = await widget.repository.storage();
-      if (mounted) {
-        setState(() {
-          _info = info;
-          _error = null;
-        });
+    if (widget.store.canDownload) {
+      try {
+        final info = await widget.repository.storage();
+        if (mounted) {
+          setState(() {
+            _info = info;
+            _error = null;
+          });
+        }
+      } catch (error) {
+        if (mounted) setState(() => _error = error.toString());
       }
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
     }
     await _loadCacheSize();
   }
@@ -122,7 +126,7 @@ class _StorageScreenState extends State<StorageScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理应用缓存？'),
-        content: const Text('将清理海报缩略图、网络请求、临时解密分片及目录运行缓存。数据源插件、离线下载短剧与追剧记录不受影响。'),
+        content: const Text('将清理海报缩略图、网络请求、网页缓存、临时解密分片及目录运行缓存。数据源插件、离线下载短剧与追剧记录不受影响。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -361,7 +365,10 @@ class _StorageScreenState extends State<StorageScreen> {
       canPop: !_busy && !_isClearingCache,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('存储空间与下载目录'),
+          title: Text(
+            widget.title ??
+                (widget.store.canDownload ? '存储空间与下载目录' : '缓存查看与清理'),
+          ),
           centerTitle: true,
           actions: [
             IconButton(
@@ -394,45 +401,46 @@ class _StorageScreenState extends State<StorageScreen> {
                 ],
 
                 // 1. 存储空间概览
-                SettingsGroupCard(
-                  title: '存储空间占用',
-                  icon: Icons.pie_chart_outline_rounded,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_info != null) ...[
-                            Text(
-                              '离线短剧已占用 ${storageSize(((_info!['bytes'] ?? _info!['usedBytes']) as num?)?.toInt() ?? 0)}',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
+                if (widget.store.canDownload)
+                  SettingsGroupCard(
+                    title: '存储空间占用',
+                    icon: Icons.pie_chart_outline_rounded,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_info != null) ...[
+                              Text(
+                                '离线短剧已占用 ${storageSize(((_info!['bytes'] ?? _info!['usedBytes']) as num?)?.toInt() ?? 0)}',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '设备剩余空间：${storageSize(((_info!['free'] ?? _info!['freeBytes']) as num?)?.toInt() ?? -1)} · 已下载 ${_info!['files'] ?? 0} 个短剧分集',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.textTheme.bodySmall?.color,
+                              const SizedBox(height: 6),
+                              Text(
+                                '设备剩余空间：${storageSize(((_info!['free'] ?? _info!['freeBytes']) as num?)?.toInt() ?? -1)} · 已下载 ${_info!['files'] ?? 0} 个短剧分集',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.textTheme.bodySmall?.color,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              '在下载页删除不需要的分集，可直接释放设备存储空间。',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ] else ...[
-                            const SizedBox(
-                              height: 24,
-                              child: Center(child: Text('正在获取存储信息…')),
-                            ),
+                              const SizedBox(height: 12),
+                              Text(
+                                '在下载页删除不需要的分集，可直接释放设备存储空间。',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ] else ...[
+                              const SizedBox(
+                                height: 24,
+                                child: Center(child: Text('正在获取存储信息…')),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
 
                 // 2. 缓存管理
                 SettingsGroupCard(
@@ -466,7 +474,7 @@ class _StorageScreenState extends State<StorageScreen> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Text(
-                        '包含网络海报缩略图、临时解密分片与运行缓存。清理后不影响追剧记录及已下载短剧。',
+                        '包含海报缩略图、网页与网络请求缓存、临时解密分片及运行缓存。海报缩略图超出 400 张或 128 MB 会自动淘汰旧图；在线播放优先按需流式解密，一般不残留大体积视频，清理后不影响追剧记录及已下载短剧。',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -549,7 +557,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   ),
 
                 // 4. 当前下载保存目录
-                if (_info != null)
+                if (widget.store.canDownload && _info != null)
                   SettingsGroupCard(
                     title: '下载保存目录',
                     icon: Icons.folder_outlined,

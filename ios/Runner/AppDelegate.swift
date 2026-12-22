@@ -7,6 +7,7 @@ import CoreMedia
 import CarPlay
 import MediaPlayer
 import UniformTypeIdentifiers
+import WebKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVPictureInPictureControllerDelegate, UIDocumentPickerDelegate {
@@ -296,7 +297,16 @@ import UniformTypeIdentifiers
           let freed = Int64(cache.currentDiskUsage + cache.currentMemoryUsage)
           cache.removeAllCachedResponses()
           CarPlayCoverLoader.shared.clearCache()
-          result(["freedBytes": freed])
+          let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+          ]
+          let store = WKWebsiteDataStore.default()
+          store.fetchDataRecords(ofTypes: types) { records in
+            store.removeData(ofTypes: types, for: records) {
+              result(["freedBytes": freed])
+            }
+          }
           return
         }
         if call.method == "isPad" {

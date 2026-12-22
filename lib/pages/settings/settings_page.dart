@@ -288,11 +288,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               // 4. 离线与存储
-              if (widget.store.canDownload)
-                SettingsGroupCard(
-                  title: '离线与存储',
-                  icon: Icons.download_rounded,
-                  children: [
+              SettingsGroupCard(
+                title: widget.store.canDownload ? '离线与存储' : '存储与缓存',
+                icon: widget.store.canDownload
+                    ? Icons.download_rounded
+                    : Icons.storage_rounded,
+                children: [
+                  SettingsTile(
+                    key: const ValueKey('settings-cache-entry'),
+                    leading: const Icon(Icons.cleaning_services_rounded),
+                    title: const Text('缓存查看与清理'),
+                    subtitle: const Text('查看并清理海报缩略图、网页及在线播放临时缓存'),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => StorageScreen(
+                          repository: widget.repository,
+                          store: widget.store,
+                          title: widget.store.canDownload
+                              ? '存储空间与下载目录'
+                              : '缓存查看与清理',
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.store.canDownload) ...[
                     SettingsTile(
                       leading: const Icon(Icons.video_settings_rounded),
                       title: const Text('离线下载偏好'),
@@ -310,7 +330,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SettingsTile(
                       leading: const Icon(Icons.storage_rounded),
                       title: const Text('存储空间与下载目录'),
-                      subtitle: const Text('查看离线短剧空间占用并迁移保存路径'),
+                      subtitle: const Text('查看离线短剧空间占用、清理缓存并迁移保存路径'),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute<void>(
@@ -322,7 +342,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ],
-                ),
+                ],
+              ),
 
               // 5. 数据与备份（收纳原有的设置与备份功能）
               SettingsGroupCard(
