@@ -27,6 +27,7 @@ import 'package:THLRedLook/views/player/player_controls_view.dart';
 import 'package:THLRedLook/views/player/player_loading_overlay_view.dart';
 import 'package:THLRedLook/views/player/player_pip_placeholder_view.dart';
 import 'package:THLRedLook/views/player/player_save_warning_banner.dart';
+import 'package:THLRedLook/views/player/player_swipe_stage_view.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 
@@ -371,28 +372,55 @@ class PlayerViewportView extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (videoBuilder != null)
-                      videoBuilder!(layeredControls)
-                    else
-                      RepaintBoundary(
-                        key: videoCaptureKey,
-                        child: player is LunaExoPlayer
-                            ? LunaExoVideoView(
-                                player: player as LunaExoPlayer,
-                                fit: videoFit,
-                                alignment: videoAlignment,
-                              )
-                            : videoController != null
-                            ? Video(
-                                controller: videoController!,
-                                fit: videoFit,
-                                alignment: videoAlignment,
-                                fill: AppColors.transparent,
-                                controls: null,
-                                wakelock: false,
-                              )
-                            : const SizedBox.shrink(),
-                      ),
+                    PlayerSwipeStageView(
+                      interactions: interactions,
+                      drama: detail.drama,
+                      episodes: detail.episodes,
+                      currentIndex: index,
+                      switchingEpisode: switchingEpisode,
+                      loading: loading,
+                      error: error,
+                      repository: repository,
+                      videoCaptureKey: videoCaptureKey,
+                      videoFit: videoFit,
+                      videoAlignment: videoAlignment,
+                      disabled: television || hideOverlayForPictureInPicture,
+                      child: videoBuilder != null
+                          ? videoBuilder!(layeredControls)
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RepaintBoundary(
+                                  key: videoCaptureKey,
+                                  child: player is LunaExoPlayer
+                                      ? LunaExoVideoView(
+                                          player: player as LunaExoPlayer,
+                                          fit: videoFit,
+                                          alignment: videoAlignment,
+                                        )
+                                      : videoController != null
+                                      ? Video(
+                                          controller: videoController!,
+                                          fit: videoFit,
+                                          alignment: videoAlignment,
+                                          fill: AppColors.transparent,
+                                          controls: null,
+                                          wakelock: false,
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                                if (!hideOverlayForPictureInPicture)
+                                  RepaintBoundary(
+                                    child: DanmakuOverlay(
+                                      controller: danmaku,
+                                      aspectRatio: aspectRatio,
+                                      style:
+                                          danmakuStyle ?? const DanmakuStyle(),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
                     if (transitionSnapshot != null &&
                         !hideOverlayForPictureInPicture)
                       IgnorePointer(
@@ -482,7 +510,13 @@ class PlayerViewportView extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (videoBuilder == null) layeredControls,
+                    if (videoBuilder == null) ...[
+                      ?controlsOverlay,
+                      if (hideOverlayForPictureInPicture)
+                        controls
+                      else if (controlsOverlay == null)
+                        RepaintBoundary(child: controls),
+                    ],
                     if (listeningMode &&
                         listeningOverlay != null &&
                         !hideOverlayForPictureInPicture &&
@@ -569,7 +603,8 @@ class PlayerViewportView extends StatelessWidget {
                         IconButton(
                           tooltip: fullscreen ? '退出全屏' : '返回',
                           onPressed: fullscreen
-                              ? (desktopFullscreen && onDesktopFullscreen != null
+                              ? (desktopFullscreen &&
+                                        onDesktopFullscreen != null
                                     ? onDesktopFullscreen
                                     : onRotate)
                               : onBack,

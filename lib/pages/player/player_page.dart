@@ -364,6 +364,8 @@ class PlayerScreenState extends State<PlayerScreen>
           _foreground &&
           !_panelOpen,
       baseSpeed: () => _speed,
+      canEpisodePrevious: () => _index > 0,
+      canEpisodeNext: () => _index + 1 < _detail.episodes.length,
       onVolumeChanged: _onVolumeChanged,
       onTogglePlayback: _togglePlayback,
       onSeek: _seekTo,
@@ -372,7 +374,14 @@ class PlayerScreenState extends State<PlayerScreen>
         final next = _index + direction;
         if (next < 0) return '已经是第一集';
         if (next >= _detail.episodes.length) return '已经是最后一集';
-        unawaited(_play(next, preserveHint: true, showControlsOnReady: false));
+        unawaited(
+          _play(
+            next,
+            preserveHint: true,
+            showControlsOnReady: false,
+            fromSwipe: true,
+          ),
+        );
         return direction < 0
             ? '上一集 · 第 ${_detail.episodes[next].number} 集'
             : '下一集 · 第 ${_detail.episodes[next].number} 集';
@@ -521,9 +530,7 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     _subscriptions.add(
       _player.stream.videoParams.listen((parameters) {
-        if (_syncVideoAspectRatioFromState(parameters) &&
-            mounted &&
-            !_closed) {
+        if (_syncVideoAspectRatioFromState(parameters) && mounted && !_closed) {
           setState(() {});
           _scheduleSystemUi();
           _syncNativePictureInPictureConfig();
@@ -591,7 +598,9 @@ class PlayerScreenState extends State<PlayerScreen>
         }
       },
     );
-    unawaited(BackgroundAudioService.instance.setPolicy(preferences.backgroundAudio));
+    unawaited(
+      BackgroundAudioService.instance.setPolicy(preferences.backgroundAudio),
+    );
     if (_profileEpoch != widget.store.profileEpoch ||
         handoff?.cancelled == true) {
       handoff?.fail('接收用户已变更，推送已取消');
@@ -1546,9 +1555,7 @@ class PlayerScreenState extends State<PlayerScreen>
         ready.url.isNotEmpty &&
         _decoderMode == PlaybackDecoderMode.hardware &&
         _index + 1 < _detail.episodes.length) {
-      unawaited(
-        exo.prepareNext(Media(ready.url, httpHeaders: ready.headers)),
-      );
+      unawaited(exo.prepareNext(Media(ready.url, httpHeaders: ready.headers)));
     }
   }
 
@@ -2037,7 +2044,8 @@ class PlayerScreenState extends State<PlayerScreen>
       void check() {
         if (ready.isCompleted) return;
         final hasDimensions =
-            (_player.state.width ?? 0) > 0 && _player.state.duration > Duration.zero;
+            (_player.state.width ?? 0) > 0 &&
+            _player.state.duration > Duration.zero;
         if (hasDimensions && (fastSwitch || !_player.state.buffering)) {
           ready.complete();
         }
@@ -2101,6 +2109,7 @@ class PlayerScreenState extends State<PlayerScreen>
     PlaybackPlan? handoffPlan,
     bool? showControlsOnReady,
     bool preserveHint = false,
+    bool fromSwipe = false,
   }) async {
     await _playbackLease?.ready;
     if (_closed ||
@@ -2174,7 +2183,8 @@ class PlayerScreenState extends State<PlayerScreen>
         showControlsOnReady == false;
     final previousOpenedIndex = _openedIndex;
     final skipSnapshotCapture =
-        isAutoAdvance && Platform.isAndroid && _player is LunaExoPlayer;
+        fromSwipe ||
+        (isAutoAdvance && Platform.isAndroid && _player is LunaExoPlayer);
     final ticket = ++_generation;
     if (isEpisodeSwitch && previousOpenedIndex >= 0 && !skipSnapshotCapture) {
       await _captureTransitionSnapshot(index);
@@ -2238,9 +2248,7 @@ class PlayerScreenState extends State<PlayerScreen>
         _ => '正在准备播放',
       };
     });
-    if (isEpisodeSwitch &&
-        warmed == null &&
-        showControlsOnReady != false) {
+    if (isEpisodeSwitch && warmed == null && showControlsOnReady != false) {
       _switchingHintTimer = Timer(const Duration(milliseconds: 650), () {
         if (mounted && !_closed && ticket == _generation && _switchingEpisode) {
           setState(() => _switchingSlowHint = true);
@@ -2289,7 +2297,9 @@ class PlayerScreenState extends State<PlayerScreen>
           }
           if (isEpisodeSwitch) {
             unawaited(
-              widget.repository.release(previous.session).catchError((Object _) {}),
+              widget.repository
+                  .release(previous.session)
+                  .catchError((Object _) {}),
             );
           } else {
             await widget.repository.release(previous.session);
@@ -2313,8 +2323,9 @@ class PlayerScreenState extends State<PlayerScreen>
           : warmed != null
           ? await _loader.use(warmed)
           : await (() async {
-              final preloaded =
-                  pendingPreload != null ? await pendingPreload : null;
+              final preloaded = pendingPreload != null
+                  ? await pendingPreload
+                  : null;
               if (_closed || ticket != _generation) return null;
               if (preloaded != null) {
                 return _loader.use(preloaded);
@@ -2452,10 +2463,7 @@ class PlayerScreenState extends State<PlayerScreen>
               await platform.setProperty('vd-lavc-skipidct', 'none');
               await platform.setProperty('vd-lavc-threads', '4');
               await platform.setProperty('demuxer-max-bytes', maxBytes);
-              await platform.setProperty(
-                'demuxer-max-back-bytes',
-                backBytes,
-              );
+              await platform.setProperty('demuxer-max-back-bytes', backBytes);
               await platform.setProperty('demuxer-readahead-secs', cacheSecs);
             } else {
               await platform.setProperty('hwdec', 'auto-safe');
@@ -2468,10 +2476,7 @@ class PlayerScreenState extends State<PlayerScreen>
               await platform.setProperty('vd-lavc-skiploopfilter', 'none');
               await platform.setProperty('vd-lavc-threads', '4');
               await platform.setProperty('demuxer-max-bytes', maxBytes);
-              await platform.setProperty(
-                'demuxer-max-back-bytes',
-                backBytes,
-              );
+              await platform.setProperty('demuxer-max-back-bytes', backBytes);
               await platform.setProperty('demuxer-readahead-secs', cacheSecs);
             }
             await platform.setProperty('vd-lavc-fast', 'no');
@@ -2561,7 +2566,9 @@ class PlayerScreenState extends State<PlayerScreen>
         await _waitForNextFrameReady(
           ticket,
           startPlaybackAfterReady: deferPlayForFrame,
-          fastSwitch: isEpisodeSwitch && (warmed != null || showControlsOnReady == false),
+          fastSwitch:
+              isEpisodeSwitch &&
+              (warmed != null || showControlsOnReady == false),
         );
         if (mounted && !_closed && ticket == _generation) {
           _finishEpisodeSwitchLoading();
@@ -3768,7 +3775,8 @@ class PlayerScreenState extends State<PlayerScreen>
   Widget _videoPane(BuildContext context, {double topPadding = 0.0}) {
     final scaleMode = _preferences.videoScaleMode;
     final immersivePhoneLandscape = _isImmersivePhoneLandscapeVideo;
-    final overlayControls = !widget.feed && !_television && (_mobile || _showFullscreen);
+    final overlayControls =
+        !widget.feed && !_television && (_mobile || _showFullscreen);
     return PlayerViewportView(
       topPadding: topPadding,
       videoFit: scaleMode.boxFit,
@@ -3853,7 +3861,8 @@ class PlayerScreenState extends State<PlayerScreen>
       onDismissSaveWarning: _dismissSaveWarning,
       onOpenPanel: _openPanel,
       onSynopsis: overlayControls ? _openSynopsisSheet : null,
-      onDownload: overlayControls &&
+      onDownload:
+          overlayControls &&
               widget.mediaId == null &&
               widget.repository.supportsDownloads &&
               widget.store.canDownload

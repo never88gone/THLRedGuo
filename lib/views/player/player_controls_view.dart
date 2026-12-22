@@ -127,7 +127,11 @@ class _PlayerControlsState extends State<PlayerControls> {
   @override
   void initState() {
     super.initState();
-    _visible = widget.showOnPlaybackReady;
+    final initialSwipe = widget.interactions.episodeSwipeNotifier.value;
+    _visible =
+        widget.showOnPlaybackReady &&
+        !initialSwipe.dragging &&
+        initialSwipe.offsetY == 0.0;
     for (final stream in [
       widget.player.stream.duration,
       widget.player.stream.playing,
@@ -153,13 +157,28 @@ class _PlayerControlsState extends State<PlayerControls> {
         }
       }),
     );
+    widget.interactions.episodeSwipeNotifier.addListener(_onEpisodeSwipe);
     _syncBufferingIndicator();
     _scheduleHide();
+  }
+
+  void _onEpisodeSwipe() {
+    if (!mounted) return;
+    final swipe = widget.interactions.episodeSwipeNotifier.value;
+    if ((swipe.dragging || swipe.offsetY != 0.0) && _visible) {
+      _hide();
+    }
   }
 
   @override
   void didUpdateWidget(PlayerControls oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.interactions, widget.interactions)) {
+      oldWidget.interactions.episodeSwipeNotifier.removeListener(
+        _onEpisodeSwipe,
+      );
+      widget.interactions.episodeSwipeNotifier.addListener(_onEpisodeSwipe);
+    }
     if (!widget.showOnPlaybackReady && oldWidget.showOnPlaybackReady) {
       _hide();
     }
@@ -191,6 +210,7 @@ class _PlayerControlsState extends State<PlayerControls> {
 
   @override
   void dispose() {
+    widget.interactions.episodeSwipeNotifier.removeListener(_onEpisodeSwipe);
     _hideTimer?.cancel();
     _bufferingTimer?.cancel();
     for (final s in _subscriptions) {
@@ -303,242 +323,251 @@ class _PlayerControlsState extends State<PlayerControls> {
             : null,
         child: LayoutBuilder(
           builder: (context, constraints) {
-          final compact = widget.swipeEnabled && !widget.fullscreen;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Listener(
-                key: const ValueKey('player-gesture-surface'),
-                behavior: HitTestBehavior.opaque,
-                onPointerSignal: (event) {
-                  if (event is PointerScrollEvent &&
-                      AppLayout.isDesktop(context)) {
-                    widget.interactions.handleScrollVolume(
-                      event.scrollDelta.dy,
-                    );
-                  }
-                },
-                onPointerDown: (event) {
-                  widget.onFocusSurface();
-                  widget.interactions.pointerDown(
-                    event,
-                    swipeEnabled: widget.swipeEnabled,
-                    episodeSwipeEnabled: widget.episodeSwipeEnabled,
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight,
-                  );
-                },
-                onPointerMove: widget.interactions.pointerMove,
-                onPointerUp: widget.interactions.pointerUp,
-                onPointerCancel: widget.interactions.pointerCancel,
-                child: GestureDetector(
+            final compact = widget.swipeEnabled && !widget.fullscreen;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Listener(
+                  key: const ValueKey('player-gesture-surface'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    widget.onFocusSurface();
-                    if (widget.interactions.suppressTap) return;
-                    _toggleVisibility();
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent &&
+                        AppLayout.isDesktop(context)) {
+                      widget.interactions.handleScrollVolume(
+                        event.scrollDelta.dy,
+                      );
+                    }
                   },
-                  onDoubleTap: () {
+                  onPointerDown: (event) {
                     widget.onFocusSurface();
-                    if (widget.interactions.suppressTap) return;
-                    widget.onTogglePlayback();
-                    _show();
+                    widget.interactions.pointerDown(
+                      event,
+                      swipeEnabled: widget.swipeEnabled,
+                      episodeSwipeEnabled: widget.episodeSwipeEnabled,
+                      width: constraints.maxWidth,
+                      height: constraints.maxHeight,
+                    );
                   },
-                  child: Semantics(
-                    identifier: 'player-surface',
-                    label: '显示或隐藏播放控制',
-                    button: true,
-                  ),
-                ),
-              ),
-              if (_showBuffering && widget.enabled)
-                Center(
-                  child: Transform.translate(
-                    offset: const Offset(0, -76),
-                    child: const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(semanticsLabel: '正在缓冲'),
+                  onPointerMove: widget.interactions.pointerMove,
+                  onPointerUp: widget.interactions.pointerUp,
+                  onPointerCancel: widget.interactions.pointerCancel,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      widget.onFocusSurface();
+                      if (widget.interactions.suppressTap) return;
+                      _toggleVisibility();
+                    },
+                    onDoubleTap: () {
+                      widget.onFocusSurface();
+                      if (widget.interactions.suppressTap) return;
+                      widget.onTogglePlayback();
+                      _show();
+                    },
+                    child: Semantics(
+                      identifier: 'player-surface',
+                      label: '显示或隐藏播放控制',
+                      button: true,
                     ),
                   ),
                 ),
-              AnimatedOpacity(
-                opacity: _visible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeInOut,
-                child: ExcludeFocus(
-                  excluding: !_visible,
-                  child: IgnorePointer(
-                    ignoring: !_visible,
-                    child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                AppColors.playerMaskTop,
-                                AppColors.transparent,
-                                AppColors.playerMaskBottom,
-                              ],
-                              stops: [0.0, 0.45, 1.0],
-                            ),
-                          ),
+                if (_showBuffering && widget.enabled)
+                  Center(
+                    child: Transform.translate(
+                      offset: const Offset(0, -76),
+                      child: const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          semanticsLabel: '正在缓冲',
                         ),
                       ),
+                    ),
+                  ),
+                AnimatedOpacity(
+                  opacity: _visible ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeInOut,
+                  child: ExcludeFocus(
+                    excluding: !_visible,
+                    child: IgnorePointer(
+                      ignoring: !_visible,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    AppColors.playerMaskTop,
+                                    AppColors.transparent,
+                                    AppColors.playerMaskBottom,
+                                  ],
+                                  stops: [0.0, 0.45, 1.0],
+                                ),
+                              ),
+                            ),
+                          ),
 
-                      // 顶部导航栏
-                      if (widget.showTopBar)
-                        PlayerTopBarView(
-                          title: widget.title,
-                          fullscreen: widget.fullscreen,
-                          compact: compact,
-                          applySafeArea: widget.safeTopBar,
-                          onBack: widget.onBack,
-                          onFullscreen:
-                              widget.desktopFullscreen &&
+                          // 顶部导航栏
+                          if (widget.showTopBar)
+                            PlayerTopBarView(
+                              title: widget.title,
+                              fullscreen: widget.fullscreen,
+                              compact: compact,
+                              applySafeArea: widget.safeTopBar,
+                              onBack: widget.onBack,
+                              onFullscreen:
+                                  widget.desktopFullscreen &&
                                       widget.onDesktopFullscreen != null
                                   ? widget.onDesktopFullscreen!
                                   : widget.onFullscreen,
-                          casting: widget.casting,
-                          onSynopsis: widget.onSynopsis != null
-                              ? () => _panel(widget.onSynopsis!)
-                              : null,
-                          onDownload: widget.onDownload != null
-                              ? () => _panel(widget.onDownload!)
-                              : null,
-                          onCast: widget.onCast != null
-                              ? () => _panel(widget.onCast!)
-                              : null,
-                        ),
+                              casting: widget.casting,
+                              onSynopsis: widget.onSynopsis != null
+                                  ? () => _panel(widget.onSynopsis!)
+                                  : null,
+                              onDownload: widget.onDownload != null
+                                  ? () => _panel(widget.onDownload!)
+                                  : null,
+                              onCast: widget.onCast != null
+                                  ? () => _panel(widget.onCast!)
+                                  : null,
+                            ),
 
-                      // 中央大播放/切集控制
-                      if (widget.enabled)
-                        PlayerCenterView(
-                          playing: widget.playbackRequested ?? state.playing,
-                          showSkip: true,
-                          onTogglePlayback: () {
-                            widget.onTogglePlayback();
-                            _show();
-                          },
-                          onPrevious: widget.onPrevious,
-                          onNext: widget.onNext,
-                        ),
+                          // 中央大播放/切集控制
+                          if (widget.enabled)
+                            PlayerCenterView(
+                              playing:
+                                  widget.playbackRequested ?? state.playing,
+                              showSkip: true,
+                              onTogglePlayback: () {
+                                widget.onTogglePlayback();
+                                _show();
+                              },
+                              onPrevious: widget.onPrevious,
+                              onNext: widget.onNext,
+                            ),
 
-                      // 右上方轻量弹幕开关（避让中央按键）
-                      if (widget.showDanmaku)
-                        PlayerDanmakuButtonView(
-                          enabled: widget.enabled,
-                          danmakuEnabled: widget.danmakuEnabled,
-                          danmakuStatus: widget.danmakuStatus,
-                          swipeEnabled: widget.swipeEnabled,
-                          canRetry: widget.onRetryDanmaku != null,
-                          onTap:
-                              widget.enabled &&
-                                  (widget.onRetryDanmaku != null ||
-                                      widget.onDanmaku != null)
-                              ? () => _panel(
-                                  widget.onRetryDanmaku ?? widget.onDanmaku!,
-                                )
-                              : null,
-                          onSettings: widget.onDanmakuSettings != null
-                              ? () => _panel(widget.onDanmakuSettings!)
-                              : null,
-                        ),
+                          // 右上方轻量弹幕开关（避让中央按键）
+                          if (widget.showDanmaku)
+                            PlayerDanmakuButtonView(
+                              enabled: widget.enabled,
+                              danmakuEnabled: widget.danmakuEnabled,
+                              danmakuStatus: widget.danmakuStatus,
+                              swipeEnabled: widget.swipeEnabled,
+                              canRetry: widget.onRetryDanmaku != null,
+                              onTap:
+                                  widget.enabled &&
+                                      (widget.onRetryDanmaku != null ||
+                                          widget.onDanmaku != null)
+                                  ? () => _panel(
+                                      widget.onRetryDanmaku ??
+                                          widget.onDanmaku!,
+                                    )
+                                  : null,
+                              onSettings: widget.onDanmakuSettings != null
+                                  ? () => _panel(widget.onDanmakuSettings!)
+                                  : null,
+                            ),
 
-                      // 底部控制与进度条
-                      AnimatedSlide(
-                        offset: _visible ? Offset.zero : const Offset(0, 0.4),
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeInOut,
-                        child: RepaintBoundary(
-                          child: _PlayerProgressScope(
-                            player: widget.player,
-                            active: _visible || _seekValue != null,
-                            builder: (context, position, buffered) =>
-                                PlayerBottomBarView(
-                                  constraints: constraints,
-                                  fullscreen: widget.fullscreen,
-                                  swipeEnabled: widget.swipeEnabled,
-                                  enabled: widget.enabled,
-                                  speed: widget.speed,
-                                  qualityLabel: widget.qualityLabel,
-                                  duration: duration,
-                                  position: position,
-                                  buffered: buffered,
-                                  seekValue: _seekValue,
-                                  volume: state.volume,
-                                  backgroundAudio: widget.backgroundAudio,
-                                  onToggleBackgroundAudio:
-                                      widget.onToggleBackgroundAudio,
-                                  onDismiss: _hide,
-                                  onVolumeChange: widget.enabled
-                                      ? (val) {
-                                          widget.interactions.setVolumeDirect(
-                                            val,
-                                          );
-                                          _show();
-                                        }
-                                      : null,
-                                  onToggleMute: widget.enabled
-                                      ? () {
-                                          widget.interactions.toggleMute();
-                                          _show();
-                                        }
-                                      : null,
-                                  onSpeed: () => _panel(widget.onSpeed),
-                                  onQuality: () => _panel(widget.onQuality),
-                                  onFullscreen: widget.onFullscreen,
-                                  desktopFullscreen: widget.desktopFullscreen,
-                                  onDesktopFullscreen:
-                                      widget.onDesktopFullscreen,
-                                  onEpisodes: () => _panel(widget.onEpisodes),
-                                  showEpisodes: widget.showEpisodesAction,
-                                  onComments: widget.onComments != null
-                                      ? () => _panel(widget.onComments!)
-                                      : null,
-                                  onPush: widget.onPush != null
-                                      ? () => _panel(widget.onPush!)
-                                      : null,
-                                  onPictureInPicture:
-                                      widget.onPictureInPicture != null
-                                      ? () => _panel(widget.onPictureInPicture!)
-                                      : null,
-                                  pictureInPictureRequested:
-                                      widget.pictureInPictureRequested,
-                                  onSeekStart: (_) {
-                                    _hideTimer?.cancel();
-                                  },
-                                  onSeekChange: (val) {
-                                    _hideTimer?.cancel();
-                                    setState(() => _seekValue = val);
-                                  },
-                                  onSeekEnd: (val) {
-                                    _seekTo(
-                                      Duration(
-                                        milliseconds: (val * 1000).toInt(),
-                                      ),
-                                    );
-                                    setState(() => _seekValue = null);
-                                    _scheduleHide();
-                                  },
-                                ),
+                          // 底部控制与进度条
+                          AnimatedSlide(
+                            offset: _visible
+                                ? Offset.zero
+                                : const Offset(0, 0.4),
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeInOut,
+                            child: RepaintBoundary(
+                              child: _PlayerProgressScope(
+                                player: widget.player,
+                                active: _visible || _seekValue != null,
+                                builder: (context, position, buffered) =>
+                                    PlayerBottomBarView(
+                                      constraints: constraints,
+                                      fullscreen: widget.fullscreen,
+                                      swipeEnabled: widget.swipeEnabled,
+                                      enabled: widget.enabled,
+                                      speed: widget.speed,
+                                      qualityLabel: widget.qualityLabel,
+                                      duration: duration,
+                                      position: position,
+                                      buffered: buffered,
+                                      seekValue: _seekValue,
+                                      volume: state.volume,
+                                      backgroundAudio: widget.backgroundAudio,
+                                      onToggleBackgroundAudio:
+                                          widget.onToggleBackgroundAudio,
+                                      onDismiss: _hide,
+                                      onVolumeChange: widget.enabled
+                                          ? (val) {
+                                              widget.interactions
+                                                  .setVolumeDirect(val);
+                                              _show();
+                                            }
+                                          : null,
+                                      onToggleMute: widget.enabled
+                                          ? () {
+                                              widget.interactions.toggleMute();
+                                              _show();
+                                            }
+                                          : null,
+                                      onSpeed: () => _panel(widget.onSpeed),
+                                      onQuality: () => _panel(widget.onQuality),
+                                      onFullscreen: widget.onFullscreen,
+                                      desktopFullscreen:
+                                          widget.desktopFullscreen,
+                                      onDesktopFullscreen:
+                                          widget.onDesktopFullscreen,
+                                      onEpisodes: () =>
+                                          _panel(widget.onEpisodes),
+                                      showEpisodes: widget.showEpisodesAction,
+                                      onComments: widget.onComments != null
+                                          ? () => _panel(widget.onComments!)
+                                          : null,
+                                      onPush: widget.onPush != null
+                                          ? () => _panel(widget.onPush!)
+                                          : null,
+                                      onPictureInPicture:
+                                          widget.onPictureInPicture != null
+                                          ? () => _panel(
+                                              widget.onPictureInPicture!,
+                                            )
+                                          : null,
+                                      pictureInPictureRequested:
+                                          widget.pictureInPictureRequested,
+                                      onSeekStart: (_) {
+                                        _hideTimer?.cancel();
+                                      },
+                                      onSeekChange: (val) {
+                                        _hideTimer?.cancel();
+                                        setState(() => _seekValue = val);
+                                      },
+                                      onSeekEnd: (val) {
+                                        _seekTo(
+                                          Duration(
+                                            milliseconds: (val * 1000).toInt(),
+                                          ),
+                                        );
+                                        setState(() => _seekValue = null);
+                                        _scheduleHide();
+                                      },
+                                    ),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-                ),
-              ),
-              PlayerGestureHudOverlay(interactions: widget.interactions),
-            ],
-          );
-        },
-      ),
+                PlayerGestureHudOverlay(interactions: widget.interactions),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

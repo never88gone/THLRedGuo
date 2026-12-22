@@ -28,6 +28,7 @@ import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
 import 'package:THLRedLook/views/downloads/offline_player_top_bar.dart';
 import 'package:THLRedLook/views/player/player_gesture_hud_overlay.dart';
 import 'package:THLRedLook/views/player/player_speed_sheet_view.dart';
+import 'package:THLRedLook/views/player/player_swipe_stage_view.dart';
 
 class OfflinePlayerPage extends StatefulWidget {
   const OfflinePlayerPage({
@@ -57,6 +58,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     with WindowListener, WidgetsBindingObserver {
   final EncryptedPlayback _encryptedPlayback = EncryptedPlayback();
   final FocusNode _playerFocus = FocusNode();
+  final GlobalKey _videoCaptureKey = GlobalKey();
   late int _currentIndex;
   int _loadTicket = 0;
   Player? _player;
@@ -85,6 +87,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   double _speed = 1.0;
   String? _loadError;
   bool _loading = true;
+  bool _switchingEpisode = false;
   bool _hasOpenedOnce = false;
   int? _prewarmedNextIndex;
   bool _foreground = true;
@@ -158,7 +161,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
       }
       if (widget.videoBuilder == null) {
-        _videoParamsSub = _player!.stream.videoParams.listen(_syncVideoAspectRatio);
+        _videoParamsSub = _player!.stream.videoParams.listen(
+          _syncVideoAspectRatio,
+        );
         _playingSub = _player!.stream.playing.listen((playing) {
           if (!playing) {
             _saveWatchProgress(force: true);
@@ -203,6 +208,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             _player != null &&
             _player!.state.duration > Duration.zero,
         baseSpeed: () => _speed,
+        canEpisodePrevious: () => _currentIndex > 0,
+        canEpisodeNext: () => _currentIndex + 1 < widget.completedJobs.length,
         onTogglePlayback: () {
           final player = _player;
           if (player == null) return;
@@ -226,6 +233,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             _startHideControlsTimer();
           }
         },
+      );
+      _interactions!.episodeSwipeNotifier.addListener(
+        _handleEpisodeSwipeChanged,
       );
     } else {
       _loading = false;
@@ -261,7 +271,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
         return;
       }
-      unawaited(_player?.pause().catchError((Object _) {}) ?? Future<void>.value());
+      unawaited(
+        _player?.pause().catchError((Object _) {}) ?? Future<void>.value(),
+      );
       return;
     }
     if (state == AppLifecycleState.resumed) {
@@ -355,6 +367,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         if (mounted) {
           setState(() {
             _loading = false;
+            _switchingEpisode = false;
             _loadError = '未找到已下载的离线视频文件';
           });
         }
@@ -439,6 +452,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       if (mounted) {
         setState(() {
           _loading = false;
+          _switchingEpisode = false;
           _hasOpenedOnce = true;
         });
         _syncPlaybackWakeLock();
@@ -459,6 +473,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       if (mounted) {
         setState(() {
           _loading = false;
+          _switchingEpisode = false;
           _loadError = '加载离线视频失败: $e';
         });
         _syncPlaybackWakeLock();
@@ -545,7 +560,8 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
     final player = _player as LunaExoPlayer;
     final duration = player.state.duration;
-    if (duration <= Duration.zero || position < const Duration(milliseconds: 1200)) {
+    if (duration <= Duration.zero ||
+        position < const Duration(milliseconds: 1200)) {
       return;
     }
     _prewarmedNextIndex = nextIndex;
@@ -569,11 +585,23 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }());
   }
 
+  void _handleEpisodeSwipeChanged() {
+    final swipe = _interactions?.episodeSwipeNotifier.value;
+    if (swipe == null || !mounted) return;
+    if ((swipe.dragging || swipe.offsetY != 0.0) && _controlsVisible) {
+      _hideControlsTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    }
+  }
+
   void _switchEpisode(int index) {
     if (index < 0 || index >= widget.completedJobs.length) return;
     _saveWatchProgress(force: true);
     _prewarmedNextIndex = null;
-    setState(() => _currentIndex = index);
+    setState(() {
+      _currentIndex = index;
+      _switchingEpisode = true;
+    });
     _initPlayback();
   }
 
@@ -800,6 +828,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
       }
     }
+    _interactions?.episodeSwipeNotifier.removeListener(
+      _handleEpisodeSwipeChanged,
+    );
     _interactions?.dispose();
     _playerFocus.dispose();
     if (_ownsPlayer) {
@@ -1035,9 +1066,28 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       ],
     );
     if (!_isDesktopHost) return stack;
-    return MouseRegion(
-      onHover: (_) => _handleDesktopHover(),
-      child: stack,
+    return MouseRegion(onHover: (_) => _handleDesktopHover(), child: stack);
+  }
+
+  Widget _wrapSwipeStage({required Widget child, GlobalKey? videoCaptureKey}) {
+    final interactions = _interactions;
+    if (interactions == null) return child;
+    final episodes = widget.completedJobs
+        .map((job) => job.episode)
+        .toList(growable: false);
+    return PlayerSwipeStageView(
+      interactions: interactions,
+      drama: widget.drama,
+      episodes: episodes,
+      currentIndex: _currentIndex,
+      switchingEpisode: _switchingEpisode,
+      loading: _loading,
+      error: _loadError,
+      repository: widget.repository,
+      videoCaptureKey: videoCaptureKey,
+      videoFit: widget.store.playbackPreferences.videoScaleMode.boxFit,
+      videoAlignment: widget.store.playbackPreferences.videoScaleMode.alignment,
+      child: child,
     );
   }
 
@@ -1046,7 +1096,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     final child = widget.videoBuilder != null
         ? Scaffold(
             backgroundColor: AppColors.black,
-            body: widget.videoBuilder!(context, _buildControls(context)),
+            body: _wrapSwipeStage(
+              child: widget.videoBuilder!(context, _buildControls(context)),
+            ),
           )
         : _buildVideoScaffold(context);
 
@@ -1080,69 +1132,84 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Center(
-              child: _loading
-                  ? const CircularProgressIndicator(
-                      color: AppColors.hongguoRed,
-                    )
-                  : _loadError != null
-                  ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.error_outline_rounded,
-                            color: AppColors.white54,
-                            size: 48,
+            _wrapSwipeStage(
+              videoCaptureKey: _videoCaptureKey,
+              child: RepaintBoundary(
+                key: _videoCaptureKey,
+                child: Center(
+                  child: _loading
+                      ? const CircularProgressIndicator(
+                          color: AppColors.hongguoRed,
+                        )
+                      : _loadError != null
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.white54,
+                                size: 48,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _loadError!,
+                                style: const TextStyle(
+                                  color: AppColors.white70,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                onPressed: _initPlayback,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.hongguoRed,
+                                ),
+                                child: const Text('重试'),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _loadError!,
-                            style: const TextStyle(color: AppColors.white70),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: _initPlayback,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.hongguoRed,
-                            ),
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      ),
-                    )
-                  : player is LunaExoPlayer
-                  ? LunaExoVideoView(
-                      player: player,
-                      fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
-                      alignment: widget
-                          .store
-                          .playbackPreferences
-                          .videoScaleMode
-                          .alignment,
-                    )
-                  : _video != null
-                  ? Video(
-                      controller: _video!,
-                      fit: widget.store.playbackPreferences.videoScaleMode.boxFit,
-                      alignment: widget
-                          .store
-                          .playbackPreferences
-                          .videoScaleMode
-                          .alignment,
-                      controls: NoVideoControls,
-                      wakelock: false,
-                    )
-                  : const SizedBox.shrink(),
+                        )
+                      : player is LunaExoPlayer
+                      ? LunaExoVideoView(
+                          player: player,
+                          fit: widget
+                              .store
+                              .playbackPreferences
+                              .videoScaleMode
+                              .boxFit,
+                          alignment: widget
+                              .store
+                              .playbackPreferences
+                              .videoScaleMode
+                              .alignment,
+                        )
+                      : _video != null
+                      ? Video(
+                          controller: _video!,
+                          fit: widget
+                              .store
+                              .playbackPreferences
+                              .videoScaleMode
+                              .boxFit,
+                          alignment: widget
+                              .store
+                              .playbackPreferences
+                              .videoScaleMode
+                              .alignment,
+                          controls: NoVideoControls,
+                          wakelock: false,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
             ),
             _buildControls(context),
             StreamBuilder<bool>(
               stream: player.stream.playing,
               builder: (context, playingSnapshot) {
-                final isPlaying =
-                    playingSnapshot.data ?? player.state.playing;
+                final isPlaying = playingSnapshot.data ?? player.state.playing;
                 if (!isPlaying &&
                     !_controlsVisible &&
                     !_loading &&
