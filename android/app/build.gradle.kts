@@ -138,17 +138,15 @@ android {
     }
 }
 
-afterEvaluate {
+val legacyAndroidExtension =
+    extensions.findByName("android") as? com.android.build.gradle.AbstractAppExtension
+legacyAndroidExtension?.applicationVariants?.all {
     val configuredVersionCode = android.defaultConfig.versionCode
-    val legacyAndroid =
-        extensions.findByName("android") as? com.android.build.gradle.AbstractAppExtension
-    if (configuredVersionCode != null && legacyAndroid != null) {
-        legacyAndroid.applicationVariants.all {
-            outputs.all {
-                @Suppress("DEPRECATION")
-                (this as? com.android.build.gradle.api.ApkVariantOutput)
-                    ?.versionCodeOverride = configuredVersionCode
-            }
+    if (configuredVersionCode != null) {
+        outputs.all {
+            @Suppress("DEPRECATION")
+            (this as? com.android.build.gradle.api.ApkVariantOutput)
+                ?.versionCodeOverride = configuredVersionCode
         }
     }
 }
