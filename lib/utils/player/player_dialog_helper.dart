@@ -13,8 +13,12 @@ import 'package:THLRedLook/views/player/player_menu.dart';
 import 'package:THLRedLook/views/television/television_controls.dart';
 import 'package:THLRedLook/core/enhancement/video_enhancement.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/core/download/download_preferences.dart';
+import 'package:THLRedLook/views/download/download_picker.dart';
 import 'package:THLRedLook/views/player/player_quality_sheet_view.dart';
 import 'package:THLRedLook/views/player/player_episodes_sheet_view.dart';
+import 'package:THLRedLook/views/player/player_synopsis_view.dart';
+import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/series/hongguo_series.dart';
 
 /// 播放器弹窗与面板辅助工具类
@@ -74,6 +78,54 @@ class PlayerDialogHelper {
           Navigator.pop(sheetContext);
           onSeasonSelected?.call(drama);
         },
+      ),
+    );
+  }
+
+  /// 打开移动端剧集简介浮层抽屉
+  static Future<void> openSynopsisSheet({
+    required BuildContext context,
+    required DramaDetail detail,
+    required int currentIndex,
+    required LocalStore store,
+    required AppRepository repository,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      isScrollControlled: true,
+      builder: (_) => PlayerSynopsisSheetView(
+        detail: detail,
+        currentIndex: currentIndex,
+        store: store,
+        repository: repository,
+      ),
+    );
+  }
+
+  /// 打开移动端缓存下载选集浮层抽屉
+  static Future<void> openDownloadSheet({
+    required BuildContext context,
+    required DramaDetail detail,
+    required DownloadPreferences preferences,
+    required AppRepository repository,
+    Future<void> Function(DownloadSelection selection)? onSubmit,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      isScrollControlled: true,
+      builder: (_) => PlayerDownloadSheetView(
+        detail: detail,
+        preferences: preferences,
+        repository: repository,
+        onSubmit: onSubmit,
       ),
     );
   }

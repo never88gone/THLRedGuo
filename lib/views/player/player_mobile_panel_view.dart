@@ -1,15 +1,13 @@
-import '../account/hongguo_social_dialog.dart';
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/views/download/download_picker.dart';
-import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/core/series/hongguo_series.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/player/player_episode_grid.dart';
-import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/player/player_synopsis_view.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 移动端半屏沉浸模式下的底部信息与交互面板（选集、简介、下载）
@@ -85,196 +83,12 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
     );
   }
 
-  Widget _synopsisTab() {
-    final drama = widget.detail.drama;
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final meta = [
-      SourceSite.byId(drama.source).name,
-      if (drama.episodes > 0) '共 ${drama.episodes} 集',
-      if (drama.releaseStatus.isNotEmpty && drama.releaseStatus != 'unknown')
-        drama.releaseLabel,
-      if (drama.category.isNotEmpty) drama.displayCategory,
-    ];
-    final body = drama.description.trim().isEmpty ? '暂无简介' : drama.description;
-
-    return ColoredBox(
-      color: colors.surface,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 82,
-                height: 120,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: DramaCover(
-                    drama: drama,
-                    repository: widget.repository,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      drama.title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (meta.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        meta.join(' · '),
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                    if (drama.onlineDate.isNotEmpty ||
-                        drama.heat.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        [
-                          if (drama.onlineDate.isNotEmpty)
-                            '${drama.onlineDate} 上线',
-                          if (drama.heat.isNotEmpty) '热度 ${drama.heat}',
-                        ].join(' · '),
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _mobileFollowControl(drama),
-              HongguoSocialButton(
-                drama: drama,
-                repository: widget.repository,
-                store: widget.store,
-                episode: widget.detail.episodes.isEmpty
-                    ? 1
-                    : widget
-                          .detail
-                          .episodes[widget.currentIndex.clamp(
-                            0,
-                            widget.detail.episodes.length - 1,
-                          )]
-                          .number,
-                likeOnly: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            body,
-            style: TextStyle(
-              height: 1.5,
-              fontSize: 13,
-              color: colors.onSurface.withValues(alpha: 0.90),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mobileFollowControl(Drama drama) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
-        final state = widget.store.following(drama.id);
-        final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        final isFollowed = state != null;
-        final statusColor = isFollowed
-            ? (state.status == FollowStatus.watched
-                ? AppColors.success
-                : (state.status == FollowStatus.planned
-                    ? AppColors.hongguoAmber
-                    : AppColors.hongguoRed))
-            : colors.onSurface;
-
-        return Material(
-          color: AppColors.transparent,
-          child: Tooltip(
-            message: isFollowed ? '取消追剧' : '加入追剧',
-            child: TvFocusHighlight(
-              borderRadius: 16,
-              highContrast: isFollowed,
-              child: InkWell(
-                key: const ValueKey('player-follow-status'),
-              onTap: () => saveUserChange(
-                context,
-                () => widget.store.setFavorite(drama, !isFollowed),
-              ),
-              borderRadius: BorderRadius.circular(16),
-              child: Ink(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: isFollowed
-                      ? statusColor.withValues(alpha: 0.14)
-                      : colors.surfaceContainerHighest.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isFollowed
-                        ? statusColor.withValues(alpha: 0.45)
-                        : colors.outlineVariant.withValues(alpha: 0.3),
-                    width: 0.8,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isFollowed
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_add_outlined,
-                      size: 16,
-                      color: isFollowed ? statusColor : colors.onSurface,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      isFollowed
-                          ? ((state.status != FollowStatus.planned)
-                              ? state.label
-                              : '已追剧')
-                          : '追剧',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight:
-                            isFollowed ? FontWeight.w700 : FontWeight.w600,
-                        color: isFollowed ? statusColor : colors.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget _synopsisTab() => PlayerSynopsisView(
+    detail: widget.detail,
+    currentIndex: widget.currentIndex,
+    store: widget.store,
+    repository: widget.repository,
+  );
 
   Widget _downloadTab() {
     final colors = Theme.of(context).colorScheme;

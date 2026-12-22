@@ -323,6 +323,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (_player is LunaExoPlayer) {
       _player.setDecoderMode(preferences.decoderMode);
     }
+    _syncVideoAspectRatioFromState();
     unawaited(_player.setVolume(preferences.volume));
     _video = widget.videoBuilder == null && _player is! LunaExoPlayer
         ? VideoController(
@@ -511,11 +512,10 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     _subscriptions.add(
       _player.stream.videoParams.listen((parameters) {
-        final size = videoDisplaySize(parameters);
-        if (size != null && mounted && !_closed) {
-          setState(() {
-            _aspectRatio = size.width / size.height;
-          });
+        if (_syncVideoAspectRatioFromState(parameters) &&
+            mounted &&
+            !_closed) {
+          setState(() {});
           _scheduleSystemUi();
           _syncNativePictureInPictureConfig();
           if (BackgroundAudioService.instance.isRunning) {
@@ -2646,6 +2646,25 @@ class PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  bool _syncVideoAspectRatioFromState([VideoParams? parameters]) {
+    double? nextRatio;
+    final size = videoDisplaySize(parameters ?? _player.state.videoParams);
+    if (size != null && size.height > 0) {
+      nextRatio = size.width / size.height;
+    } else {
+      final w = _player.state.width ?? 0;
+      final h = _player.state.height ?? 0;
+      if (w > 0 && h > 0) {
+        nextRatio = w / h;
+      }
+    }
+    if (nextRatio == null || !nextRatio.isFinite || nextRatio <= 0) {
+      return false;
+    }
+    _aspectRatio = nextRatio;
+    return true;
+  }
+
   bool get _isTablet {
     if (!_mobile) return false;
     if (AppLayout.isPad(context)) return true;
@@ -2654,6 +2673,13 @@ class PlayerScreenState extends State<PlayerScreen>
         size != null &&
         size.shortestSide >= 700;
   }
+
+  bool get _isImmersivePhoneLandscapeVideo =>
+      !widget.feed &&
+      _mobile &&
+      !_television &&
+      !_isTablet &&
+      _aspectRatio >= 1.0;
 
   bool get _showFullscreen =>
       !widget.feed &&
@@ -3008,6 +3034,52 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<void> _openSynopsisSheet() async {
+    if (_panelOpen || _closed) return;
+    _interactions.cancel();
+    setState(() => _panelOpen = true);
+    try {
+      await PlayerDialogHelper.openSynopsisSheet(
+        context: context,
+        detail: _detail,
+        currentIndex: _index,
+        store: widget.store,
+        repository: widget.repository,
+      );
+    } finally {
+      if (mounted && !_closed) {
+        setState(() => _panelOpen = false);
+        _playerFocus.requestFocus();
+      }
+    }
+  }
+
+  Future<void> _openDownloadSheet() async {
+    if (_panelOpen ||
+        _closed ||
+        widget.mediaId != null ||
+        !widget.repository.supportsDownloads ||
+        !widget.store.canDownload) {
+      return;
+    }
+    _interactions.cancel();
+    setState(() => _panelOpen = true);
+    try {
+      await PlayerDialogHelper.openDownloadSheet(
+        context: context,
+        detail: _detail,
+        preferences: widget.store.downloadPreferences,
+        repository: widget.repository,
+        onSubmit: _submitDownloadSelection,
+      );
+    } finally {
+      if (mounted && !_closed) {
+        setState(() => _panelOpen = false);
+        _playerFocus.requestFocus();
+      }
+    }
+  }
+
   Future<void> _openDanmakuSettings() async {
     if (_panelOpen || _closed) return;
     _interactions.cancel();
@@ -3317,6 +3389,7 @@ class PlayerScreenState extends State<PlayerScreen>
     final theme = Theme.of(context);
     final title = _detail.drama.title;
     final fullscreen = _showFullscreen;
+    final immersive = fullscreen || _isImmersivePhoneLandscapeVideo;
     final pictureInPicture = _pictureInPictureVisible;
     return PopScope(
       canPop: !_television && (pictureInPicture || !fullscreen),
@@ -3359,10 +3432,10 @@ class PlayerScreenState extends State<PlayerScreen>
           canRequestFocus: !_television,
           skipTraversal: _television,
           child: Scaffold(
-            backgroundColor: fullscreen || pictureInPicture || _mobile
+            backgroundColor: immersive || pictureInPicture || _mobile
                 ? AppColors.black
                 : theme.scaffoldBackgroundColor,
-            appBar: pictureInPicture || fullscreen || _mobile
+            appBar: pictureInPicture || immersive || _mobile
                 ? null
                 : AppBar(
                     title: Text(
@@ -3407,13 +3480,13 @@ class PlayerScreenState extends State<PlayerScreen>
                 ? _videoPane(context)
                 : SafeArea(
                     top: false,
-                    bottom: !fullscreen,
-                    left: !fullscreen,
-                    right: !fullscreen,
+                    bottom: !immersive,
+                    left: !immersive,
+                    right: !immersive,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final desktop = constraints.maxWidth >= 840;
-                        if (fullscreen) {
+                        if (immersive) {
                           return _videoPane(context);
                         }
                         if (desktop ||
@@ -3624,6 +3697,8 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Widget _videoPane(BuildContext context, {double topPadding = 0.0}) {
     final scaleMode = _preferences.videoScaleMode;
+    final immersivePhoneLandscape = _isImmersivePhoneLandscapeVideo;
+    final overlayControls = !widget.feed && !_television && (_mobile || _showFullscreen);
     return PlayerViewportView(
       topPadding: topPadding,
       videoFit: scaleMode.boxFit,
@@ -3631,6 +3706,8 @@ class PlayerScreenState extends State<PlayerScreen>
       television: _television,
       fullscreen: _showFullscreen,
       showTopBar: _mobile || _showFullscreen,
+      safeTopBar: _showFullscreen || immersivePhoneLandscape,
+      showEpisodesAction: _showFullscreen || immersivePhoneLandscape,
       pictureInPictureVisible: _pictureInPictureVisible,
       mobile: _mobile,
       detail: _detail,
@@ -3689,7 +3766,8 @@ class PlayerScreenState extends State<PlayerScreen>
       onPlay: _play,
       onRotate: _rotate,
       desktopFullscreen: _desktopFullscreen,
-      onDesktopFullscreen: _isDesktopWindowHost && !widget.feed && !_television
+      onDesktopFullscreen:
+          _isDesktopWindowHost && !_mobile && !widget.feed && !_television
           ? () => unawaited(_toggleDesktopFullscreen())
           : null,
       onBack: _back,
@@ -3704,6 +3782,13 @@ class PlayerScreenState extends State<PlayerScreen>
       },
       onDismissSaveWarning: _dismissSaveWarning,
       onOpenPanel: _openPanel,
+      onSynopsis: overlayControls ? _openSynopsisSheet : null,
+      onDownload: overlayControls &&
+              widget.mediaId == null &&
+              widget.repository.supportsDownloads &&
+              widget.store.canDownload
+          ? _openDownloadSheet
+          : null,
       onComments: _openComments,
       onToggleDanmaku: _toggleDanmaku,
       onDanmakuSettings: _openDanmakuSettings,

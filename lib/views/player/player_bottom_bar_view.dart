@@ -41,6 +41,7 @@ class PlayerBottomBarView extends StatelessWidget {
     this.backgroundAudio = false,
     this.onToggleBackgroundAudio,
     this.onDismiss,
+    this.showEpisodes = false,
   });
 
   final BoxConstraints constraints;
@@ -70,6 +71,7 @@ class PlayerBottomBarView extends StatelessWidget {
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
   final VoidCallback? onEpisodes;
+  final bool showEpisodes;
   final VoidCallback? onComments;
   final VoidCallback? onPush;
   final VoidCallback? onPictureInPicture;
@@ -82,6 +84,7 @@ class PlayerBottomBarView extends StatelessWidget {
     required VoidCallback? onPressed,
     double visualWidth = 36,
     bool selected = false,
+    bool compact = false,
   }) {
     final isEnabled = onPressed != null;
     final foreground = selected
@@ -93,7 +96,12 @@ class PlayerBottomBarView extends StatelessWidget {
     final border = selected
         ? AppColors.hongguoRed
         : AppColors.white15;
-    final targetWidth = visualWidth < 40 ? 48.0 : visualWidth + 8;
+    final effectiveVisualWidth = compact && visualWidth > 44
+        ? visualWidth - 4
+        : visualWidth;
+    final targetWidth = compact
+        ? (effectiveVisualWidth < 40 ? 42.0 : effectiveVisualWidth + 4)
+        : (effectiveVisualWidth < 40 ? 48.0 : effectiveVisualWidth + 8);
 
     return Tooltip(
       message: tooltip,
@@ -111,7 +119,7 @@ class PlayerBottomBarView extends StatelessWidget {
           child: Center(
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              width: visualWidth,
+              width: effectiveVisualWidth,
               height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -244,12 +252,29 @@ class PlayerBottomBarView extends StatelessWidget {
       );
     }
     final leftCount = tools.length ~/ 2;
-    return Row(
-      children: [
-        Row(mainAxisSize: MainAxisSize.min, children: tools.take(leftCount).toList()),
-        const Spacer(),
-        Row(mainAxisSize: MainAxisSize.min, children: tools.skip(leftCount).toList()),
-      ],
+    return LayoutBuilder(
+      builder: (context, rowConstraints) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: rowConstraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: tools.take(leftCount).toList(),
+                ),
+                const SizedBox(width: 8),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: tools.skip(leftCount).toList(),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -317,6 +342,7 @@ class PlayerBottomBarView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = constraints.maxWidth;
+    final compact = width < 430;
     final isDesktop = showVolumeControl ?? AppLayout.isDesktop(context);
     final showSpeedQuality = swipeEnabled || width >= 540;
 
@@ -328,6 +354,7 @@ class PlayerBottomBarView extends StatelessWidget {
           tooltip: '倍速',
           onPressed: enabled ? onSpeed : null,
           visualWidth: 50,
+          compact: compact,
           child: Text('${speed}x'),
         ),
         _toolButton(
@@ -336,6 +363,7 @@ class PlayerBottomBarView extends StatelessWidget {
           tooltip: '清晰度',
           onPressed: enabled ? onQuality : null,
           visualWidth: 52,
+          compact: compact,
           child: Text(qualityLabel),
         ),
       ],
@@ -345,6 +373,7 @@ class PlayerBottomBarView extends StatelessWidget {
           key: const ValueKey('player-comments'),
           tooltip: '评论',
           onPressed: enabled ? onComments : null,
+          compact: compact,
           child: const Icon(Icons.chat_bubble_outline_rounded),
         ),
       if (isDesktop) _desktopVolumeControl(context),
@@ -356,6 +385,7 @@ class PlayerBottomBarView extends StatelessWidget {
           onPressed: (enabled && !pictureInPictureRequested)
               ? onPictureInPicture
               : null,
+          compact: compact,
           child: pictureInPictureRequested
               ? const SizedBox(
                   width: 16,
@@ -367,12 +397,14 @@ class PlayerBottomBarView extends StatelessWidget {
                 )
               : const Icon(Icons.picture_in_picture_alt_rounded),
         ),
-      if (fullscreen && onEpisodes != null)
+      if ((fullscreen || showEpisodes) && onEpisodes != null)
         _toolButton(
           context: context,
           key: const ValueKey('player-episodes'),
           tooltip: '选集',
           onPressed: enabled ? onEpisodes : null,
+          visualWidth: 46,
+          compact: compact,
           child: const Text('选集'),
         ),
       if (onToggleBackgroundAudio != null)
@@ -381,6 +413,7 @@ class PlayerBottomBarView extends StatelessWidget {
           key: const ValueKey('player-background-audio'),
           tooltip: backgroundAudio ? '切回视频画面' : '后台听剧模式',
           onPressed: enabled ? onToggleBackgroundAudio : null,
+          compact: compact,
           child: Icon(
             backgroundAudio
                 ? Icons.headphones_rounded
@@ -396,6 +429,7 @@ class PlayerBottomBarView extends StatelessWidget {
               ? (fullscreen ? '退出窗口全屏' : '窗口全屏')
               : (fullscreen ? '退出全屏' : '全屏播放'),
           onPressed: enabled ? onFullscreen : null,
+          compact: compact,
           child: Icon(
             fullscreen
                 ? Icons.fullscreen_exit_rounded

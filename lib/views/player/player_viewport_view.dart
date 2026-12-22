@@ -115,6 +115,10 @@ class PlayerViewportView extends StatelessWidget {
     this.switchingSlowHint = false,
     this.episodeSwipeEnabled = true,
     this.showTopBar = true,
+    this.safeTopBar,
+    this.showEpisodesAction = false,
+    this.onSynopsis,
+    this.onDownload,
   });
 
   final double topPadding;
@@ -134,6 +138,10 @@ class PlayerViewportView extends StatelessWidget {
   final bool switchingSlowHint;
   final bool episodeSwipeEnabled;
   final bool showTopBar;
+  final bool? safeTopBar;
+  final bool showEpisodesAction;
+  final Future<void> Function()? onSynopsis;
+  final Future<void> Function()? onDownload;
   final VoidCallback? onToggleBackgroundAudio;
   final VoidCallback? onComments;
   final Future<PlaybackTechnicalDiagnostics?> Function()? onFetchDiagnostics;
@@ -263,6 +271,8 @@ class PlayerViewportView extends StatelessWidget {
             panelOpen: panelOpen,
             fullscreen: fullscreen,
             showTopBar: showTopBar,
+            safeTopBar: safeTopBar,
+            showEpisodesAction: showEpisodesAction,
             showOnPlaybackReady: showControlsOnPlaybackReady,
             title: title,
             onTogglePlayback: onTogglePlayback,
@@ -280,6 +290,8 @@ class PlayerViewportView extends StatelessWidget {
             danmakuEnabled: danmakuEnabled,
             danmakuStatus: danmaku.status,
             onEpisodes: () => onOpenPanel(PlayerMenuSection.episodes),
+            onSynopsis: onSynopsis,
+            onDownload: onDownload,
             onComments: onComments != null ? () async => onComments!() : null,
             onSpeed: () => onOpenPanel(PlayerMenuSection.speed),
             onQuality: () => onOpenPanel(PlayerMenuSection.quality),
@@ -547,7 +559,7 @@ class PlayerViewportView extends StatelessWidget {
               ),
               if ((loading || error != null) &&
                   !hideOverlayForPictureInPicture &&
-                  fullscreen &&
+                  (fullscreen || (safeTopBar ?? false)) &&
                   !television)
                 SafeArea(
                   child: Align(
@@ -555,14 +567,24 @@ class PlayerViewportView extends StatelessWidget {
                     child: Row(
                       children: [
                         IconButton(
-                          tooltip: '退出全屏',
-                          onPressed:
-                              desktopFullscreen && onDesktopFullscreen != null
-                                  ? onDesktopFullscreen
-                                  : onRotate,
-                          icon: const Icon(Icons.arrow_back_rounded),
+                          tooltip: fullscreen ? '退出全屏' : '返回',
+                          onPressed: fullscreen
+                              ? (desktopFullscreen && onDesktopFullscreen != null
+                                    ? onDesktopFullscreen
+                                    : onRotate)
+                              : onBack,
+                          icon: Icon(
+                            fullscreen
+                                ? Icons.arrow_back_rounded
+                                : Icons.arrow_back_ios_new_rounded,
+                          ),
                         ),
                         const Spacer(),
+                        if (onSynopsis != null)
+                          TextButton(
+                            onPressed: onSynopsis,
+                            child: const Text('简介'),
+                          ),
                         TextButton(
                           onPressed: () =>
                               onOpenPanel(PlayerMenuSection.episodes),

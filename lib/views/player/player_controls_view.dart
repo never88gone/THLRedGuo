@@ -59,6 +59,10 @@ class PlayerControls extends StatefulWidget {
     this.episodeTransition = true,
     this.switchingEpisode = false,
     this.showTopBar = true,
+    this.safeTopBar,
+    this.showEpisodesAction = false,
+    this.onSynopsis,
+    this.onDownload,
   });
 
   final Player player;
@@ -103,6 +107,10 @@ class PlayerControls extends StatefulWidget {
   final bool episodeTransition;
   final bool switchingEpisode;
   final bool showTopBar;
+  final bool? safeTopBar;
+  final bool showEpisodesAction;
+  final Future<void> Function()? onSynopsis;
+  final Future<void> Function()? onDownload;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -386,6 +394,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                           title: widget.title,
                           fullscreen: widget.fullscreen,
                           compact: compact,
+                          applySafeArea: widget.safeTopBar,
                           onBack: widget.onBack,
                           onFullscreen:
                               widget.desktopFullscreen &&
@@ -393,6 +402,12 @@ class _PlayerControlsState extends State<PlayerControls> {
                                   ? widget.onDesktopFullscreen!
                                   : widget.onFullscreen,
                           casting: widget.casting,
+                          onSynopsis: widget.onSynopsis != null
+                              ? () => _panel(widget.onSynopsis!)
+                              : null,
+                          onDownload: widget.onDownload != null
+                              ? () => _panel(widget.onDownload!)
+                              : null,
                           onCast: widget.onCast != null
                               ? () => _panel(widget.onCast!)
                               : null,
@@ -479,6 +494,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                                   onDesktopFullscreen:
                                       widget.onDesktopFullscreen,
                                   onEpisodes: () => _panel(widget.onEpisodes),
+                                  showEpisodes: widget.showEpisodesAction,
                                   onComments: widget.onComments != null
                                       ? () => _panel(widget.onComments!)
                                       : null,

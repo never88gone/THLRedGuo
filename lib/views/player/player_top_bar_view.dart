@@ -13,6 +13,9 @@ class PlayerTopBarView extends StatelessWidget {
     required this.onFullscreen,
     this.onCast,
     this.casting = false,
+    this.onSynopsis,
+    this.onDownload,
+    this.applySafeArea,
   });
 
   final String title;
@@ -22,6 +25,9 @@ class PlayerTopBarView extends StatelessWidget {
   final VoidCallback onFullscreen;
   final VoidCallback? onCast;
   final bool casting;
+  final VoidCallback? onSynopsis;
+  final VoidCallback? onDownload;
+  final bool? applySafeArea;
 
   Widget _iconButton({
     Key? key,
@@ -53,7 +59,8 @@ class PlayerTopBarView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mediaPadding = fullscreen ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
+    final useSafeArea = applySafeArea ?? fullscreen;
+    final mediaPadding = useSafeArea ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
     final topPadding = mediaPadding.top;
     final double extraTop = topPadding > 0
         ? (topPadding + (compact ? 4.0 : 8.0))
@@ -92,6 +99,20 @@ class PlayerTopBarView extends StatelessWidget {
                 ),
               ),
             ),
+            if (onSynopsis != null)
+              _iconButton(
+                key: const ValueKey('player-synopsis-button'),
+                tooltip: '剧集简介',
+                onPressed: onSynopsis!,
+                icon: Icons.info_outline_rounded,
+              ),
+            if (onDownload != null)
+              _iconButton(
+                key: const ValueKey('player-download-button'),
+                tooltip: '下载选集',
+                onPressed: onDownload!,
+                icon: Icons.download_rounded,
+              ),
             if (onCast != null)
               _iconButton(
                 key: const ValueKey('player-cast-button'),
