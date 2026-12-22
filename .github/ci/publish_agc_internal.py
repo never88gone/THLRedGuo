@@ -178,7 +178,9 @@ def wait_for_package_compile(
             if status == 0:
                 print(f"[INFO] 软件包 {pkg_id} 云端解析与编译完成", flush=True)
                 return
-            if status not in (-1, 2):
+            if status == 1 or status == -1:
+                print(f"[INFO] 软件包 {pkg_id} 云端正在解析/编译中 (successStatus={status})...", flush=True)
+            else:
                 raise RuntimeError(f"AGC 软件包编译失败: {state}")
         time.sleep(10)
     print(f"[WARN] 等待软件包 {pkg_id} 编译超时，继续尝试绑定版本...", flush=True)

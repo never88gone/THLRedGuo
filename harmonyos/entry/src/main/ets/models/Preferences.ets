@@ -13,6 +13,7 @@ export interface PlaybackPreferences {
   wifiOnlyDownload: boolean;
   verticalEpisodeSwipe: boolean;
   quietEpisodeAdvance: boolean;
+  cloudProgressFailureToast: boolean;
   danmakuOpacity: number;
   danmakuFontSize: number;
   danmakuAreaRatio: number;
@@ -34,6 +35,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   wifiOnlyDownload: true,
   verticalEpisodeSwipe: true,
   quietEpisodeAdvance: false,
+  cloudProgressFailureToast: false,
   danmakuOpacity: 0.85,
   danmakuFontSize: 14,
   danmakuAreaRatio: 0.55,

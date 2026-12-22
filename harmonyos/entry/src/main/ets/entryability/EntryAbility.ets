@@ -8,6 +8,7 @@ import { CatPawJsRuntime } from '../core/js/CatPawJsRuntime';
 import { AccountService } from '../core/account/AccountService';
 import { DownloadManager } from '../core/download/DownloadManager';
 import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
+import { LayoutConfig } from '../core/ui/LayoutConfig';
 import { AppColors } from '../common/AppColors';
 
 const TAG = 'EntryAbility';
@@ -37,6 +38,13 @@ export default class EntryAbility extends UIAbility {
     try {
       const windowClass = windowStage.getMainWindowSync();
       PrivacyLockService.getInstance().setMainWindow(windowClass);
+      this.syncWindowMetrics(windowClass);
+      try {
+        windowClass.on('windowSizeChange', (size: window.Size) => {
+          const prefs = LocalStore.getInstance().getPlaybackPreferences();
+          LayoutConfig.syncAppStorageLayout(prefs.displayMode, px2vp(size.width), px2vp(size.height));
+        });
+      } catch (_) {}
       try {
         windowClass.setWindowLayoutFullScreen(true);
       } catch (_) {}
@@ -55,6 +63,18 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', JSON.stringify(err));
       }
     });
+  }
+
+  private syncWindowMetrics(windowClass: window.Window): void {
+    try {
+      const props = windowClass.getWindowProperties();
+      const wVp = px2vp(props.windowRect.width);
+      const hVp = px2vp(props.windowRect.height);
+      const prefs = LocalStore.getInstance().getPlaybackPreferences();
+      LayoutConfig.syncAppStorageLayout(prefs.displayMode, wVp, hVp);
+    } catch (_) {
+      LayoutConfig.syncAppStorageLayout('自动识别设备');
+    }
   }
 
   onWindowStageDestroy(): void {

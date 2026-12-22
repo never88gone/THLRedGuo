@@ -82,7 +82,7 @@ export struct PlayerControlsView {
         .layoutWeight(1)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 38, bottom: 8 })
+      .padding({ left: 16, right: 16, top: this.isFullscreen ? 14 : 38, bottom: 8 })
       .backgroundColor(AppColors.maskDark45)
 
       Blank()
@@ -213,14 +213,14 @@ export struct PlayerControlsView {
 
           Button({ type: ButtonType.Circle }) {
             Image(this.isFullscreen ? $r('app.media.ic_fullscreen_exit') : $r('app.media.ic_fullscreen'))
-              .width(16)
-              .height(16)
+              .width(18)
+              .height(18)
               .fillColor(AppColors.white)
           }
           .backgroundColor(AppColors.glassSurface)
           .border({ width: 0.8, color: AppColors.whiteAlpha20 })
-          .width(30)
-          .height(30)
+          .width(34)
+          .height(34)
           .onClick(() => {
             this.onToggleFullscreen();
           })

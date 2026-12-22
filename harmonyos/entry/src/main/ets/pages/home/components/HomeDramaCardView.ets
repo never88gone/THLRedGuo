@@ -12,7 +12,7 @@ export struct HomeDramaCardView {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Image(this.drama.coverUrl)
           .width('100%')
-          .height(180)
+          .aspectRatio(0.72)
           .borderRadius(AppDimensions.radiusMd)
           .objectFit(ImageFit.Cover)
           .backgroundColor(AppColors.bgCardHover)
@@ -40,7 +40,7 @@ export struct HomeDramaCardView {
         }
       }
       .width('100%')
-      .height(180)
+      .aspectRatio(0.72)
 
       Text(this.drama.title)
         .fontSize(13)

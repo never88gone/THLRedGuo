@@ -4,10 +4,13 @@ import { AppDimensions } from '../../common/AppDimensions';
 import { DramaItem } from '../../models/Drama';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
+import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 @Entry
 @Component
 export struct SearchPage {
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @State searchText: string = '';
   @State searchResults: DramaItem[] = [];
   @State suggestions: string[] = [];
@@ -233,7 +236,7 @@ export struct SearchPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(drama.coverUrl)
                       .width('100%')
-                      .height(165)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusMd)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCard)
@@ -249,7 +252,7 @@ export struct SearchPage {
                     }
                   }
                   .width('100%')
-                  .height(165)
+                  .aspectRatio(0.72)
 
                   Text(drama.title)
                     .fontSize(12.5)
@@ -276,10 +279,10 @@ export struct SearchPage {
                 .padding(12)
               }
               .columnStart(0)
-              .columnEnd(2)
+              .columnEnd(Math.max(1, LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp) - 1))
             }
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(14)
           .padding({ left: 16, right: 16, top: 8, bottom: 20 })

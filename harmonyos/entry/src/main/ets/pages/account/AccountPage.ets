@@ -6,6 +6,7 @@ import { DramaItem } from '../../models/Drama';
 import { UserProfile, LikedVideoItem, AnchorItem, CloudWatchEntry } from '../../models/Account';
 import { WatchHistoryItem, LocalStore } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
+import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 interface TabDef {
   index: number;
@@ -15,6 +16,8 @@ interface TabDef {
 @Entry
 @Component
 export struct AccountPage {
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @State user: UserProfile = {
     userId: '',
     nickname: '未登录用户',
@@ -526,7 +529,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(entry.coverUrl)
                       .width('100%')
-                      .height(148)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -541,7 +544,7 @@ export struct AccountPage {
                     }
                   }
                   .width('100%')
-                  .height(148)
+                  .aspectRatio(0.72)
 
                   Text(entry.dramaTitle)
                     .fontSize(12.5)
@@ -564,7 +567,7 @@ export struct AccountPage {
               }
             })
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(12)
           .width('100%')
@@ -579,7 +582,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(drama.coverUrl)
                       .width('100%')
-                      .height(148)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -594,7 +597,7 @@ export struct AccountPage {
                     }
                   }
                   .width('100%')
-                  .height(148)
+                  .aspectRatio(0.72)
 
                   Text(drama.title)
                     .fontSize(12.5)
@@ -627,7 +630,7 @@ export struct AccountPage {
               }
             })
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(12)
           .width('100%')
@@ -661,7 +664,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(entry.coverUrl)
                       .width('100%')
-                      .height(148)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -674,7 +677,7 @@ export struct AccountPage {
                       .borderRadius({ topLeft: 4, bottomRight: AppDimensions.radiusSm })
                   }
                   .width('100%')
-                  .height(148)
+                  .aspectRatio(0.72)
 
                   Text(entry.dramaTitle)
                     .fontSize(12.5)
@@ -697,7 +700,7 @@ export struct AccountPage {
               }
             })
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(12)
           .width('100%')
@@ -712,7 +715,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(item.coverUrl)
                       .width('100%')
-                      .height(148)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -725,7 +728,7 @@ export struct AccountPage {
                       .borderRadius({ topLeft: 4, bottomRight: AppDimensions.radiusSm })
                   }
                   .width('100%')
-                  .height(148)
+                  .aspectRatio(0.72)
 
                   Text(item.dramaTitle)
                     .fontSize(12.5)
@@ -758,7 +761,7 @@ export struct AccountPage {
               }
             })
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(12)
           .width('100%')
@@ -806,7 +809,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(row.cover)
                       .width('100%')
-                      .height(148)
+                      .aspectRatio(0.72)
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -819,7 +822,7 @@ export struct AccountPage {
                       .borderRadius({ topLeft: 4, bottomRight: AppDimensions.radiusSm })
                   }
                   .width('100%')
-                  .height(148)
+                  .aspectRatio(0.72)
 
                   Text(row.title)
                     .fontSize(12.5)
@@ -849,7 +852,7 @@ export struct AccountPage {
               }
             })
           }
-          .columnsTemplate('1fr 1fr 1fr')
+          .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getAccountColumns(this.effectiveLayoutMode, this.windowWidthVp)))
           .columnsGap(10)
           .rowsGap(12)
           .width('100%')

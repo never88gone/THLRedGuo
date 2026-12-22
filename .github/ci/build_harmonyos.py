@@ -166,7 +166,12 @@ def prepare_build_profile(harmony_dir: Path, bundle_name: str, require_signed_ap
                 'name': 'default',
                 'type': 'HarmonyOS',
                 'material': env_material,
-            }
+            },
+            {
+                'name': 'release',
+                'type': 'HarmonyOS',
+                'material': env_material,
+            },
         ]
         profile_path.write_text(json.dumps(profile_obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
         print(f"[INFO] 已从环境变量注入 {bundle_name} 发布签名配置", flush=True)
@@ -175,21 +180,34 @@ def prepare_build_profile(harmony_dir: Path, bundle_name: str, require_signed_ap
     try:
         profile_obj = json.loads(original_text)
         configs = profile_obj.get('app', {}).get('signingConfigs', [])
-        mat = configs[0].get('material', {}) if configs else {}
-        store_rel = mat.get('storeFile', 'thl.p12')
-        prof_rel = mat.get('profile', '')
-        cert_rel = mat.get('certpath', '')
-        store_exists = (harmony_dir / store_rel).is_file()
-        cert_exists = (harmony_dir / cert_rel).is_file()
-        matched_prof = _find_matching_local_profile(harmony_dir, bundle_name, prof_rel) if store_exists else None
-
-        if store_exists and cert_exists and matched_prof:
-            if matched_prof != prof_rel:
-                mat['profile'] = matched_prof
-                profile_path.write_text(json.dumps(profile_obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-                print(f"[INFO] 自动匹配到本地签名 Profile: {matched_prof} ({bundle_name})", flush=True)
-                return original_text, True
-            return None, True
+        pref_name = 'release' if require_signed_app else 'default'
+        ordered = sorted(configs, key=lambda c: 0 if c.get('name') == pref_name else 1)
+        for cfg in ordered:
+            mat = cfg.get('material', {})
+            store_rel = mat.get('storeFile', 'thl.p12')
+            prof_rel = mat.get('profile', '')
+            cert_rel = mat.get('certpath', '')
+            store_exists = (harmony_dir / store_rel).is_file()
+            cert_exists = (harmony_dir / cert_rel).is_file()
+            matched_prof = _find_matching_local_profile(harmony_dir, bundle_name, prof_rel) if store_exists else None
+            if store_exists and cert_exists and matched_prof:
+                changed = False
+                if matched_prof != prof_rel:
+                    mat['profile'] = matched_prof
+                    changed = True
+                for other_cfg in configs:
+                    if other_cfg is cfg:
+                        continue
+                    other_mat = other_cfg.get('material', {})
+                    other_prof = other_mat.get('profile', '')
+                    if not (other_prof and profile_matches_bundle(harmony_dir / other_prof, bundle_name)):
+                        other_cfg['material'] = dict(mat)
+                        changed = True
+                if changed:
+                    profile_path.write_text(json.dumps(profile_obj, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+                    print(f"[INFO] 自动匹配到本地签名 Profile: {matched_prof} ({bundle_name})", flush=True)
+                    return original_text, True
+                return None, True
     except Exception:
         pass
 
@@ -352,7 +370,7 @@ def main():
             app_args = [
                 *hvigor_cmd,
                 '--mode', 'project',
-                '-p', 'product=default',
+                '-p', 'product=release',
                 '-p', 'buildMode=release',
                 'assembleApp',
                 '--no-daemon',
@@ -361,8 +379,8 @@ def main():
             subprocess.run(app_args, cwd=harmony_dir, env=env, check=True)
 
             app_search_paths = [
+                harmony_dir / 'build' / 'outputs' / 'release' / 'harmonyos-release-signed.app',
                 harmony_dir / 'build' / 'outputs' / 'default' / 'harmonyos-default-signed.app',
-                harmony_dir / 'build' / 'outputs' / 'default' / 'app-default-signed.app',
             ]
             target_app = next((p for p in app_search_paths if p.is_file()), None)
             if not target_app:

@@ -10,6 +10,7 @@ import { HomeAppBarView } from './components/HomeAppBarView';
 import { HomeSearchBarView } from './components/HomeSearchBarView';
 import { HomeDramaCardView } from './components/HomeDramaCardView';
 import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
+import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 const TAG = 'HomePage';
 const DOMAIN = 0x0000;
@@ -17,6 +18,8 @@ const DOMAIN = 0x0000;
 @Entry
 @Component
 export struct HomePage {
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @State categories: CategoryItem[] = [];
   @State selectedCategoryIndex: number = 0;
   @State dramas: DramaItem[] = [];
@@ -336,7 +339,7 @@ export struct HomePage {
               .padding({ top: 14, bottom: 20 })
             }
             .columnStart(0)
-            .columnEnd(1)
+            .columnEnd(Math.max(1, LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp) - 1))
           } else if (!this.hasMore && this.dramas.length > 0) {
             GridItem() {
               Row() {
@@ -349,12 +352,12 @@ export struct HomePage {
               .padding({ top: 14, bottom: 20 })
             }
             .columnStart(0)
-            .columnEnd(1)
+            .columnEnd(Math.max(1, LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp) - 1))
           }
         }
-        .columnsTemplate('1fr 1fr')
-        .columnsGap(10)
-        .rowsGap(12)
+        .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp)))
+        .columnsGap(12)
+        .rowsGap(14)
         .padding({ left: 16, right: 16, top: 6, bottom: 16 })
         .layoutWeight(1)
         .width('100%')

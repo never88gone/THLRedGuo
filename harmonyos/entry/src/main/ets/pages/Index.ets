@@ -1,5 +1,7 @@
 import { AppColors } from '../common/AppColors';
 import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
+import { LocalStore } from '../core/store/LocalStore';
+import { LayoutConfig } from '../core/ui/LayoutConfig';
 import { HomePage } from './home/HomePage';
 import { VideoFeedPage } from './feed/VideoFeedPage';
 import { AccountPage } from './account/AccountPage';
@@ -13,6 +15,8 @@ struct Index {
   @StorageProp('isPrivacyLocked') isPrivacyLocked: boolean = false;
   @StorageProp('isAppForeground') isAppForeground: boolean = true;
   @StorageProp('hideInRecentsEnabled') hideInRecentsEnabled: boolean = false;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @State unlockPin: string = '';
   @State unlockError: string = '';
   private controller: TabsController = new TabsController();
@@ -20,14 +24,28 @@ struct Index {
   aboutToAppear(): void {
     AppStorage.setOrCreate<number>('activeMainTab', 0);
     AppStorage.setOrCreate<boolean>('isIndexVisible', true);
+    const prefs = LocalStore.getInstance().getPlaybackPreferences();
+    LayoutConfig.syncAppStorageLayout(prefs.displayMode);
   }
 
   onPageShow(): void {
     AppStorage.setOrCreate<boolean>('isIndexVisible', true);
+    const prefs = LocalStore.getInstance().getPlaybackPreferences();
+    LayoutConfig.syncAppStorageLayout(prefs.displayMode);
   }
 
   onPageHide(): void {
     AppStorage.setOrCreate<boolean>('isIndexVisible', false);
+  }
+
+  private isWideRail(): boolean {
+    return this.effectiveLayoutMode === 'desktop' || this.effectiveLayoutMode === 'tv';
+  }
+
+  private selectTab(index: number): void {
+    this.currentIndex = index;
+    AppStorage.setOrCreate<number>('activeMainTab', index);
+    this.controller.changeIndex(index);
   }
 
   private async tryUnlock(): Promise<void> {
@@ -93,46 +111,113 @@ struct Index {
     .backgroundColor(AppColors.bottomNavBg)
   }
 
+  @Builder
+  SideRailItem(title: string, index: number, defaultIcon: Resource, activeIcon: Resource) {
+    Column({ space: 4 }) {
+      Image(this.currentIndex === index ? activeIcon : defaultIcon)
+        .width(22)
+        .height(22)
+        .fillColor(this.currentIndex === index ? AppColors.hongguoRed : AppColors.textSecondaryDark)
+
+      Text(title)
+        .fontSize(this.effectiveLayoutMode === 'tv' ? 13 : 11.5)
+        .fontWeight(this.currentIndex === index ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.currentIndex === index ? AppColors.hongguoRed : AppColors.textSecondaryDark)
+    }
+    .width(68)
+    .height(58)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(14)
+    .backgroundColor(this.currentIndex === index ? AppColors.hongguoRedAlpha15 : AppColors.transparent)
+    .border({
+      width: this.currentIndex === index ? 1 : 0,
+      color: AppColors.hongguoRedAlpha20
+    })
+    .onClick(() => {
+      this.selectTab(index);
+    })
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column() {
-        Tabs({ barPosition: BarPosition.End, controller: this.controller }) {
-          TabContent() {
-            HomePage()
-          }
-          .tabBar(this.TabBuilder('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active')))
+      Row() {
+        if (this.isWideRail()) {
+          Column({ space: 10 }) {
+            Column({ space: 4 }) {
+              Image($r('app.media.app_icon'))
+                .width(36)
+                .height(36)
+                .borderRadius(10)
+              Text(this.effectiveLayoutMode === 'tv' ? 'TV版' : '桌面版')
+                .fontSize(10)
+                .fontColor(AppColors.textSecondary)
+            }
+            .padding({ top: 32, bottom: 10 })
 
-          TabContent() {
-            VideoFeedPage()
-          }
-          .tabBar(this.TabBuilder('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active')))
+            this.SideRailItem('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active'))
+            this.SideRailItem('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active'))
+            this.SideRailItem('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account'))
+            this.SideRailItem('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active'))
+            this.SideRailItem('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings'))
 
-          TabContent() {
-            AccountPage()
+            Blank()
           }
-          .tabBar(this.TabBuilder('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account')))
-
-          TabContent() {
-            DownloadsPage()
-          }
-          .tabBar(this.TabBuilder('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active')))
-
-          TabContent() {
-            SettingsPage()
-          }
-          .tabBar(this.TabBuilder('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings')))
+          .width(this.effectiveLayoutMode === 'tv' ? 92 : 82)
+          .height('100%')
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor(AppColors.bottomNavBg)
+          .border({ width: { right: 0.8 }, color: AppColors.whiteAlpha10 })
         }
-        .barHeight(66)
-        .barBackgroundColor(AppColors.bottomNavBg)
-        .animationDuration(200)
-        .onChange((index: number) => {
-          this.currentIndex = index;
-          AppStorage.setOrCreate<number>('activeMainTab', index);
-        })
+
+        Column() {
+          Tabs({ barPosition: BarPosition.End, controller: this.controller }) {
+            TabContent() {
+              HomePage()
+            }
+            .tabBar(this.TabBuilder('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active')))
+
+            TabContent() {
+              VideoFeedPage()
+            }
+            .tabBar(this.TabBuilder('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active')))
+
+            TabContent() {
+              AccountPage()
+            }
+            .tabBar(this.TabBuilder('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account')))
+
+            TabContent() {
+              DownloadsPage()
+            }
+            .tabBar(this.TabBuilder('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active')))
+
+            TabContent() {
+              SettingsPage()
+            }
+            .tabBar(this.TabBuilder('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings')))
+          }
+          .barHeight(this.isWideRail() ? 0 : 66)
+          .barBackgroundColor(AppColors.bottomNavBg)
+          .animationDuration(200)
+          .onChange((index: number) => {
+            this.currentIndex = index;
+            AppStorage.setOrCreate<number>('activeMainTab', index);
+          })
+        }
+        .layoutWeight(1)
+        .height('100%')
       }
       .width('100%')
       .height('100%')
       .backgroundColor(AppColors.bgDark)
+      .onAreaChange((_oldVal: Area, newVal: Area) => {
+        const w = Number(newVal.width || 0);
+        const h = Number(newVal.height || 0);
+        if (w > 0 && h > 0) {
+          const prefs = LocalStore.getInstance().getPlaybackPreferences();
+          LayoutConfig.syncAppStorageLayout(prefs.displayMode, w, h);
+        }
+      })
 
       if (this.hideInRecentsEnabled && !this.isAppForeground && !this.isPrivacyLocked) {
         Column({ space: 10 }) {

@@ -9,6 +9,7 @@ import { LocalStore, WatchHistoryItem } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
 import { DownloadManager } from '../../core/download/DownloadManager';
 import { DownloadStatus, DownloadTask } from '../../models/Download';
+import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 const EP_PAGE_SIZE = 30;
 
@@ -36,6 +37,19 @@ struct DramaDetailPage {
   @State showDownloadPicker: boolean = false;
   @State selectedDownloadEps: number[] = [];
   @State downloadStatusMap: Record<string, number> = {};
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+
+  private isWideMode(): boolean {
+    return this.windowWidthVp >= 600 && LayoutConfig.isWideViewport(this.effectiveLayoutMode, this.windowWidthVp);
+  }
+
+  private getEpisodeGridColumns(): string {
+    if (!this.isWideMode()) {
+      return '1fr 1fr 1fr 1fr 1fr';
+    }
+    return LayoutConfig.getColumnsTemplate(this.windowWidthVp >= 1000 ? 10 : 8);
+  }
 
   private downloadListener = (_tasks: DownloadTask[]) => {
     this.syncDownloadStatuses();
@@ -364,8 +378,8 @@ struct DramaDetailPage {
           Column({ space: 16 }) {
             Row({ space: 14 }) {
               Image(this.detail.coverUrl || this.initialCoverUrl)
-                .width(110)
-                .height(152)
+                .width(this.isWideMode() ? 140 : 110)
+                .aspectRatio(0.72)
                 .borderRadius(AppDimensions.radiusMd)
                 .objectFit(ImageFit.Cover)
                 .backgroundColor(AppColors.bgCard)
@@ -448,7 +462,7 @@ struct DramaDetailPage {
                 }
               }
               .layoutWeight(1)
-              .height(152)
+              .height(this.isWideMode() ? 194 : 152)
               .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
@@ -621,7 +635,7 @@ struct DramaDetailPage {
                     }
                   }, (ep: EpisodeInfo) => `ep_${ep.index}_${this.downloadStatusMap[String(ep.index)] || 0}`)
                 }
-                .columnsTemplate('1fr 1fr 1fr 1fr 1fr')
+                .columnsTemplate(this.getEpisodeGridColumns())
                 .columnsGap(8)
                 .rowsGap(8)
                 .width('100%')
@@ -630,6 +644,7 @@ struct DramaDetailPage {
             }
           }
           .padding(AppDimensions.paddingLg)
+          .constraintSize({ maxWidth: 1120 })
         }
         .align(Alignment.TopStart)
         .layoutWeight(1)

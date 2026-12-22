@@ -5,6 +5,13 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { Constants } from '../../common/Constants';
 import { LocalStore } from '../../core/store/LocalStore';
+import {
+  DISPLAY_MODE_AUTO,
+  DISPLAY_MODE_MOBILE,
+  DISPLAY_MODE_DESKTOP,
+  DISPLAY_MODE_TV,
+  LayoutConfig
+} from '../../core/ui/LayoutConfig';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
 import {
@@ -81,13 +88,15 @@ export struct SettingsPage {
       title: '切换页面显示模式',
       buttons: [
         { text: '自动识别设备 (推荐)', color: AppColors.textPrimary },
-        { text: '手机 / 电脑标准版', color: AppColors.textPrimary },
+        { text: '手机竖屏版', color: AppColors.textPrimary },
+        { text: '电脑 / 平板宽屏版', color: AppColors.textPrimary },
         { text: '电视大屏 / 遥控器版', color: AppColors.textPrimary }
       ]
     }, (err, data) => {
       if (!err) {
-        const modes = ['自动识别设备', '手机 / 电脑标准版', '电视大屏 / 遥控器版'];
+        const modes = [DISPLAY_MODE_AUTO, DISPLAY_MODE_MOBILE, DISPLAY_MODE_DESKTOP, DISPLAY_MODE_TV];
         this.updateTextPref('displayMode', modes[data.index]);
+        LayoutConfig.syncAppStorageLayout(modes[data.index]);
         promptAction.showToast({ message: `页面模式已切换: ${modes[data.index]}` });
       }
     });

@@ -6,6 +6,7 @@ import { Constants } from '../../common/Constants';
 import { DownloadTask } from '../../models/Download';
 import { UserProfile } from '../../models/Account';
 import { PlaybackPreferences, DEFAULT_PLAYBACK_PREFERENCES, PlayerFillStyleType } from '../../models/Preferences';
+import { LayoutConfig } from '../ui/LayoutConfig';
 
 export interface WatchHistoryItem {
   dramaId: string;
@@ -78,6 +79,7 @@ export class LocalStore {
       wifiOnlyDownload: src.wifiOnlyDownload,
       verticalEpisodeSwipe: src.verticalEpisodeSwipe,
       quietEpisodeAdvance: src.quietEpisodeAdvance,
+      cloudProgressFailureToast: src.cloudProgressFailureToast,
       danmakuOpacity: src.danmakuOpacity,
       danmakuFontSize: src.danmakuFontSize,
       danmakuAreaRatio: src.danmakuAreaRatio,
@@ -96,6 +98,7 @@ export class LocalStore {
     try {
       this.prefStore = await preferences.getPreferences(ctx, Constants.PREF_STORE_NAME);
       await this.loadPreferencesInternal();
+      LayoutConfig.syncAppStorageLayout(this.cachedPrefs.displayMode);
     } catch (err) {
       hilog.error(0x0000, 'LocalStore', 'init error: %{public}s', JSON.stringify(err));
     }
@@ -122,11 +125,12 @@ export class LocalStore {
           wifiOnlyDownload: typeof parsed.wifiOnlyDownload === 'boolean' ? parsed.wifiOnlyDownload : DEFAULT_PLAYBACK_PREFERENCES.wifiOnlyDownload,
           verticalEpisodeSwipe: typeof parsed.verticalEpisodeSwipe === 'boolean' ? parsed.verticalEpisodeSwipe : DEFAULT_PLAYBACK_PREFERENCES.verticalEpisodeSwipe,
           quietEpisodeAdvance: typeof parsed.quietEpisodeAdvance === 'boolean' ? parsed.quietEpisodeAdvance : DEFAULT_PLAYBACK_PREFERENCES.quietEpisodeAdvance,
+          cloudProgressFailureToast: typeof parsed.cloudProgressFailureToast === 'boolean' ? parsed.cloudProgressFailureToast : DEFAULT_PLAYBACK_PREFERENCES.cloudProgressFailureToast,
           danmakuOpacity: typeof parsed.danmakuOpacity === 'number' && parsed.danmakuOpacity >= 0.2 && parsed.danmakuOpacity <= 1.0 ? parsed.danmakuOpacity : DEFAULT_PLAYBACK_PREFERENCES.danmakuOpacity,
           danmakuFontSize: typeof parsed.danmakuFontSize === 'number' && parsed.danmakuFontSize >= 11 && parsed.danmakuFontSize <= 22 ? parsed.danmakuFontSize : DEFAULT_PLAYBACK_PREFERENCES.danmakuFontSize,
           danmakuAreaRatio: typeof parsed.danmakuAreaRatio === 'number' && parsed.danmakuAreaRatio >= 0.25 && parsed.danmakuAreaRatio <= 1.0 ? parsed.danmakuAreaRatio : DEFAULT_PLAYBACK_PREFERENCES.danmakuAreaRatio,
           sourceUpdatedAt: typeof parsed.sourceUpdatedAt === 'number' ? parsed.sourceUpdatedAt : DEFAULT_PLAYBACK_PREFERENCES.sourceUpdatedAt,
-          displayMode: typeof parsed.displayMode === 'string' && parsed.displayMode ? parsed.displayMode : DEFAULT_PLAYBACK_PREFERENCES.displayMode,
+          displayMode: LayoutConfig.normalizeDisplayMode(typeof parsed.displayMode === 'string' && parsed.displayMode ? parsed.displayMode : DEFAULT_PLAYBACK_PREFERENCES.displayMode),
           themeMode: typeof parsed.themeMode === 'string' && parsed.themeMode ? parsed.themeMode : DEFAULT_PLAYBACK_PREFERENCES.themeMode
         };
       }
@@ -147,6 +151,7 @@ export class LocalStore {
 
   public async savePlaybackPreferences(next: PlaybackPreferences): Promise<void> {
     this.cachedPrefs = LocalStore.clonePrefs(next);
+    LayoutConfig.syncAppStorageLayout(this.cachedPrefs.displayMode);
     this.prefsListeners.forEach((listener: PreferencesListener) => {
       listener(LocalStore.clonePrefs(this.cachedPrefs));
     });
@@ -645,6 +650,7 @@ export class LocalStore {
         wifiOnlyDownload: typeof s.wifiOnlyDownload === 'boolean' ? s.wifiOnlyDownload : curPrefs.wifiOnlyDownload,
         verticalEpisodeSwipe: typeof s.verticalEpisodeSwipe === 'boolean' ? s.verticalEpisodeSwipe : curPrefs.verticalEpisodeSwipe,
         quietEpisodeAdvance: typeof s.quietEpisodeAdvance === 'boolean' ? s.quietEpisodeAdvance : curPrefs.quietEpisodeAdvance,
+        cloudProgressFailureToast: typeof s.cloudProgressFailureToast === 'boolean' ? s.cloudProgressFailureToast : curPrefs.cloudProgressFailureToast,
         danmakuOpacity: typeof s.danmakuOpacity === 'number' ? s.danmakuOpacity : curPrefs.danmakuOpacity,
         danmakuFontSize: typeof s.danmakuFontSize === 'number' ? s.danmakuFontSize : curPrefs.danmakuFontSize,
         danmakuAreaRatio: typeof s.danmakuAreaRatio === 'number' ? s.danmakuAreaRatio : curPrefs.danmakuAreaRatio,

@@ -13,12 +13,38 @@
           "profile": "airdrop_devDebug.p7b",
           "certpath": "开发证书.cer"
         }
+      },
+      {
+        "name": "release",
+        "type": "HarmonyOS",
+        "material": {
+          "storeFile": "thl.p12",
+          "storePassword": "000000199551391B6206BC7CB1510392096764DA5B60896728C0106DE7369FFF30893E544C569098FC",
+          "keyAlias": "thl",
+          "keyPassword": "000000191FBD79985B522BEE07B249484889B3E8C4DE64966C7BB06E2BE6157605DA1CC4D2E838CF9E",
+          "signAlg": "SHA256withECDSA",
+          "profile": "redlook_disRelease.p7b",
+          "certpath": "发布证书.cer"
+        }
       }
     ],
     "products": [
       {
         "name": "default",
         "signingConfig": "default",
+        "targetSdkVersion": "6.1.0(23)",
+        "compatibleSdkVersion": "6.1.0(23)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      },
+      {
+        "name": "release",
+        "signingConfig": "release",
         "targetSdkVersion": "6.1.0(23)",
         "compatibleSdkVersion": "6.1.0(23)",
         "runtimeOS": "HarmonyOS",
@@ -47,7 +73,8 @@
         {
           "name": "default",
           "applyToProducts": [
-            "default"
+            "default",
+            "release"
           ]
         }
       ]

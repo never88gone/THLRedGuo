@@ -22,7 +22,7 @@ export struct SettingsDisplaySection {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppColors.textPrimary)
-          Text(`当前：${this.displayMode} · 电视、手机或电脑适配`)
+          Text(`当前：${this.displayMode} · 手机 / 电脑 / 平板 / 电视适配`)
             .fontSize(12)
             .fontColor(AppColors.textSecondary)
         }

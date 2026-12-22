@@ -53,6 +53,7 @@ struct PlaybackSettingsPage {
     if (field === 'episodeTransition') next.episodeTransition = val;
     if (field === 'verticalEpisodeSwipe') next.verticalEpisodeSwipe = val;
     if (field === 'quietEpisodeAdvance') next.quietEpisodeAdvance = val;
+    if (field === 'cloudProgressFailureToast') next.cloudProgressFailureToast = val;
     next.sourceUpdatedAt = Date.now();
     return next;
   }
@@ -320,6 +321,21 @@ struct PlaybackSettingsPage {
               Toggle({ type: ToggleType.Switch, isOn: this.prefs.quietEpisodeAdvance })
                 .selectedColor(AppColors.hongguoRed)
                 .onChange((isOn: boolean) => this.updatePrefs(this.cloneWithFlag('quietEpisodeAdvance', isOn)))
+            }
+            .width('100%')
+            .padding(14)
+            .backgroundColor(AppColors.bgCard)
+
+            Row() {
+              Column({ space: 4 }) {
+                Text('云端进度同步失败提示').fontSize(15).fontColor(AppColors.textPrimary)
+                Text('进度默认已保存在本机，关闭后云端同步未完成不再弹提示').fontSize(12).fontColor(AppColors.textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.prefs.cloudProgressFailureToast })
+                .selectedColor(AppColors.hongguoRed)
+                .onChange((isOn: boolean) => this.updatePrefs(this.cloneWithFlag('cloudProgressFailureToast', isOn)))
             }
             .width('100%')
             .padding(14)

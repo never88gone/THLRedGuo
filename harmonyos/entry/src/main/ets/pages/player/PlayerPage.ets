@@ -17,6 +17,8 @@ import { DownloadManager } from '../../core/download/DownloadManager';
 import { PlayerControlsView } from './components/PlayerControlsView';
 import { PlayerMobilePanelView } from './components/PlayerMobilePanelView';
 import { DanmakuOverlayView } from './components/DanmakuOverlayView';
+import { RuntimeLogger } from '../../core/log/RuntimeLogger';
+import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 const TAG = 'PlayerPage';
 const DOMAIN = 0x0000;
@@ -74,6 +76,11 @@ struct PlayerPage {
   @State isLoadingReplies: boolean = false;
 
   @StorageProp('isAppForeground') @Watch('onForegroundChange') isAppForeground: boolean = true;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @State cloudProgressFailureToast: boolean = false;
+  @State viewportWidthVp: number = 390;
+  @State viewportHeightVp: number = 270;
 
   private playerController: PlayerController = new PlayerController();
   private xComponentController: XComponentController = new XComponentController();
@@ -88,6 +95,8 @@ struct PlayerPage {
   private manualPaused: boolean = false;
   private seekDragStartMs: number = 0;
   private isDisappeared: boolean = false;
+  private warnedCloudProgressThisEpisode: boolean = false;
+  private maximizedByFullscreen: boolean = false;
   private retriedEpisodes: Set<number> = new Set();
   private danmakuRetries: Map<number, number> = new Map();
   private fullscreenGen: number = 0;
@@ -100,6 +109,7 @@ struct PlayerPage {
     this.danmakuAreaRatio = prefs.danmakuAreaRatio;
     this.backgroundAudioPref = prefs.backgroundAudio;
     this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
+    this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
     this.playerController.setAutoAdvance(prefs.autoAdvance);
   };
 
@@ -115,6 +125,7 @@ struct PlayerPage {
       this.fillStyle = prefs.fillStyle;
       this.backgroundAudioPref = prefs.backgroundAudio;
       this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
+      this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
       this.playerController.setAutoAdvance(prefs.autoAdvance);
       LocalStore.getInstance().addPreferencesListener(this.prefsListener);
 
@@ -171,6 +182,7 @@ struct PlayerPage {
       }
       if (this.isFullscreen) {
         this.applySystemBars(true, true);
+        this.applyFullscreenOrientation(true);
       }
       this.resetControlsTimer();
     } catch (e) {
@@ -184,6 +196,9 @@ struct PlayerPage {
   }
 
   private applyFullscreenOrientation(fullscreen: boolean): void {
+    if (LayoutConfig.isTabletOrDesktopDevice(this.windowWidthVp)) {
+      return;
+    }
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
       window.getLastWindow(ctx).then((win: window.Window) => {
@@ -207,6 +222,22 @@ struct PlayerPage {
       window.getLastWindow(ctx).then((win: window.Window) => {
         if (gen !== this.fullscreenGen) return;
         win.setWindowSystemBarEnable(fullscreen ? [] : ['status', 'navigation']).catch(() => {});
+        try {
+          if (typeof win.getWindowStatus === 'function') {
+            const winStatus = win.getWindowStatus();
+            if (fullscreen) {
+              if ((winStatus === window.WindowStatusType.FLOATING ||
+                winStatus === window.WindowStatusType.SPLIT_SCREEN) &&
+                typeof win.maximize === 'function') {
+                this.maximizedByFullscreen = true;
+                win.maximize().catch(() => {});
+              }
+            } else if (this.maximizedByFullscreen && typeof win.recover === 'function') {
+              this.maximizedByFullscreen = false;
+              win.recover().catch(() => {});
+            }
+          }
+        } catch (_) {}
       }).catch(() => {});
     } catch (_) {}
   }
@@ -306,7 +337,13 @@ struct PlayerPage {
         durMs
       ).then((ok: boolean) => {
         if (!ok) {
-          this.showTransientWarning('云端进度同步暂未完成，已为您保存在本机');
+          RuntimeLogger.getInstance().warn(TAG, `cloud progress sync failed ep=${this.currentEpisodeIndex}`);
+          if (this.cloudProgressFailureToast && !this.warnedCloudProgressThisEpisode) {
+            this.warnedCloudProgressThisEpisode = true;
+            this.showTransientWarning('云端进度同步暂未完成，已为您保存在本机');
+          }
+        } else {
+          this.saveWarningText = '';
         }
       });
     }
@@ -380,6 +417,10 @@ struct PlayerPage {
   }
 
   async startPlayback(epIndex: number, avoidUrl: string = ''): Promise<void> {
+    if (this.currentEpisodeIndex !== epIndex) {
+      this.warnedCloudProgressThisEpisode = false;
+      this.saveWarningText = '';
+    }
     this.currentEpisodeIndex = epIndex;
     this.manualPaused = false;
     this.isBuffering = true;
@@ -683,8 +724,38 @@ struct PlayerPage {
     return `${this.selectedQuality}P`;
   }
 
+  private isWideSplitLayout(): boolean {
+    return !this.isFullscreen &&
+      this.windowWidthVp >= 640 &&
+      LayoutConfig.isWideViewport(this.effectiveLayoutMode, this.windowWidthVp);
+  }
+
+  private getSidePanelWidth(): number {
+    return Math.min(400, Math.max(300, Math.round(this.windowWidthVp * 0.34)));
+  }
+
+  private getEffectiveVideoRatio(): number {
+    return this.videoRatio > 0 ? this.videoRatio : 9 / 16;
+  }
+
+  private getSurfaceWidth(): number {
+    const vw = this.viewportWidthVp > 0 ? this.viewportWidthVp : 390;
+    const vh = this.viewportHeightVp > 0 ? this.viewportHeightVp : 270;
+    const r = this.getEffectiveVideoRatio();
+    return vw / vh > r ? vh * r : vw;
+  }
+
+  private getSurfaceHeight(): number {
+    const vw = this.viewportWidthVp > 0 ? this.viewportWidthVp : 390;
+    const vh = this.viewportHeightVp > 0 ? this.viewportHeightVp : 270;
+    const r = this.getEffectiveVideoRatio();
+    return vw / vh > r ? vh : vw / r;
+  }
+
   build() {
-    Column() {
+    Flex({
+      direction: this.isWideSplitLayout() ? FlexDirection.Row : FlexDirection.Column
+    }) {
       Stack({ alignContent: Alignment.Center }) {
         Column()
           .width('100%')
@@ -721,8 +792,8 @@ struct PlayerPage {
               hilog.error(DOMAIN, TAG, 'XComponent onLoad error: %{public}s', JSON.stringify(e));
             }
           })
-          .aspectRatio(this.videoRatio > 0 ? this.videoRatio : 9 / 16)
-          .height('100%')
+          .width(this.getSurfaceWidth())
+          .height(this.getSurfaceHeight())
           .opacity(this.isAudioOnly ? 0 : 1)
           .backgroundColor(AppColors.transparent)
 
@@ -935,9 +1006,19 @@ struct PlayerPage {
           })
         }
       }
-      .width('100%')
-      .height(this.isFullscreen ? '100%' : 270)
+      .width(this.isWideSplitLayout() ? 0 : '100%')
+      .layoutWeight(this.isWideSplitLayout() ? 1 : 0)
+      .height(this.isFullscreen || this.isWideSplitLayout() ? '100%' : 270)
+      .clip(true)
       .backgroundColor(this.getViewportBackgroundColor())
+      .onAreaChange((_oldVal: Area, newVal: Area) => {
+        const w = Number(newVal.width);
+        const h = Number(newVal.height);
+        if (w > 0 && h > 0) {
+          this.viewportWidthVp = w;
+          this.viewportHeightVp = h;
+        }
+      })
 
       if (!this.isFullscreen && this.isOfflineMode) {
         Scroll() {
@@ -994,51 +1075,65 @@ struct PlayerPage {
           .width('100%')
         }
         .align(Alignment.TopStart)
-        .layoutWeight(1)
-        .width('100%')
+        .layoutWeight(this.isWideSplitLayout() ? 0 : 1)
+        .width(this.isWideSplitLayout() ? this.getSidePanelWidth() : '100%')
+        .height(this.isWideSplitLayout() ? '100%' : 0)
+        .border({
+          width: this.isWideSplitLayout() ? { left: 1 } : 0,
+          color: AppColors.divider
+        })
       } else if (!this.isFullscreen && !this.isOfflineMode) {
-        PlayerMobilePanelView({
-          currentTab: this.currentTab,
-          isFavorite: this.isFavorite,
-          currentEpisodeIndex: this.currentEpisodeIndex,
-          detail: this.detail,
-          seasons: this.seasons,
-          coverUrl: this.coverUrl,
-          dramaTitle: this.dramaTitle,
-          comments: this.comments,
-          totalComments: this.totalComments,
-          isLoadingComments: this.isLoadingComments,
-          hasMoreComments: this.hasMoreComments,
-          selectedComment: this.selectedComment,
-          replies: this.replies,
-          isLoadingReplies: this.isLoadingReplies,
-          onTabChange: (tab: number) => {
-            this.currentTab = tab;
-            if (tab === 2) {
-              this.loadComments(false);
+        Column() {
+          PlayerMobilePanelView({
+            currentTab: this.currentTab,
+            isFavorite: this.isFavorite,
+            currentEpisodeIndex: this.currentEpisodeIndex,
+            detail: this.detail,
+            seasons: this.seasons,
+            coverUrl: this.coverUrl,
+            dramaTitle: this.dramaTitle,
+            comments: this.comments,
+            totalComments: this.totalComments,
+            isLoadingComments: this.isLoadingComments,
+            hasMoreComments: this.hasMoreComments,
+            selectedComment: this.selectedComment,
+            replies: this.replies,
+            isLoadingReplies: this.isLoadingReplies,
+            onTabChange: (tab: number) => {
+              this.currentTab = tab;
+              if (tab === 2) {
+                this.loadComments(false);
+              }
+            },
+            onToggleFavorite: () => {
+              this.toggleFavorite();
+            },
+            onSelectEpisode: (epIndex: number) => {
+              this.startPlayback(epIndex);
+            },
+            onSelectSeason: (season: SeasonInfo) => {
+              this.switchSeasonInPlace(season);
+            },
+            onDownloadCurrent: () => {
+              this.downloadCurrentEpisode();
+            },
+            onLoadMoreComments: () => {
+              this.loadComments(true);
+            },
+            onSelectComment: (comment: CommentItem) => {
+              this.openCommentReplies(comment);
+            },
+            onBackToComments: () => {
+              this.selectedComment = null;
             }
-          },
-          onToggleFavorite: () => {
-            this.toggleFavorite();
-          },
-          onSelectEpisode: (epIndex: number) => {
-            this.startPlayback(epIndex);
-          },
-          onSelectSeason: (season: SeasonInfo) => {
-            this.switchSeasonInPlace(season);
-          },
-          onDownloadCurrent: () => {
-            this.downloadCurrentEpisode();
-          },
-          onLoadMoreComments: () => {
-            this.loadComments(true);
-          },
-          onSelectComment: (comment: CommentItem) => {
-            this.openCommentReplies(comment);
-          },
-          onBackToComments: () => {
-            this.selectedComment = null;
-          }
+          })
+        }
+        .layoutWeight(this.isWideSplitLayout() ? 0 : 1)
+        .width(this.isWideSplitLayout() ? this.getSidePanelWidth() : '100%')
+        .height(this.isWideSplitLayout() ? '100%' : 0)
+        .border({
+          width: this.isWideSplitLayout() ? { left: 1 } : 0,
+          color: AppColors.divider
         })
       }
     }
