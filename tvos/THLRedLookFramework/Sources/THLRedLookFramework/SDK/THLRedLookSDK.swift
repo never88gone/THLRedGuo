@@ -8,6 +8,9 @@ public struct THLRedLookConfiguration {
     public var exitActionTitle: String?
     public var exitActionSubtitle: String?
     public var onExitToHostApp: (@MainActor () -> Void)?
+    public var sourceAliases: [String: String]
+    public var trustedHongguoScriptSHA256s: Set<String>
+    public var signingConfigProvider: (@Sendable () -> (id: String, material: String)?)?
 
     public init(
         appDisplayName: String = "糖葫芦Haw",
@@ -15,7 +18,10 @@ public struct THLRedLookConfiguration {
         showLaunchSplash: Bool = true,
         exitActionTitle: String? = nil,
         exitActionSubtitle: String? = nil,
-        onExitToHostApp: (@MainActor () -> Void)? = nil
+        onExitToHostApp: (@MainActor () -> Void)? = nil,
+        sourceAliases: [String: String] = [:],
+        trustedHongguoScriptSHA256s: Set<String> = [],
+        signingConfigProvider: (@Sendable () -> (id: String, material: String)?)? = nil
     ) {
         self.appDisplayName = appDisplayName
         self.urlSchemes = urlSchemes
@@ -23,6 +29,9 @@ public struct THLRedLookConfiguration {
         self.exitActionTitle = exitActionTitle
         self.exitActionSubtitle = exitActionSubtitle
         self.onExitToHostApp = onExitToHostApp
+        self.sourceAliases = sourceAliases
+        self.trustedHongguoScriptSHA256s = trustedHongguoScriptSHA256s
+        self.signingConfigProvider = signingConfigProvider
     }
 }
 
@@ -45,6 +54,16 @@ public enum THLRedLookSDK {
 
     public static func configure(_ configuration: THLRedLookConfiguration) {
         self.configuration = configuration
+    }
+
+    public static func resolveSourceAlias(_ input: String) -> String? {
+        let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        let aliases = configuration.sourceAliases
+        if let exact = aliases[key] {
+            return exact
+        }
+        return aliases.first { $0.key.caseInsensitiveCompare(key) == .orderedSame }?.value
     }
 
     @MainActor

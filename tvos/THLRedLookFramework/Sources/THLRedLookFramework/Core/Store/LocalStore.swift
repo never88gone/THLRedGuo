@@ -170,7 +170,7 @@ public final class LocalStore: ObservableObject {
         unlockedSources = defaults.bool(forKey: unlockedKey)
         let savedSource = defaults.string(forKey: currentSourceKey) ?? ""
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        currentSourceId = savedSource.lowercased() == "hongguo" ? "" : savedSource
+        currentSourceId = savedSource
         #else
         currentSourceId = savedSource.isEmpty ? "hongguo" : savedSource
         if savedSource.isEmpty {

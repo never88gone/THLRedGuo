@@ -7,9 +7,10 @@ public enum LibraryTab: String, CaseIterable, Identifiable {
     case anchors = "anchors"
     case reservations = "reservations"
 
+    @MainActor
     public static var visibleTabs: [LibraryTab] {
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        return [.history, .follows]
+        return JSSourceService.shared.hasOfficialAccountCapability ? allCases : [.history, .follows]
         #else
         return allCases
         #endif

@@ -3,6 +3,7 @@ import SwiftUI
 public struct SavedLibraryView: View {
     @StateObject private var viewModel = LibraryViewModel()
     @ObservedObject private var account = HongguoAccountModel.shared
+    @ObservedObject private var jsService = JSSourceService.shared
     @State private var selectedDrama: Drama?
     @State private var selectedAnchor: Anchor?
     @State private var lastOpenedID: String?
@@ -423,26 +424,29 @@ public struct SavedLibraryView: View {
                 Text(actionErrorMessage ?? "")
             }
             .task(id: HongguoAccountVault.shared.snapshot.revision) {
-                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
-                viewModel.syncAccountOwner()
-                if !viewModel.fixtureMode { await account.verify() }
-                await viewModel.loadAccount(viewModel.selectedTab)
-                #if DEBUG
-                if !openedDebugLogin && !viewModel.officialAccount && CommandLine.arguments.contains("-openAccountLogin") {
-                    openedDebugLogin = true
-                    showingLogin = true
-                }
-                #endif
-                #endif
-            }
-            .onAppear {
-                #if !THL_APPSTORE_NO_BUILTIN_SOURCE
-                Task {
+                if jsService.hasOfficialAccountCapability {
                     viewModel.syncAccountOwner()
                     if !viewModel.fixtureMode { await account.verify() }
                     await viewModel.loadAccount(viewModel.selectedTab)
+                    #if DEBUG && !THL_APPSTORE_NO_BUILTIN_SOURCE
+                    if !openedDebugLogin && !viewModel.officialAccount && CommandLine.arguments.contains("-openAccountLogin") {
+                        openedDebugLogin = true
+                        showingLogin = true
+                    }
+                    #endif
                 }
-                #endif
+            }
+            .onAppear {
+                if !LibraryTab.visibleTabs.contains(viewModel.selectedTab) {
+                    viewModel.selectedTab = .history
+                }
+                if jsService.hasOfficialAccountCapability {
+                    Task {
+                        viewModel.syncAccountOwner()
+                        if !viewModel.fixtureMode { await account.verify() }
+                        await viewModel.loadAccount(viewModel.selectedTab)
+                    }
+                }
             }
             .onChange(of: viewModel.selectedTab) { _, tab in Task { await viewModel.loadAccount(tab) } }
             .onChange(of: focusedTarget) { _, target in
@@ -529,9 +533,9 @@ public struct SavedLibraryView: View {
         HStack {
             Text("我的").font(.system(size: 42, weight: .bold))
             Spacer()
-            #if !THL_APPSTORE_NO_BUILTIN_SOURCE
-            accountButton(proxy: proxy)
-            #endif
+            if jsService.hasOfficialAccountCapability {
+                accountButton(proxy: proxy)
+            }
         }
         .padding(.horizontal, 48)
         .padding(.top, 28)

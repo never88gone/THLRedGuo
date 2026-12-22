@@ -61,8 +61,9 @@ final class JSPolyfillService {
         }
         context.setObject(saveDeviceBlock, forKeyedSubscript: "__native_save_device" as NSString)
 
+        let trustedAccountSource = JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script)
         let account = accountSnapshot().record
-        let accountDevice = (script == BuiltInHongguoJSContent && account?.hasSession == true ? account?.device : nil).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
+        let accountDevice = (trustedAccountSource && account?.hasSession == true ? account?.device : nil).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
         if let cachedDevice = accountDevice ?? (persistentDeviceSession ? defaults.string(forKey: "thl_tv_hongguo_device_session") : nil), SavedGuestSession.valid(cachedDevice) {
             httpTrace.recordGuest(json: cachedDevice, createdAt: defaults.double(forKey: "thl_tv_hongguo_guest_created_at"))
             context.evaluateScript("""
@@ -74,7 +75,6 @@ final class JSPolyfillService {
         }
 
         // 2. 注入原生 HTTP 请求桥接
-        let trustedAccountSource = script == BuiltInHongguoJSContent
         let expectedAccountRevision = accountSnapshot().revision
         let accountActive: @convention(block) () -> Bool = { [weak self] in
             guard let self else { return false }
@@ -82,6 +82,14 @@ final class JSPolyfillService {
         }
         context.setObject(accountActive, forKeyedSubscript: "__native_account_active" as NSString)
         context.evaluateScript("Object.defineProperty(globalThis, '__hongguoAccountActive', {get: function(){return !!__native_account_active();}});")
+        let signingConfigBlock: @convention(block) () -> [String: String]? = {
+            guard trustedAccountSource,
+                  let config = THLRedLookSDK.configuration.signingConfigProvider?() else {
+                return nil
+            }
+            return ["id": config.id, "material": config.material]
+        }
+        context.setObject(signingConfigBlock, forKeyedSubscript: "__native_hongguo_signing_config" as NSString)
 
         let session = httpSession
         let recorder = diagnostics
@@ -239,6 +247,23 @@ final class JSPolyfillService {
         httpTrace.recordGuest(json: latest, createdAt: created)
         diagnostics.add(SourceDiagnosticEntry(context: diagnosticContext, stage: "游客会话同步", sessionStatus: "请求前载入其他运行环境更新的游客会话，保留搜索和详情缓存"))
         return true
+    }
+
+    static func isTrustedHongguoSource(sourceId: String, script: String) -> Bool {
+        if !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent {
+            return true
+        }
+        guard !script.isEmpty, sourceId == "hongguo" || sourceId == "__official_account" else {
+            return false
+        }
+        let configuration = THLRedLookSDK.configuration
+        guard configuration.signingConfigProvider != nil else {
+            return false
+        }
+        guard !configuration.trustedHongguoScriptSHA256s.isEmpty else {
+            return false
+        }
+        return configuration.trustedHongguoScriptSHA256s.contains(SourceDiagnostics.fingerprint(script))
     }
 
     private func injectShims(into context: JSContext) {

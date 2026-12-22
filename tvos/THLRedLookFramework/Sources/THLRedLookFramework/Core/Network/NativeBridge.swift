@@ -105,12 +105,28 @@ public actor NativeBridge {
     }
 
     /// 获取或构建指定数据源的 CatPawOpen JS 运行时上下文
+    private func prepareTrustedAccountContext() throws -> JSContext {
+        let script: String
+        if !BuiltInHongguoJSContent.isEmpty {
+            script = BuiltInHongguoJSContent
+        } else if let imported = sourceRegistry.getScript(sourceId: "hongguo"),
+                  JSPolyfillService.isTrustedHongguoSource(sourceId: "__official_account", script: imported) {
+            script = imported
+        } else {
+            throw HongguoAccountError.invalid
+        }
+        if sourceRegistry.getScript(sourceId: "__official_account") != script {
+            jsContexts.removeValue(forKey: "__official_account")
+            sourceRegistry.setScript(sourceId: "__official_account", script: script)
+        }
+        guard let context = getOrCreateContext(sourceId: "__official_account") else {
+            throw HongguoAccountError.invalid
+        }
+        return context
+    }
+
     public func accountRequest(_ action: String, payload: [String: String] = [:]) async throws -> [String: Any] {
-        #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        throw HongguoAccountError.invalid
-        #else
-        sourceRegistry.setScript(sourceId: "__official_account", script: BuiltInHongguoJSContent)
-        guard let context = getOrCreateContext(sourceId: "__official_account") else { throw HongguoAccountError.invalid }
+        let context = try prepareTrustedAccountContext()
         let expression = try dramaParser.spiderExpression("accountRequest", [action, payload])
         guard let response = await evalAsync(context: context, scriptExpr: expression) else { throw HongguoAccountError.invalid }
         guard response["ok"] as? Bool == true, let result = response["data"] as? [String: Any] else {
@@ -122,15 +138,10 @@ public actor NativeBridge {
             throw HongguoAccountError.preparation(code.isEmpty ? "JS_EXECUTION" : code)
         }
         return result
-        #endif
     }
 
     public func accountParse(_ action: String, body: String) throws -> [String: Any] {
-        #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        throw HongguoAccountError.invalid
-        #else
-        sourceRegistry.setScript(sourceId: "__official_account", script: BuiltInHongguoJSContent)
-        guard let context = getOrCreateContext(sourceId: "__official_account") else { throw HongguoAccountError.invalid }
+        let context = try prepareTrustedAccountContext()
         let expression = try dramaParser.spiderExpression("accountParse", [action, body])
         context.exception = nil
         let result = context.evaluateScript(expression)
@@ -150,7 +161,6 @@ public actor NativeBridge {
         }
         if data["verification"] != nil { throw HongguoAccountError.challenge }
         return data
-        #endif
     }
 
     private func getOrCreateContext(sourceId: String) -> JSContext? {
@@ -166,7 +176,8 @@ public actor NativeBridge {
         }
         if let existing = jsContexts[sourceId] {
             if sourceId == "hongguo", polyfillService.localPlaybackProfileUnavailable,
-               sourceRegistry.getScript(sourceId: sourceId) == BuiltInHongguoJSContent {
+               let currentScript = sourceRegistry.getScript(sourceId: sourceId),
+               JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: currentScript) {
                 polyfillService.refreshSigningCache(existing)
             }
             if polyfillService.synchronizeGuestSession(existing, sourceId: sourceId, httpTrace: httpTrace) {
@@ -192,13 +203,14 @@ public actor NativeBridge {
         polyfillService.setupContext(context: context, sourceId: sourceId, script: script, httpTrace: httpTrace)
         context.evaluateScript(script)
 
-        if sourceId == "hongguo", script == BuiltInHongguoJSContent, context.exception == nil {
+        if sourceId == "hongguo", JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script), context.exception == nil {
             polyfillService.refreshSigningCache(context)
         }
         if sourceId == "hongguo" {
             let ready = context.exception == nil && context.evaluateScript("typeof spider !== 'undefined' && typeof spider.play === 'function'")?.toBool() == true
+            let isBundled = !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent
             diagnostics.registerSourceRuntime(context: diagnosticContext, script: script, ready: ready,
-                                              importedVersion: script != BuiltInHongguoJSContent ? sourceRegistry.installedSources[sourceId]?["version"] as? String : nil)
+                                              importedVersion: !isBundled ? sourceRegistry.installedSources[sourceId]?["version"] as? String : nil)
         }
         context.evaluateScript("if (typeof spider !== 'undefined' && typeof spider.init === 'function') { spider.init({}); }")
 
@@ -292,7 +304,7 @@ public actor NativeBridge {
                 "bundleSha256": SourceDiagnostics.sourceHash, "runtimeReady": ready,
                 "sourceCommit": sourceRegistry.installedSources["hongguo"]?["sourceCommit"] as? String ?? "",
                 "version": sourceRegistry.installedSources["hongguo"]?["version"] as? String ?? "",
-                "origin": script == BuiltInHongguoJSContent ? "bundled" : "imported"
+                "origin": (!BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent) ? "bundled" : "imported"
             ]
 
         case "jsSource.list":
@@ -311,6 +323,11 @@ public actor NativeBridge {
             let fileName = payload["fileName"] as? String ?? "custom.js"
             let autoSelect = (payload["autoSelect"] as? Bool) ?? true
             let active = try sourceRegistry.saveAndLoad(script: script, fileName: fileName, autoSelect: autoSelect)
+            jsContexts.removeValue(forKey: active)
+            let baseId = fileName.replacingOccurrences(of: ".js", with: "")
+            jsContexts.removeValue(forKey: baseId)
+            jsContexts.removeValue(forKey: "hongguo")
+            jsContexts.removeValue(forKey: "__official_account")
             return ["ok": true, "active": active]
 
         case "jsSource.scan":
@@ -321,6 +338,9 @@ public actor NativeBridge {
             let sourceId = payload["source"] as? String ?? ""
             let result = sourceRegistry.removeSource(sourceId: sourceId)
             jsContexts.removeValue(forKey: sourceId)
+            if sourceId == "hongguo" {
+                jsContexts.removeValue(forKey: "__official_account")
+            }
             return ["ok": true, "removed": result.removed, "active": result.active]
 
         case "jsSource.clearAll":

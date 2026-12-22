@@ -1,4 +1,5 @@
 import XCTest
+import JavaScriptCore
 @testable import THLRedLookFramework
 
 final class DownloadJobStoreTests: XCTestCase {
@@ -875,4 +876,141 @@ private final class LocalProfileDetailProtocol: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+}
+
+@MainActor
+final class SourceAliasAndSigningTests: XCTestCase {
+    func testResolveSourceAliasTrimsWhitespaceAndIgnoresCase() {
+        let original = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(original) }
+
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                sourceAliases: ["alias1": "https://example.invalid/random-path.js"]
+            )
+        )
+
+        XCTAssertEqual(THLRedLookSDK.resolveSourceAlias("alias1"), "https://example.invalid/random-path.js")
+        XCTAssertEqual(THLRedLookSDK.resolveSourceAlias("  ALIAS1  "), "https://example.invalid/random-path.js")
+        XCTAssertNil(THLRedLookSDK.resolveSourceAlias("unknown"))
+        XCTAssertNil(THLRedLookSDK.resolveSourceAlias("   "))
+    }
+
+    func testSaveAndLoadCanonicalizesFileNameFromMetaId() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sourcesDir = root.appendingPathComponent("sources")
+        let registry = JSSourceRegistry(sourcesDirURL: sourcesDir)
+
+        let script = """
+        const meta = { id: "hongguo", name: "官方免费短剧", version: "1.0.0" };
+        var spider = { meta: meta, init: function() {}, play: function() {} };
+        """
+        let active = try registry.saveAndLoad(script: script, fileName: "random_9f8e7d6c.js", autoSelect: true)
+        XCTAssertEqual(active, "hongguo")
+        XCTAssertNotNil(registry.installedSources["hongguo"])
+        XCTAssertNotNil(registry.getScript(sourceId: "hongguo"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sourcesDir.appendingPathComponent("random_9f8e7d6c.js").path))
+    }
+
+    func testTrustedHongguoSourceRequiresMatchingFingerprintAndInjectsSigningConfig() throws {
+        let original = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(original) }
+
+        let templateScript = """
+        const meta = { id: "hongguo", name: "官方免费短剧", version: "1.0.0" };
+        var spider = {
+            meta: meta,
+            readSigningConfig: function() {
+                return typeof __native_hongguo_signing_config === "function" ? __native_hongguo_signing_config() : null;
+            }
+        };
+        """
+        let validHash = SourceDiagnostics.fingerprint(templateScript)
+        let polyfill = JSPolyfillService(httpSession: .shared, persistentDeviceSession: false)
+
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: ["0000000000000000000000000000000000000000000000000000000000000000"],
+                signingConfigProvider: { (id: "synthetic-id", material: "synthetic-material") }
+            )
+        )
+        XCTAssertFalse(JSPolyfillService.isTrustedHongguoSource(sourceId: "hongguo", script: templateScript))
+
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: [validHash],
+                signingConfigProvider: { (id: "synthetic-id", material: "synthetic-material") }
+            )
+        )
+        XCTAssertTrue(JSPolyfillService.isTrustedHongguoSource(sourceId: "hongguo", script: templateScript))
+        XCTAssertTrue(JSPolyfillService.isTrustedHongguoSource(sourceId: "__official_account", script: templateScript))
+        XCTAssertFalse(JSPolyfillService.isTrustedHongguoSource(sourceId: "thirdparty", script: templateScript))
+
+        let ctx = try XCTUnwrap(JSContext())
+        polyfill.setupContext(context: ctx, sourceId: "hongguo", script: templateScript, httpTrace: HttpTraceHolder())
+        ctx.evaluateScript(templateScript)
+        let cfg = ctx.evaluateScript("spider.readSigningConfig()")?.toDictionary() as? [String: String]
+        XCTAssertEqual(cfg?["id"], "synthetic-id")
+        XCTAssertEqual(cfg?["material"], "synthetic-material")
+    }
+
+    func testRealHongguoTemplateResolvesInjectedSigningConfigurationAndFailsWhenMissing() throws {
+        let original = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(original) }
+
+        var probeDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var templateURL: URL?
+        for _ in 0..<8 {
+            let candidate = probeDir.appendingPathComponent("assets/sources/hongguo.js")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                templateURL = candidate
+                break
+            }
+            probeDir.deleteLastPathComponent()
+        }
+        let resolvedURL = try XCTUnwrap(templateURL, "无法定位 assets/sources/hongguo.js 模板文件")
+        let templateScript = try String(contentsOf: resolvedURL, encoding: .utf8)
+        XCTAssertTrue(templateScript.contains("__THL_HONGGUO_SIGNING_ID_BASE64__"))
+
+        let polyfill = JSPolyfillService(httpSession: .shared, persistentDeviceSession: false)
+
+        THLRedLookSDK.configure(THLRedLookConfiguration())
+        let missingCtx = try XCTUnwrap(JSContext())
+        polyfill.setupContext(context: missingCtx, sourceId: "hongguo", script: templateScript, httpTrace: HttpTraceHolder())
+        missingCtx.evaluateScript(templateScript)
+        XCTAssertNil(missingCtx.exception)
+        let missingCode = missingCtx.evaluateScript("""
+        (function() {
+            try {
+                globalThis.__hongguoLocalSign("https://example.invalid/test?a=1", null, 1700000000, {});
+                return "";
+            } catch (e) {
+                return (e && e.code) ? String(e.code) : "UNKNOWN";
+            }
+        })()
+        """)?.toString()
+        XCTAssertEqual(missingCode, "SOURCE_CONFIGURATION_MISSING")
+
+        let syntheticId = Data(repeating: 0x11, count: 9).base64EncodedString()
+        let syntheticMaterial = Data(repeating: 0x22, count: 32).base64EncodedString()
+        let templateHash = SourceDiagnostics.fingerprint(templateScript)
+
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: [templateHash],
+                signingConfigProvider: { (id: syntheticId, material: syntheticMaterial) }
+            )
+        )
+        let readyCtx = try XCTUnwrap(JSContext())
+        polyfill.setupContext(context: readyCtx, sourceId: "hongguo", script: templateScript, httpTrace: HttpTraceHolder())
+        readyCtx.evaluateScript(templateScript)
+        XCTAssertNil(readyCtx.exception)
+        let signed = readyCtx.evaluateScript("""
+        globalThis.__hongguoLocalSign("https://example.invalid/test?a=1", null, 1700000000, { iid: "7345678901234567200", device_id: "7345678901234567100" })
+        """)?.toDictionary() as? [String: Any]
+        XCTAssertFalse((signed?["x-medusa"] as? String ?? "").isEmpty)
+        XCTAssertFalse((signed?["x-gorgon"] as? String ?? "").isEmpty)
+        XCTAssertEqual(signed?["x-khronos"] as? String, "1700000000")
+    }
 }

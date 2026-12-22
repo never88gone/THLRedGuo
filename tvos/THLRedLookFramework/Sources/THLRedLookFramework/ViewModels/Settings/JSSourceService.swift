@@ -13,7 +13,7 @@ public final class JSSourceService: ObservableObject {
     private init() {
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
         let saved = LocalStore.shared.currentSourceId
-        self.activeSourceId = saved.lowercased() == "hongguo" ? "" : saved
+        self.activeSourceId = saved
         self.sources = []
         #else
         let saved = LocalStore.shared.currentSourceId
@@ -130,8 +130,10 @@ public final class JSSourceService: ObservableObject {
     }
 
     public func importFromURL(_ urlString: String, autoSelect: Bool = true) async throws -> Bool {
-        guard let url = URL(string: urlString) else {
-            throw NSError(domain: "JSSource", code: 400, userInfo: [NSLocalizedDescriptionKey: "无效的 URL 链接"])
+        let trimmedInput = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedString = THLRedLookSDK.resolveSourceAlias(trimmedInput) ?? trimmedInput
+        guard let url = URL(string: resolvedString), url.scheme != nil else {
+            throw NSError(domain: "JSSource", code: 400, userInfo: [NSLocalizedDescriptionKey: "无效的 URL 链接或口令"])
         }
         
         let (data, response) = try await URLSession.shared.data(from: url)
@@ -148,10 +150,19 @@ public final class JSSourceService: ObservableObject {
         
         if ok {
             await refresh()
+            let active = (try? await repository.jsSourceGetActive()) ?? ""
             let fileId = fileName.replacingOccurrences(of: ".js", with: "")
-            // 官方数据源导入时默认选择，或者当 autoSelect 开启 / 当前活跃源为空时自动选择
-            if autoSelect || fileId == "hongguo" || self.activeSourceId.isEmpty {
-                let targetId = self.sources.contains(where: { ($0["id"] as? String) == fileId }) ? fileId : (self.sources.contains(where: { ($0["id"] as? String) == "hongguo" }) ? "hongguo" : (sources.first?["id"] as? String ?? ""))
+            if autoSelect || fileId == "hongguo" || active == "hongguo" || self.activeSourceId.isEmpty {
+                let targetId: String
+                if !active.isEmpty, self.sources.contains(where: { ($0["id"] as? String) == active }) {
+                    targetId = active
+                } else if self.sources.contains(where: { ($0["id"] as? String) == fileId }) {
+                    targetId = fileId
+                } else if self.sources.contains(where: { ($0["id"] as? String) == "hongguo" }) {
+                    targetId = "hongguo"
+                } else {
+                    targetId = self.sources.first?["id"] as? String ?? ""
+                }
                 if !targetId.isEmpty {
                     await setActiveSource(targetId)
                 }
@@ -183,6 +194,14 @@ public final class JSSourceService: ObservableObject {
         await setActiveSource("hongguo")
         #endif
         return ok
+    }
+
+    public var hasOfficialAccountCapability: Bool {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return sources.contains { ($0["id"] as? String)?.lowercased() == "hongguo" }
+        #else
+        return true
+        #endif
     }
 
     @discardableResult

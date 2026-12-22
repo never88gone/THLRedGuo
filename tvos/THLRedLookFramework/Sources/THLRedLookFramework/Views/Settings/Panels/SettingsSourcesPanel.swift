@@ -278,7 +278,7 @@ public struct SettingsSourcesPanel: View {
                     .font(.system(size: 34, weight: .bold))
                     .foregroundColor(TVColors.textPrimary)
                 
-                TextField("请输入 JS 插件链接 (URL)", text: $importURLString)
+                TextField("请输入 JS 插件链接 (URL) 或口令", text: $importURLString)
                     .frame(width: 600)
                     .font(.system(size: 24))
                 
@@ -311,7 +311,7 @@ public struct SettingsSourcesPanel: View {
                     }
                     #endif
                     
-                    TVButton(title: "从 URL 导入", icon: "arrow.down.doc", isProminent: true) {
+                    TVButton(title: "立即导入", icon: "arrow.down.doc", isProminent: true) {
                         importPlugin()
                     }
                 }

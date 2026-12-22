@@ -31,7 +31,7 @@ public struct RankingBoard: Identifiable, Hashable, Codable {
 
     public var isAllowedOnTV: Bool {
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        return !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && source.lowercased() != "hongguo"
+        return !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         #else
         return source.lowercased() == "hongguo" || id.lowercased().hasPrefix("hongguo")
         #endif

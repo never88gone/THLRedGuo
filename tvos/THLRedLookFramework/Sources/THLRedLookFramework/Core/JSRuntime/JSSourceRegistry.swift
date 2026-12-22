@@ -121,6 +121,7 @@ final class JSSourceRegistry {
         guard !script.isEmpty else {
             throw NSError(domain: "CatPawOpen", code: -1, userInfo: [NSLocalizedDescriptionKey: "脚本内容为空"])
         }
+        try FileManager.default.createDirectory(at: sourcesDirURL, withIntermediateDirectories: true)
         let targetFile = sourcesDirURL.appendingPathComponent(fileName)
         try script.write(to: targetFile, atomically: true, encoding: .utf8)
         scanSourcesDirectory()
