@@ -30,13 +30,13 @@ def main():
     flutter = shutil.which('flutter')
     if not flutter or not shutil.which('pod'):
         raise SystemExit('请安装 Flutter 和 CocoaPods。')
-    with prepared_official_source(root):
-        sync_project_version(root, "1.0.0")
-        build(options, variant, flutter)
-
-
-def build(options, variant, flutter):
     beijing_build = get_beijing_build_number()
+    with prepared_official_source(root):
+        sync_project_version(root, "1.0.0", build_number=beijing_build)
+        build(options, variant, flutter, beijing_build)
+
+
+def build(options, variant, flutter, beijing_build):
     os.environ["TZ"] = "Asia/Shanghai"
     os.environ["BUILD_NUMBER"] = beijing_build
     run([flutter, 'pub', 'get'])

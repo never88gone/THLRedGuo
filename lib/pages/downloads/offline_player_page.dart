@@ -140,8 +140,13 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       } else if (Platform.isAndroid || Platform.isIOS) {
         _player = LunaExoPlayer();
       } else {
+        final bufferBytes =
+            widget.store.playbackPreferences.bufferSizeMb * 1024 * 1024;
         final native = MpvLifecycleGuard.createPlayer(
-          configuration: const PlayerConfiguration(logLevel: MPVLogLevel.error),
+          configuration: PlayerConfiguration(
+            bufferSize: bufferBytes,
+            logLevel: MPVLogLevel.error,
+          ),
         );
         _player = native;
         _video = VideoController(
@@ -365,9 +370,17 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
       final platform = player.platform;
       if (platform is NativePlayer) {
+        final bufferMb = widget.store.playbackPreferences.bufferSizeMb;
+        final maxBytes = '${bufferMb * 1024 * 1024}';
+        final backBytes = '${(bufferMb ~/ 4).clamp(2, 64) * 1024 * 1024}';
+        final cacheSecs =
+            '${widget.store.playbackPreferences.cacheDurationSecs}';
         if (Platform.isWindows) {
           await platform.setProperty('vd-lavc-threads', '0');
           await platform.setProperty('framedrop', 'vo');
+          await platform.setProperty('demuxer-max-bytes', maxBytes);
+          await platform.setProperty('demuxer-max-back-bytes', backBytes);
+          await platform.setProperty('demuxer-readahead-secs', cacheSecs);
         }
         await platform.setProperty(
           'demuxer-lavf-o',

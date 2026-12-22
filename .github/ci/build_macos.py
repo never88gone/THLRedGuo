@@ -339,12 +339,13 @@ def main():
     if not flutter or not xcodebuild:
         raise SystemExit("请先确保 Flutter 与 Xcode 命令行工具已正确安装并加入 PATH。")
 
+    beijing_build = get_beijing_build_number()
     with prepared_official_source(root):
-        sync_project_version(root, "1.0.0")
-        build(options, variant, flutter, xcodebuild)
+        sync_project_version(root, "1.0.0", build_number=beijing_build)
+        build(options, variant, flutter, xcodebuild, beijing_build)
 
 
-def build(options, variant, flutter, xcodebuild):
+def build(options, variant, flutter, xcodebuild, beijing_build):
     run([flutter, "pub", "get"])
     # 关键：先执行 flutter build macos --config-only 生成 ephemeral 依赖与 xcfilelist，避免 clean CI 环境下 xcodebuild 报错
     run([flutter, "build", "macos", "--config-only", "--release", *variant.flutter_arguments])
@@ -364,7 +365,6 @@ def build(options, variant, flutter, xcodebuild):
     output_dir.mkdir(parents=True, exist_ok=True)
     artifacts = []
 
-    beijing_build = get_beijing_build_number()
     os.environ["TZ"] = "Asia/Shanghai"
     os.environ["BUILD_NUMBER"] = beijing_build
 

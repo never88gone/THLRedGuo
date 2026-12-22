@@ -3,6 +3,10 @@ import 'package:THLRedLook/core/enhancement/video_enhancement_preferences.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 
 const playbackSpeeds = [.5, .75, 1.0, 1.25, 1.5, 2.0, 3.0];
+const playbackBufferSizeMbOptions = [4, 16, 32, 64, 128, 256];
+const playbackCacheDurationSecsOptions = [8, 16, 30, 60, 120];
+const defaultPlaybackBufferSizeMb = 32;
+const defaultPlaybackCacheDurationSecs = 16;
 
 enum PlayerVideoScaleMode {
   contain('自适应居中', '保持画面比例完整显示并居中'),
@@ -60,6 +64,8 @@ class PlaybackPreferences {
     this.volume = 100.0,
     this.fillStyle = PlayerFillStyle.black,
     this.videoScaleMode = PlayerVideoScaleMode.contain,
+    this.bufferSizeMb = defaultPlaybackBufferSizeMb,
+    this.cacheDurationSecs = defaultPlaybackCacheDurationSecs,
     this.backgroundAudio = false,
     this.episodeTransition = true,
     this.quietEpisodeAdvance = true,
@@ -78,10 +84,18 @@ class PlaybackPreferences {
   final double volume;
   final PlayerFillStyle fillStyle;
   final PlayerVideoScaleMode videoScaleMode;
+  final int bufferSizeMb;
+  final int cacheDurationSecs;
   final bool backgroundAudio;
   final bool episodeTransition;
   final bool quietEpisodeAdvance;
   final bool verticalEpisodeSwipe;
+
+  int get nextEpisodeWarmupBytes =>
+      (bufferSizeMb.clamp(4, 256) * 256 * 1024).clamp(
+        4 * 1024 * 1024,
+        16 * 1024 * 1024,
+      );
 
   PlaybackPreferences copyWith({
     double? speed,
@@ -96,6 +110,8 @@ class PlaybackPreferences {
     double? volume,
     PlayerFillStyle? fillStyle,
     PlayerVideoScaleMode? videoScaleMode,
+    int? bufferSizeMb,
+    int? cacheDurationSecs,
     bool? backgroundAudio,
     bool? episodeTransition,
     bool? quietEpisodeAdvance,
@@ -113,6 +129,9 @@ class PlaybackPreferences {
     volume: volume ?? this.volume,
     fillStyle: fillStyle ?? this.fillStyle,
     videoScaleMode: videoScaleMode ?? this.videoScaleMode,
+    bufferSizeMb: (bufferSizeMb ?? this.bufferSizeMb).clamp(4, 256),
+    cacheDurationSecs:
+        (cacheDurationSecs ?? this.cacheDurationSecs).clamp(4, 300),
     backgroundAudio: backgroundAudio ?? this.backgroundAudio,
     episodeTransition: episodeTransition ?? this.episodeTransition,
     quietEpisodeAdvance: quietEpisodeAdvance ?? this.quietEpisodeAdvance,
@@ -132,6 +151,8 @@ class PlaybackPreferences {
     'volume': volume,
     'fillStyle': fillStyle.name,
     'videoScaleMode': videoScaleMode.name,
+    'bufferSizeMb': bufferSizeMb,
+    'cacheDurationSecs': cacheDurationSecs,
     'backgroundAudio': backgroundAudio,
     'episodeTransition': episodeTransition,
     'quietEpisodeAdvance': quietEpisodeAdvance,
@@ -164,6 +185,15 @@ class PlaybackPreferences {
       (e) => e.name == videoScaleModeStr,
       orElse: () => PlayerVideoScaleMode.contain,
     );
+    final bufferSizeMb =
+        (value['bufferSizeMb'] as num? ?? defaultPlaybackBufferSizeMb)
+            .toInt()
+            .clamp(4, 256);
+    final cacheDurationSecs =
+        (value['cacheDurationSecs'] as num? ??
+                defaultPlaybackCacheDurationSecs)
+            .toInt()
+            .clamp(4, 300);
     final backgroundAudio = value['backgroundAudio'] as bool? ?? false;
     final episodeTransition = value['episodeTransition'] as bool? ?? true;
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
@@ -184,6 +214,8 @@ class PlaybackPreferences {
       volume: volume,
       fillStyle: fillStyle,
       videoScaleMode: videoScaleMode,
+      bufferSizeMb: bufferSizeMb,
+      cacheDurationSecs: cacheDurationSecs,
       backgroundAudio: backgroundAudio,
       episodeTransition: episodeTransition,
       quietEpisodeAdvance: quietEpisodeAdvance,

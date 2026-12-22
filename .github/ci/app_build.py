@@ -74,8 +74,8 @@ def get_beijing_timestamp_build_number() -> str:
     return get_beijing_tvos_build_number()
 
 
-def sync_project_version(root: Path, base_version: str = "1.0.0") -> str:
-    build_num = get_beijing_build_number()
+def sync_project_version(root: Path, base_version: str = "1.0.0", build_number: str | None = None) -> str:
+    build_num = build_number or get_beijing_build_number()
     full_version = f"{base_version}+{build_num}"
     pubspec = root / "pubspec.yaml"
     if pubspec.exists():

@@ -223,6 +223,9 @@ class PlayerScreenState extends State<PlayerScreen>
     enhancement: _enhancement.preferences,
     volume: _player.state.volume,
     fillStyle: widget.store.playbackPreferences.fillStyle,
+    videoScaleMode: widget.store.playbackPreferences.videoScaleMode,
+    bufferSizeMb: widget.store.playbackPreferences.bufferSizeMb,
+    cacheDurationSecs: widget.store.playbackPreferences.cacheDurationSecs,
     backgroundAudio: widget.store.playbackPreferences.backgroundAudio,
     episodeTransition: widget.store.playbackPreferences.episodeTransition,
     quietEpisodeAdvance: widget.store.playbackPreferences.quietEpisodeAdvance,
@@ -295,8 +298,10 @@ class PlayerScreenState extends State<PlayerScreen>
     _danmakuStyle = preferences.danmakuStyle;
     _preloadEnabled = preferences.preload;
     _loader = PlaybackLoader(widget.repository);
-    _preloader = PlaybackPreloader(widget.repository)
-      ..addListener(_syncPrewarmedPlayer);
+    _preloader = PlaybackPreloader(
+      widget.repository,
+      maxWarmupBytes: preferences.nextEpisodeWarmupBytes,
+    )..addListener(_syncPrewarmedPlayer);
     _danmaku = DanmakuController(widget.repository)
       ..setEnabled(_danmakuEnabled);
     widget.store.addListener(_accessChanged);
@@ -315,13 +320,17 @@ class PlayerScreenState extends State<PlayerScreen>
         ((Platform.isAndroid || Platform.isIOS)
             ? LunaExoPlayer()
             : MpvLifecycleGuard.createPlayer(
-                configuration: const PlayerConfiguration(
-                  bufferSize: 32 * 1024 * 1024,
+                configuration: PlayerConfiguration(
+                  bufferSize: preferences.bufferSizeMb * 1024 * 1024,
                   logLevel: MPVLogLevel.error,
                 ),
               ));
     if (_player is LunaExoPlayer) {
       _player.setDecoderMode(preferences.decoderMode);
+      _player.setBufferConfig(
+        bufferSizeMb: preferences.bufferSizeMb,
+        cacheDurationSecs: preferences.cacheDurationSecs,
+      );
     }
     _syncVideoAspectRatioFromState();
     unawaited(_player.setVolume(preferences.volume));
@@ -2424,6 +2433,10 @@ class PlayerScreenState extends State<PlayerScreen>
         }
         final platform = _player.platform;
         if (_player is! LunaExoPlayer && platform is NativePlayer) {
+          final bufferMb = _preferences.bufferSizeMb;
+          final maxBytes = '${bufferMb * 1024 * 1024}';
+          final backBytes = '${(bufferMb ~/ 4).clamp(2, 64) * 1024 * 1024}';
+          final cacheSecs = '${_preferences.cacheDurationSecs}';
           if (Platform.isAndroid) {
             if (_television) {
               await platform.setProperty('hwdec', 'mediacodec');
@@ -2438,15 +2451,12 @@ class PlayerScreenState extends State<PlayerScreen>
               await platform.setProperty('vd-lavc-skiploopfilter', 'none');
               await platform.setProperty('vd-lavc-skipidct', 'none');
               await platform.setProperty('vd-lavc-threads', '4');
-              await platform.setProperty(
-                'demuxer-max-bytes',
-                '${32 * 1024 * 1024}',
-              );
+              await platform.setProperty('demuxer-max-bytes', maxBytes);
               await platform.setProperty(
                 'demuxer-max-back-bytes',
-                '${8 * 1024 * 1024}',
+                backBytes,
               );
-              await platform.setProperty('demuxer-readahead-secs', '15');
+              await platform.setProperty('demuxer-readahead-secs', cacheSecs);
             } else {
               await platform.setProperty('hwdec', 'auto-safe');
               await platform.setProperty('hwdec-codecs', 'all');
@@ -2457,10 +2467,12 @@ class PlayerScreenState extends State<PlayerScreen>
               await platform.setProperty('sigmoid-upscaling', 'yes');
               await platform.setProperty('vd-lavc-skiploopfilter', 'none');
               await platform.setProperty('vd-lavc-threads', '4');
+              await platform.setProperty('demuxer-max-bytes', maxBytes);
               await platform.setProperty(
-                'demuxer-max-bytes',
-                '${32 * 1024 * 1024}',
+                'demuxer-max-back-bytes',
+                backBytes,
               );
+              await platform.setProperty('demuxer-readahead-secs', cacheSecs);
             }
             await platform.setProperty('vd-lavc-fast', 'no');
             await platform.setProperty('video-sync', 'audio');
@@ -2469,17 +2481,17 @@ class PlayerScreenState extends State<PlayerScreen>
             await platform.setProperty('vd-lavc-threads', '0');
             await platform.setProperty('framedrop', 'vo');
             await platform.setProperty('cache', 'yes');
-            await platform.setProperty('cache-secs', '30');
-            await platform.setProperty(
-              'demuxer-max-bytes',
-              '${96 * 1024 * 1024}',
-            );
-            await platform.setProperty(
-              'demuxer-max-back-bytes',
-              '${32 * 1024 * 1024}',
-            );
-            await platform.setProperty('demuxer-readahead-secs', '15');
+            await platform.setProperty('cache-secs', cacheSecs);
+            await platform.setProperty('demuxer-max-bytes', maxBytes);
+            await platform.setProperty('demuxer-max-back-bytes', backBytes);
+            await platform.setProperty('demuxer-readahead-secs', cacheSecs);
             await platform.setProperty('demuxer-seekable-cache', 'yes');
+          } else {
+            await platform.setProperty('cache', 'yes');
+            await platform.setProperty('cache-secs', cacheSecs);
+            await platform.setProperty('demuxer-max-bytes', maxBytes);
+            await platform.setProperty('demuxer-max-back-bytes', backBytes);
+            await platform.setProperty('demuxer-readahead-secs', cacheSecs);
           }
           await platform.setProperty(
             'demuxer-lavf-o',
@@ -2868,17 +2880,41 @@ class PlayerScreenState extends State<PlayerScreen>
     final qualityChanged = nextPreferences.quality != _requestedQuality;
     final decoderChanged =
         nextPreferences.decoderMode != _preferences.decoderMode;
+    final bufferChanged =
+        nextPreferences.bufferSizeMb != _preferences.bufferSizeMb ||
+        nextPreferences.cacheDurationSecs != _preferences.cacheDurationSecs;
+    _preloader.setMaxWarmupBytes(nextPreferences.nextEpisodeWarmupBytes);
     if (_player is LunaExoPlayer) {
       _player.setDecoderMode(nextPreferences.decoderMode);
-    } else if (decoderChanged && Platform.isWindows) {
+      if (bufferChanged) {
+        _player.setBufferConfig(
+          bufferSizeMb: nextPreferences.bufferSizeMb,
+          cacheDurationSecs: nextPreferences.cacheDurationSecs,
+        );
+      }
+    } else {
       final native = _player.platform;
       if (native is NativePlayer) {
-        await native.setProperty(
-          'hwdec',
-          nextPreferences.decoderMode == PlaybackDecoderMode.hardware
-              ? 'auto-safe'
-              : 'no',
-        );
+        if (decoderChanged && Platform.isWindows) {
+          await native.setProperty(
+            'hwdec',
+            nextPreferences.decoderMode == PlaybackDecoderMode.hardware
+                ? 'auto-safe'
+                : 'no',
+          );
+        }
+        if (bufferChanged) {
+          final maxBytes = '${nextPreferences.bufferSizeMb * 1024 * 1024}';
+          final backBytes =
+              '${(nextPreferences.bufferSizeMb ~/ 4).clamp(2, 64) * 1024 * 1024}';
+          final cacheSecs = '${nextPreferences.cacheDurationSecs}';
+          await native.setProperty('demuxer-max-bytes', maxBytes);
+          await native.setProperty('demuxer-max-back-bytes', backBytes);
+          await native.setProperty('demuxer-readahead-secs', cacheSecs);
+          if (!Platform.isAndroid) {
+            await native.setProperty('cache-secs', cacheSecs);
+          }
+        }
       }
     }
     _enhancement.setPreferences(nextPreferences.enhancement);

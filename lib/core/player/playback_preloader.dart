@@ -7,8 +7,14 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 
 class PlaybackPreloader extends ChangeNotifier {
-  PlaybackPreloader(this.repository, {DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  static const int defaultMaxWarmupBytes = 4 * 1024 * 1024;
+
+  PlaybackPreloader(
+    this.repository, {
+    DateTime Function()? now,
+    int maxWarmupBytes = defaultMaxWarmupBytes,
+  }) : _now = now ?? DateTime.now,
+       _maxWarmupBytes = maxWarmupBytes.clamp(512 * 1024, 64 * 1024 * 1024);
 
   static bool shouldPrepare({
     required Duration duration,
@@ -27,6 +33,13 @@ class PlaybackPreloader extends ChangeNotifier {
 
   final AppRepository repository;
   final DateTime Function() _now;
+  int _maxWarmupBytes;
+  int get maxWarmupBytes => _maxWarmupBytes;
+
+  void setMaxWarmupBytes(int bytes) {
+    _maxWarmupBytes = bytes.clamp(512 * 1024, 64 * 1024 * 1024);
+  }
+
   PlaybackPlan? _ready;
   String? _identity;
   Timer? _delay;
@@ -43,10 +56,13 @@ class PlaybackPreloader extends ChangeNotifier {
   String get status {
     if (_ready != null && _now().isBefore(_expires)) {
       final bytes = _ready!.prefetchedBytes;
+      final sizeLabel = bytes >= 1024 * 1024
+          ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+          : '${(bytes / 1024).ceil()} KB';
       return _ready!.local
           ? '下一集已下载'
           : bytes > 0
-          ? '下一集已准备 · 预取 ${(bytes / 1024).ceil()} KB'
+          ? '下一集已准备 · 预取 $sizeLabel'
           : '下一集播放地址已准备';
     }
     if (loading || _delay != null) return '正在准备下一集';
@@ -69,18 +85,18 @@ class PlaybackPreloader extends ChangeNotifier {
       for (final entry in plan.headers.entries) {
         request.headers.set(entry.key, entry.value);
       }
-      request.headers.set('Range', 'bytes=0-524287');
+      final warmupLimit = _maxWarmupBytes;
+      request.headers.set('Range', 'bytes=0-${warmupLimit - 1}');
       final response = await request.close().timeout(
-        const Duration(seconds: 4),
+        const Duration(seconds: 6),
       );
-      const maxWarmupBytes = 512 * 1024;
       var received = 0;
       final done = Completer<void>();
       late final StreamSubscription<List<int>> sub;
       sub = response.listen(
         (chunk) {
           received += chunk.length;
-          if (received >= maxWarmupBytes && !done.isCompleted) {
+          if (received >= warmupLimit && !done.isCompleted) {
             unawaited(sub.cancel());
             done.complete();
           }
@@ -94,7 +110,7 @@ class PlaybackPreloader extends ChangeNotifier {
         cancelOnError: true,
       );
       await done.future.timeout(
-        const Duration(seconds: 4),
+        const Duration(seconds: 6),
         onTimeout: () async {
           await sub.cancel();
         },

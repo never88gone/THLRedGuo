@@ -346,6 +346,160 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               const SizedBox(height: 20),
               Text(
+                '播放缓存与预加载',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.hongguoRed,
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              Card(
+                elevation: 0,
+                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.memory_rounded,
+                                  size: 22,
+                                  color: isDark
+                                      ? AppColors.whiteWithAlpha(0.7)
+                                      : AppColors.greyDark,
+                                ),
+                                const SizedBox(width: 14),
+                                Text(
+                                  '缓存大小',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '${prefs.bufferSizeMb} MB',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.hongguoRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '控制播放器内存缓冲上限并按比例提高下一集预取大小（高清快进建议 ≥64 MB）',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final mb in playbackBufferSizeMbOptions)
+                                  SettingsOptionPill(
+                                    key: ValueKey('settings-buffer-size-$mb'),
+                                    label: '$mb MB',
+                                    selected: prefs.bufferSizeMb == mb,
+                                    isDark: isDark,
+                                    onTap: () async {
+                                      final updated = prefs.copyWith(
+                                        bufferSizeMb: mb,
+                                      );
+                                      await saveUserChange(
+                                        context,
+                                        () => store.setPlaybackPreferences(
+                                          updated,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.timelapse_rounded,
+                                  size: 22,
+                                  color: isDark
+                                      ? AppColors.whiteWithAlpha(0.7)
+                                      : AppColors.greyDark,
+                                ),
+                                const SizedBox(width: 14),
+                                Text(
+                                  '缓存时长',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '${prefs.cacheDurationSecs} 秒',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.hongguoRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final secs
+                                    in playbackCacheDurationSecsOptions)
+                                  SettingsOptionPill(
+                                    key: ValueKey('settings-cache-secs-$secs'),
+                                    label: '$secs 秒',
+                                    selected: prefs.cacheDurationSecs == secs,
+                                    isDark: isDark,
+                                    onTap: () async {
+                                      final updated = prefs.copyWith(
+                                        cacheDurationSecs: secs,
+                                      );
+                                      await saveUserChange(
+                                        context,
+                                        () => store.setPlaybackPreferences(
+                                          updated,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+              Text(
                 '弹幕呈现偏好',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,

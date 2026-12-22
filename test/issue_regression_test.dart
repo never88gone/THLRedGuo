@@ -24,6 +24,7 @@ import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/player/desktop_pip_controller.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
+import 'package:THLRedLook/core/player/playback_preloader.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/series/hongguo_series_entry.dart';
@@ -35,6 +36,7 @@ import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/models/feed/feed_models.dart';
 import 'package:THLRedLook/pages/account/account_page.dart';
 import 'package:THLRedLook/pages/downloads/downloads_page.dart';
+import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/pages/settings/playback_settings_page.dart';
 import 'package:THLRedLook/pages/home/home_page.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
@@ -1919,6 +1921,154 @@ var spider = {
       expect(find.text('下载中测试剧'), findsNothing);
     });
   });
+
+  group('Issue #25: 画面显示设置绑定与播放器缓存/预加载配置', () {
+    test('PlaybackPreferences 缓存大小与缓存时长默认值、区间裁剪与 JSON 往返正确', () {
+      const defaults = PlaybackPreferences();
+      expect(defaults.bufferSizeMb, 32);
+      expect(defaults.cacheDurationSecs, 16);
+      expect(defaults.nextEpisodeWarmupBytes, 8 * 1024 * 1024);
+
+      const large = PlaybackPreferences(
+        bufferSizeMb: 128,
+        cacheDurationSecs: 60,
+      );
+      final restored = PlaybackPreferences.fromJson(large.toJson());
+      expect(restored.bufferSizeMb, 128);
+      expect(restored.cacheDurationSecs, 60);
+      expect(restored.nextEpisodeWarmupBytes, 16 * 1024 * 1024);
+
+      final clamped = PlaybackPreferences.fromJson({
+        'bufferSizeMb': 1,
+        'cacheDurationSecs': 999,
+      });
+      expect(clamped.bufferSizeMb, 4);
+      expect(clamped.cacheDurationSecs, 300);
+      expect(clamped.nextEpisodeWarmupBytes, 4 * 1024 * 1024);
+    });
+
+    test('PlaybackPreloader 默认按 4MB 以上限预热下一集而非 512KB', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        String? capturedRange;
+        final payload = Uint8List(5 * 1024 * 1024);
+        server.listen((req) async {
+          capturedRange = req.headers.value('range');
+          req.response.statusCode = HttpStatus.partialContent;
+          req.response.headers.set('Accept-Ranges', 'bytes');
+          req.response.headers.set(
+            'Content-Range',
+            'bytes 0-${payload.length - 1}/${payload.length}',
+          );
+          req.response.headers.contentLength = payload.length;
+          req.response.add(payload);
+          await req.response.close();
+        });
+
+        final repo = _Issue25PreloadRepo(
+          'http://127.0.0.1:${server.port}/next.mp4',
+        );
+        final preloader = PlaybackPreloader(repo);
+        addTearDown(preloader.dispose);
+        expect(preloader.maxWarmupBytes, 4 * 1024 * 1024);
+
+        preloader.prepare(
+          const Drama(
+            id: 'hongguo:25_preload',
+            source: 'hongguo',
+            title: '预热测试剧',
+          ),
+          Episode(const {'id': 'ep2', 'title': '第2集'}, 2),
+        );
+        for (var i = 0; i < 40 && capturedRange == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+        expect(capturedRange, 'bytes=0-4194303');
+      }, _Issue25DirectHttpOverrides());
+    });
+
+    testWidgets('PlaybackSettingsPage 支持手动配置缓存大小与缓存时长', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final store = LocalStore(prefs);
+      addTearDown(store.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: PlaybackSettingsPage(store: store)),
+      );
+      await tester.pumpAndSettle();
+
+      final buf128 = find.byKey(const ValueKey('settings-buffer-size-128'));
+      await tester.scrollUntilVisible(buf128, 200);
+      await tester.ensureVisible(buf128);
+      await tester.pumpAndSettle();
+      await tester.tap(buf128);
+      await tester.pumpAndSettle();
+      expect(store.playbackPreferences.bufferSizeMb, 128);
+
+      final cache60 = find.byKey(const ValueKey('settings-cache-secs-60'));
+      await tester.scrollUntilVisible(cache60, 200);
+      await tester.ensureVisible(cache60);
+      await tester.pumpAndSettle();
+      await tester.tap(cache60);
+      await tester.pumpAndSettle();
+      expect(store.playbackPreferences.cacheDurationSecs, 60);
+    });
+
+    testWidgets('PlayerScreen 实时生效全部四种画面显示模式', (tester) async {
+      for (final mode in PlayerVideoScaleMode.values) {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final prefs = await SharedPreferences.getInstance();
+        final store = LocalStore(prefs);
+        await store.setPlaybackPreferences(
+          store.playbackPreferences.copyWith(videoScaleMode: mode),
+        );
+        final player = _Issue25ScalePlayer();
+        const drama = Drama(
+          id: 'hongguo:25_scale',
+          source: 'hongguo',
+          title: '画面模式测试剧',
+          episodes: 1,
+        );
+        final detail = DramaDetail(drama, [
+          Episode(const {'id': 'ep1', 'title': '第1集'}, 1),
+        ]);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PlayerScreen(
+              detail: detail,
+              initialIndex: 0,
+              repository: _Issue25PreloadRepo('https://example.com/v.mp4'),
+              store: store,
+              playerFactory: () => player,
+              videoBuilder: (controls) => Stack(
+                fit: StackFit.expand,
+                children: [const ColoredBox(color: Colors.black), controls],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final viewport = tester.widget<PlayerViewportView>(
+          find.byType(PlayerViewportView),
+        );
+        expect(viewport.videoFit, mode.boxFit, reason: 'mode=${mode.name}');
+        expect(
+          viewport.videoAlignment,
+          mode.alignment,
+          reason: 'mode=${mode.name}',
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+        store.dispose();
+      }
+    });
+  });
 }
 
 class _TestJsService extends JsSourceService {
@@ -2278,4 +2428,65 @@ class _ActiveDownloadRepo extends AppRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Issue25PreloadRepo extends AppRepository {
+  _Issue25PreloadRepo(this.url);
+  final String url;
+
+  @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
+  Future<PlaybackPlan> resolve(
+    Drama drama,
+    Episode episode, {
+    int quality = 0,
+  }) async => PlaybackPlan(url: url, session: 's_${episode.number}');
+
+  @override
+  Future<PlaybackPlan?> preload(
+    Drama drama,
+    Episode episode, {
+    int quality = 0,
+    bool online = false,
+  }) async => PlaybackPlan(url: url, session: 'pre_${episode.number}');
+
+  @override
+  Future<void> release(String session) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Issue25DirectHttpOverrides extends HttpOverrides {}
+
+class _Issue25ScalePlayer extends LunaExoPlayer {
+  @override
+  Future<void> open(Playable media, {bool play = true}) async {
+    state = state.copyWith(
+      playing: play,
+      duration: const Duration(minutes: 2),
+      width: 1080,
+      height: 1920,
+    );
+  }
+
+  @override
+  Future<void> play() async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> seek(Duration position) async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> setRate(double rate) async {}
+
+  @override
+  Future<void> dispose() async {}
 }

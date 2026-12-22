@@ -173,8 +173,32 @@ class LunaExoPlayer implements Player {
   int _consecutiveZeroSizeTicks = 0;
   int _bufferingEventsCount = 0;
   PlaybackDecoderMode _decoderMode = PlaybackDecoderMode.hardware;
+  int _bufferSizeMb = defaultPlaybackBufferSizeMb;
+  int _cacheDurationSecs = defaultPlaybackCacheDurationSecs;
   Media? _currentMedia;
   bool _currentPlay = true;
+
+  void setBufferConfig({
+    required int bufferSizeMb,
+    required int cacheDurationSecs,
+  }) {
+    _bufferSizeMb = bufferSizeMb.clamp(4, 256);
+    _cacheDurationSecs = cacheDurationSecs.clamp(4, 300);
+    final backend = _streamPlayer?.platform;
+    if (backend is NativePlayer) {
+      final backBytes = (_bufferSizeMb ~/ 4).clamp(2, 64) * 1024 * 1024;
+      unawaited(
+        backend.setProperty('demuxer-readahead-secs', '$_cacheDurationSecs'),
+      );
+      unawaited(
+        backend.setProperty(
+          'demuxer-max-bytes',
+          '${_bufferSizeMb * 1024 * 1024}',
+        ),
+      );
+      unawaited(backend.setProperty('demuxer-max-back-bytes', '$backBytes'));
+    }
+  }
 
   VideoPlayerController? _prewarmedController;
   String? _prewarmedKey;
@@ -775,8 +799,8 @@ class LunaExoPlayer implements Player {
       if (_disposed || expectedGen != _openGeneration) return;
       MediaKit.ensureInitialized();
       native = MpvLifecycleGuard.createPlayer(
-        configuration: const PlayerConfiguration(
-          bufferSize: 32 * 1024 * 1024,
+        configuration: PlayerConfiguration(
+          bufferSize: _bufferSizeMb * 1024 * 1024,
           logLevel: MPVLogLevel.error,
         ),
       );
@@ -837,15 +861,16 @@ class LunaExoPlayer implements Player {
           await backend.setProperty('video-sync', 'audio');
           await backend.setProperty('vd-lavc-fast', 'yes');
           await backend.setProperty('vd-lavc-threads', '4');
-          await backend.setProperty('demuxer-readahead-secs', '20');
+          final backBytes = (_bufferSizeMb ~/ 4).clamp(2, 64) * 1024 * 1024;
+          await backend.setProperty(
+            'demuxer-readahead-secs',
+            '$_cacheDurationSecs',
+          );
           await backend.setProperty(
             'demuxer-max-bytes',
-            '${32 * 1024 * 1024}',
+            '${_bufferSizeMb * 1024 * 1024}',
           );
-          await backend.setProperty(
-            'demuxer-max-back-bytes',
-            '${8 * 1024 * 1024}',
-          );
+          await backend.setProperty('demuxer-max-back-bytes', '$backBytes');
           await backend.setProperty('scale', 'bilinear');
           await backend.setProperty('cscale', 'bilinear');
           await backend.setProperty('dscale', 'bilinear');
