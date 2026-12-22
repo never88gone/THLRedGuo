@@ -2,7 +2,7 @@ PODS:
   - Alamofire (5.12.2)
   - Kingfisher (8.16.0)
   - SwiftUIIntrospect (26.0.0)
-  - THLRedLookFramework (0.0.3):
+  - THLRedLookFramework (0.0.4):
     - Alamofire
     - Kingfisher
     - SwiftUIIntrospect
@@ -35,7 +35,7 @@ SPEC CHECKSUMS:
   Alamofire: c5f37d8f438dc1d7fd3ff767f2f80fd01ca381d7
   Kingfisher: b329a33a08cbdc616d53629d08b4eef8eacd865a
   SwiftUIIntrospect: 74b21afe4589aa3979192844ac1cbba381712e61
-  THLRedLookFramework: 4427f1d8c93e6ad98fe1a363811bbf807487cd55
+  THLRedLookFramework: 1a33e055a8c9049989c978682ea779a34dd98503
   THLTVTopShelf: b7f72a37fb62c20ff0437a0a7baaca8068fc0792
 
 PODFILE CHECKSUM: cdb47770a679c4e0403b01633769779f889b6321

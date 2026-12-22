@@ -257,9 +257,6 @@ final class JSPolyfillService {
             return false
         }
         let configuration = THLRedLookSDK.configuration
-        guard configuration.signingConfigProvider != nil else {
-            return false
-        }
         guard !configuration.trustedHongguoScriptSHA256s.isEmpty else {
             return false
         }

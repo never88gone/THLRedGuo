@@ -939,6 +939,15 @@ final class SourceAliasAndSigningTests: XCTestCase {
 
         THLRedLookSDK.configure(
             THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: [validHash]
+            )
+        )
+        XCTAssertTrue(JSPolyfillService.isTrustedHongguoSource(sourceId: "hongguo", script: templateScript))
+        XCTAssertTrue(JSPolyfillService.isTrustedHongguoSource(sourceId: "__official_account", script: templateScript))
+        XCTAssertFalse(JSPolyfillService.isTrustedHongguoSource(sourceId: "thirdparty", script: templateScript))
+
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
                 trustedHongguoScriptSHA256s: [validHash],
                 signingConfigProvider: { (id: "synthetic-id", material: "synthetic-material") }
             )
