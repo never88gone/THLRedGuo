@@ -586,6 +586,13 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
   }
 
+  void _handleDesktopHover() {
+    if (!_controlsVisible) {
+      setState(() => _controlsVisible = true);
+    }
+    _startHideControlsTimer();
+  }
+
   void _scheduleSystemUi({bool force = false}) {
     if (_isDesktopHost || AppDevice.isMacOSHostedDevice) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -635,6 +642,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     _rotating = true;
     setState(() {
       _isFullScreen = target;
+      _controlsVisible = true;
       if (_isDesktopHost) {
         _enteredDesktopFullScreen = target;
       }
@@ -1006,7 +1014,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         ),
       ),
     );
-    return Stack(
+    final stack = Stack(
       fit: StackFit.expand,
       children: [
         _buildGestureSurface(context),
@@ -1016,6 +1024,11 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           _buildFeedbackBanner(interactions),
         ],
       ],
+    );
+    if (!_isDesktopHost) return stack;
+    return MouseRegion(
+      onHover: (_) => _handleDesktopHover(),
+      child: stack,
     );
   }
 

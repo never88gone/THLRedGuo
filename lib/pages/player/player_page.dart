@@ -3630,6 +3630,7 @@ class PlayerScreenState extends State<PlayerScreen>
       videoAlignment: scaleMode.alignment,
       television: _television,
       fullscreen: _showFullscreen,
+      showTopBar: _mobile || _showFullscreen,
       pictureInPictureVisible: _pictureInPictureVisible,
       mobile: _mobile,
       detail: _detail,

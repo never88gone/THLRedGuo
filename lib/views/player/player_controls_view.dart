@@ -58,6 +58,7 @@ class PlayerControls extends StatefulWidget {
     this.onToggleBackgroundAudio,
     this.episodeTransition = true,
     this.switchingEpisode = false,
+    this.showTopBar = true,
   });
 
   final Player player;
@@ -101,6 +102,7 @@ class PlayerControls extends StatefulWidget {
   final VoidCallback? onToggleBackgroundAudio;
   final bool episodeTransition;
   final bool switchingEpisode;
+  final bool showTopBar;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
@@ -155,9 +157,15 @@ class _PlayerControlsState extends State<PlayerControls> {
     }
     if (widget.enabled != oldWidget.enabled ||
         widget.panelOpen != oldWidget.panelOpen ||
-        widget.fullscreen != oldWidget.fullscreen) {
+        widget.fullscreen != oldWidget.fullscreen ||
+        widget.desktopFullscreen != oldWidget.desktopFullscreen) {
       _seekValue = null;
-      if (widget.enabled && !oldWidget.enabled) {
+      if (widget.fullscreen != oldWidget.fullscreen ||
+          widget.desktopFullscreen != oldWidget.desktopFullscreen) {
+        if (widget.enabled) {
+          _show();
+        }
+      } else if (widget.enabled && !oldWidget.enabled) {
         if (widget.showOnPlaybackReady) {
           _show();
         } else {
@@ -247,6 +255,15 @@ class _PlayerControlsState extends State<PlayerControls> {
     }
   }
 
+  void _handleDesktopHover() {
+    if (!widget.enabled && !widget.fullscreen) return;
+    if (!_visible) {
+      _show();
+    } else {
+      _scheduleHide();
+    }
+  }
+
   Future<void> _panel(Future<void> Function() open) async {
     _hideTimer?.cancel();
     widget.interactions.cancel();
@@ -272,8 +289,12 @@ class _PlayerControlsState extends State<PlayerControls> {
     return Focus(
       autofocus: false,
       canRequestFocus: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
+      child: MouseRegion(
+        onHover: AppLayout.isDesktop(context)
+            ? (_) => _handleDesktopHover()
+            : null,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
           final compact = widget.swipeEnabled && !widget.fullscreen;
           return Stack(
             fit: StackFit.expand,
@@ -360,17 +381,22 @@ class _PlayerControlsState extends State<PlayerControls> {
                       ),
 
                       // 顶部导航栏
-                      PlayerTopBarView(
-                        title: widget.title,
-                        fullscreen: widget.fullscreen,
-                        compact: compact,
-                        onBack: widget.onBack,
-                        onFullscreen: widget.onFullscreen,
-                        casting: widget.casting,
-                        onCast: widget.onCast != null
-                            ? () => _panel(widget.onCast!)
-                            : null,
-                      ),
+                      if (widget.showTopBar)
+                        PlayerTopBarView(
+                          title: widget.title,
+                          fullscreen: widget.fullscreen,
+                          compact: compact,
+                          onBack: widget.onBack,
+                          onFullscreen:
+                              widget.desktopFullscreen &&
+                                      widget.onDesktopFullscreen != null
+                                  ? widget.onDesktopFullscreen!
+                                  : widget.onFullscreen,
+                          casting: widget.casting,
+                          onCast: widget.onCast != null
+                              ? () => _panel(widget.onCast!)
+                              : null,
+                        ),
 
                       // 中央大播放/切集控制
                       if (widget.enabled)
@@ -494,6 +520,7 @@ class _PlayerControlsState extends State<PlayerControls> {
             ],
           );
         },
+      ),
       ),
     );
   }

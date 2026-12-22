@@ -114,6 +114,7 @@ class PlayerViewportView extends StatelessWidget {
     this.switchingEpisode = false,
     this.switchingSlowHint = false,
     this.episodeSwipeEnabled = true,
+    this.showTopBar = true,
   });
 
   final double topPadding;
@@ -132,6 +133,7 @@ class PlayerViewportView extends StatelessWidget {
   final bool switchingEpisode;
   final bool switchingSlowHint;
   final bool episodeSwipeEnabled;
+  final bool showTopBar;
   final VoidCallback? onToggleBackgroundAudio;
   final VoidCallback? onComments;
   final Future<PlaybackTechnicalDiagnostics?> Function()? onFetchDiagnostics;
@@ -260,6 +262,7 @@ class PlayerViewportView extends StatelessWidget {
             enhancement: enhancementForUi,
             panelOpen: panelOpen,
             fullscreen: fullscreen,
+            showTopBar: showTopBar,
             showOnPlaybackReady: showControlsOnPlaybackReady,
             title: title,
             onTogglePlayback: onTogglePlayback,
@@ -553,7 +556,10 @@ class PlayerViewportView extends StatelessWidget {
                       children: [
                         IconButton(
                           tooltip: '退出全屏',
-                          onPressed: onRotate,
+                          onPressed:
+                              desktopFullscreen && onDesktopFullscreen != null
+                                  ? onDesktopFullscreen
+                                  : onRotate,
                           icon: const Icon(Icons.arrow_back_rounded),
                         ),
                         const Spacer(),
