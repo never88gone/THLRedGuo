@@ -30,6 +30,7 @@ class PlaybackPreloader extends ChangeNotifier {
   PlaybackPlan? _ready;
   String? _identity;
   Timer? _delay;
+  Completer<PlaybackPlan?>? _inFlight;
   DateTime _expires = DateTime(2000), _retryAt = DateTime(2000);
   int _generation = 0;
   bool _closed = false, loading = false;
@@ -49,7 +50,7 @@ class PlaybackPreloader extends ChangeNotifier {
           : '下一集播放地址已准备';
     }
     if (loading || _delay != null) return '正在准备下一集';
-    return error.isNotEmpty ? '下一集预加载暂不可用，切集时会重新获取' : '播放后段提前准备下一集';
+    return error.isNotEmpty ? '下一集预加载暂不可用，切集时会重新获取' : '播放中提前准备下一集';
   }
 
   String _key(Drama drama, Episode episode, int quality, bool online) =>
@@ -130,6 +131,8 @@ class PlaybackPreloader extends ChangeNotifier {
     final ticket = _generation;
     _delay = Timer(const Duration(milliseconds: 50), () async {
       _delay = null;
+      final inFlight = Completer<PlaybackPlan?>();
+      _inFlight = inFlight;
       loading = true;
       notifyListeners();
       try {
@@ -141,6 +144,7 @@ class PlaybackPreloader extends ChangeNotifier {
         );
         if (_closed || ticket != _generation) {
           if (plan != null) await repository.release(plan.session);
+          if (!inFlight.isCompleted) inFlight.complete(null);
           return;
         }
         if (plan == null || plan.url.isEmpty) throw AppFailure('未取得预加载结果');
@@ -160,19 +164,54 @@ class PlaybackPreloader extends ChangeNotifier {
         _ready = plan;
         _expires = expires;
         error = '';
+        if (!inFlight.isCompleted) inFlight.complete(plan);
         unawaited(_warmupStream(plan));
       } catch (failure) {
+        if (!inFlight.isCompleted) inFlight.complete(null);
         if (_closed || ticket != _generation) return;
         error = failure.toString();
         _retryAt = _now().add(const Duration(seconds: 15));
       } finally {
         if (!_closed && ticket == _generation) {
+          if (identical(_inFlight, inFlight)) {
+            _inFlight = null;
+          }
           loading = false;
           notifyListeners();
         }
       }
     });
     notifyListeners();
+  }
+
+  bool matchesTarget(
+    Drama drama,
+    Episode episode, {
+    int quality = 0,
+    bool online = false,
+  }) => _identity == _key(drama, episode, quality, online);
+
+  Future<PlaybackPlan?> takePending(
+    Drama drama,
+    Episode episode, {
+    int quality = 0,
+    bool online = false,
+  }) async {
+    final target = _key(drama, episode, quality, online);
+    final inFlight = _inFlight;
+    if (_identity != target || !loading || inFlight == null) {
+      clear();
+      return null;
+    }
+    final plan = await inFlight.future;
+    if (_closed || _identity != target || plan == null) {
+      return null;
+    }
+    if (identical(_ready, plan)) {
+      _ready = null;
+    }
+    clear();
+    return plan;
   }
 
   PlaybackPlan? take(
@@ -200,6 +239,11 @@ class PlaybackPreloader extends ChangeNotifier {
 
   void clear() {
     _generation++;
+    final pending = _inFlight;
+    _inFlight = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(null);
+    }
     if (loading) {
       unawaited(repository.cancelPreload().catchError((Object _) {}));
     }

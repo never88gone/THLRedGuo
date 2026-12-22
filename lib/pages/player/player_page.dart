@@ -363,7 +363,7 @@ class PlayerScreenState extends State<PlayerScreen>
         final next = _index + direction;
         if (next < 0) return '已经是第一集';
         if (next >= _detail.episodes.length) return '已经是最后一集';
-        unawaited(_play(next, preserveHint: true));
+        unawaited(_play(next, preserveHint: true, showControlsOnReady: false));
         return direction < 0
             ? '上一集 · 第 ${_detail.episodes[next].number} 集'
             : '下一集 · 第 ${_detail.episodes[next].number} 集';
@@ -1479,7 +1479,7 @@ class PlayerScreenState extends State<PlayerScreen>
   void _syncPreload() {
     if (_closed) return;
     final now = DateTime.now();
-    if (now.difference(_lastPreloadCheck).inMilliseconds < 800) return;
+    if (now.difference(_lastPreloadCheck).inMilliseconds < 500) return;
     _lastPreloadCheck = now;
     if (!_preloadEnabled ||
         !_foreground ||
@@ -1499,19 +1499,12 @@ class PlayerScreenState extends State<PlayerScreen>
       _preloader.pause();
       return;
     }
-    final speed = _speed.isFinite && _speed > 0 ? _speed.clamp(0.25, 4) : 1;
-    final remaining = state.duration - state.position;
-    final shouldMediumPrepare =
+    final shouldImmediatePrepare =
         state.duration > Duration.zero &&
-        remaining > Duration.zero &&
-        remaining.inMilliseconds / speed <= 25000 &&
-        state.position >= const Duration(milliseconds: 500);
-    final shouldShortPrepare =
-        state.duration > Duration.zero &&
-        state.duration <= const Duration(seconds: 90) &&
-        state.position.inMilliseconds * 2 >= state.duration.inMilliseconds;
-    if (!shouldShortPrepare &&
-        !shouldMediumPrepare &&
+        (state.position >= const Duration(milliseconds: 1200) ||
+            (state.duration <= const Duration(seconds: 3) &&
+                state.position >= const Duration(milliseconds: 400)));
+    if (!shouldImmediatePrepare &&
         !PlaybackPreloader.shouldPrepare(
           duration: state.duration,
           position: state.position,
@@ -1540,7 +1533,6 @@ class PlayerScreenState extends State<PlayerScreen>
     final exo = _player;
     final ready = _preloader.readyPlan;
     if (ready != null &&
-        !ready.local &&
         ready.decryptionKey.isEmpty &&
         ready.url.isNotEmpty &&
         _decoderMode == PlaybackDecoderMode.hardware &&
@@ -1934,7 +1926,7 @@ class PlayerScreenState extends State<PlayerScreen>
       );
       final image = await boundary
           .toImage(pixelRatio: dpr)
-          .timeout(const Duration(milliseconds: 120));
+          .timeout(const Duration(milliseconds: 70));
       if (_closed || !mounted) {
         image.dispose();
         return;
@@ -1990,6 +1982,7 @@ class PlayerScreenState extends State<PlayerScreen>
   void _finishEpisodeSwitchLoading() {
     _switchingHintTimer?.cancel();
     if (!mounted || _closed) return;
+    _lastPreloadCheck = DateTime.fromMillisecondsSinceEpoch(0);
     setState(() {
       _loading = false;
       _switchingEpisode = false;
@@ -2001,6 +1994,7 @@ class PlayerScreenState extends State<PlayerScreen>
   Future<void> _waitForNextFrameReady(
     int ticket, {
     bool startPlaybackAfterReady = false,
+    bool fastSwitch = false,
   }) async {
     if (_closed ||
         !mounted ||
@@ -2033,9 +2027,9 @@ class PlayerScreenState extends State<PlayerScreen>
       late final StreamSubscription<VideoParams> paramSub;
       void check() {
         if (ready.isCompleted) return;
-        if (!_player.state.buffering &&
-            (_player.state.width ?? 0) > 0 &&
-            _player.state.duration > Duration.zero) {
+        final hasDimensions =
+            (_player.state.width ?? 0) > 0 && _player.state.duration > Duration.zero;
+        if (hasDimensions && (fastSwitch || !_player.state.buffering)) {
           ready.complete();
         }
       }
@@ -2044,7 +2038,7 @@ class PlayerScreenState extends State<PlayerScreen>
       paramSub = _player.stream.videoParams.listen((_) => check());
       check();
       await ready.future.timeout(
-        const Duration(milliseconds: 700),
+        Duration(milliseconds: fastSwitch ? 280 : 700),
         onTimeout: () {},
       );
       await bufSub.cancel();
@@ -2064,7 +2058,7 @@ class PlayerScreenState extends State<PlayerScreen>
         });
         await _player.play();
         await advanced.future.timeout(
-          const Duration(milliseconds: 350),
+          Duration(milliseconds: fastSwitch ? 150 : 350),
           onTimeout: () {},
         );
         await posSub.cancel();
@@ -2128,17 +2122,40 @@ class PlayerScreenState extends State<PlayerScreen>
         (recoveryAction != null &&
             (_recovery.cacheAttempted ||
                 (_plan?.decryptionKey.isNotEmpty ?? false)));
+    final targetEpisode = _detail.episodes[index];
+    final canPreloadLookup =
+        recoveryAction == null && _preloadEnabled && !widget.localOnly;
+    final hasInFlightPreload =
+        handoffPlan == null &&
+        canPreloadLookup &&
+        _preloader.loading &&
+        _preloader.matchesTarget(
+          _detail.drama,
+          targetEpisode,
+          quality: _requestedQuality,
+          online: _forceOnline,
+        );
     final warmed =
         handoffPlan ??
-        (recoveryAction == null && _preloadEnabled && !widget.localOnly
+        (!hasInFlightPreload && canPreloadLookup
             ? _preloader.take(
                 _detail.drama,
-                _detail.episodes[index],
+                targetEpisode,
                 quality: _requestedQuality,
                 online: _forceOnline,
               )
             : null);
-    _preloader.clear();
+    final Future<PlaybackPlan?>? pendingPreload = hasInFlightPreload
+        ? _preloader.takePending(
+            _detail.drama,
+            targetEpisode,
+            quality: _requestedQuality,
+            online: _forceOnline,
+          )
+        : null;
+    if (!hasInFlightPreload) {
+      _preloader.clear();
+    }
     final isEpisodeSwitch =
         recoveryAction == null && (_openedIndex >= 0 || _plan != null);
     final isAutoAdvance =
@@ -2180,8 +2197,11 @@ class PlayerScreenState extends State<PlayerScreen>
     _resumePosition = position;
     final effectiveShowControls =
         showControlsOnReady ??
-        (!_preferences.quietEpisodeAdvance ||
-            (!_television && !_showFullscreen));
+        (!isEpisodeSwitch ||
+            !_preferences.quietEpisodeAdvance ||
+            (!_television &&
+                !_showFullscreen &&
+                !_isImmersivePhoneLandscapeVideo));
     _showControlsOnPlaybackReady = effectiveShowControls;
     final isSeamlessAdvance =
         !effectiveShowControls &&
@@ -2209,7 +2229,9 @@ class PlayerScreenState extends State<PlayerScreen>
         _ => '正在准备播放',
       };
     });
-    if (isEpisodeSwitch) {
+    if (isEpisodeSwitch &&
+        warmed == null &&
+        showControlsOnReady != false) {
       _switchingHintTimer = Timer(const Duration(milliseconds: 650), () {
         if (mounted && !_closed && ticket == _generation && _switchingEpisode) {
           setState(() => _switchingSlowHint = true);
@@ -2281,13 +2303,21 @@ class PlayerScreenState extends State<PlayerScreen>
             )
           : warmed != null
           ? await _loader.use(warmed)
-          : await _loader.load(
-              _detail.drama,
-              _detail.episodes[index],
-              quality: _requestedQuality,
-              localOnly: widget.localOnly,
-              online: _forceOnline,
-            );
+          : await (() async {
+              final preloaded =
+                  pendingPreload != null ? await pendingPreload : null;
+              if (_closed || ticket != _generation) return null;
+              if (preloaded != null) {
+                return _loader.use(preloaded);
+              }
+              return _loader.load(
+                _detail.drama,
+                _detail.episodes[index],
+                quality: _requestedQuality,
+                localOnly: widget.localOnly,
+                online: _forceOnline,
+              );
+            })();
       if (prepared == null) {
         return;
       }
@@ -2370,7 +2400,10 @@ class PlayerScreenState extends State<PlayerScreen>
           prepared,
           forceCache: forceEncryptedCache,
           progress: (value) {
-            if (mounted && !_closed && ticket == _generation) {
+            if (mounted &&
+                !_closed &&
+                ticket == _generation &&
+                !isEpisodeSwitch) {
               setState(() {
                 _loading = true;
                 _loadingMessage = '正在准备视频 ${(value * 100).round()}%';
@@ -2516,6 +2549,7 @@ class PlayerScreenState extends State<PlayerScreen>
         await _waitForNextFrameReady(
           ticket,
           startPlaybackAfterReady: deferPlayForFrame,
+          fastSwitch: isEpisodeSwitch && (warmed != null || showControlsOnReady == false),
         );
         if (mounted && !_closed && ticket == _generation) {
           _finishEpisodeSwitchLoading();

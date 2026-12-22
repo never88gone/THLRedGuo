@@ -68,7 +68,6 @@ class PlayerInteractions extends ChangeNotifier {
   final Set<int> _pointers = {};
   int? _pointer;
   Offset? _origin;
-  Offset? _lastPosition;
   Duration _started = Duration.zero;
   double _swipeThreshold = 70;
   bool _swipeEnabled = false;
@@ -82,7 +81,7 @@ class PlayerInteractions extends ChangeNotifier {
   bool _disposed = false;
   double _unmutedVolume = 100;
   String _feedback = '';
-  DateTime _ignoreTapUntil = DateTime(2000);
+  bool _suppressNextTap = false;
   SwipeAction _swipeAction = SwipeAction.none;
   GestureHudState _hudState = const GestureHudState();
   double _brightness = 0.5;
@@ -111,7 +110,7 @@ class PlayerInteractions extends ChangeNotifier {
   }
   String get feedback => _feedback;
   bool get boosting => _boosting;
-  bool get suppressTap => DateTime.now().isBefore(_ignoreTapUntil);
+  bool get suppressTap => _suppressNextTap || _cancelUntilRelease;
   Future<void> get pendingRates => _rates;
 
   void hint(String message, {bool persistent = false}) {
@@ -155,6 +154,7 @@ class PlayerInteractions extends ChangeNotifier {
       }
       _boosting = true;
       _held = true;
+      _suppressNextTap = true;
       unawaited(_setRate(3));
       hint('3 倍速 · 松开恢复', persistent: true);
     });
@@ -179,11 +179,10 @@ class PlayerInteractions extends ChangeNotifier {
     if (_disposed) return;
     if (_pointers.isNotEmpty) {
       _cancelUntilRelease = true;
-      _ignoreTapUntil = DateTime.now().add(const Duration(milliseconds: 600));
+      _suppressNextTap = true;
     }
     _pointer = null;
     _origin = null;
-    _lastPosition = null;
     _endHold(silent: true);
     if (clearHint) hint('');
   }
@@ -203,15 +202,16 @@ class PlayerInteractions extends ChangeNotifier {
     }
     if (!available() || event.buttons != kPrimaryButton) return;
     _pointer = event.pointer;
-    _origin = _lastPosition = event.localPosition;
+    _origin = event.localPosition;
     _started = event.timeStamp;
     _swipeEnabled = swipeEnabled && event.kind == PointerDeviceKind.touch;
     _episodeSwipeEnabled = episodeSwipeEnabled;
     _horizontalSeekOnly = !_swipeEnabled && allowMouseSeek;
-    _swipeThreshold = math.max(30, math.min(80, height * .08));
+    _swipeThreshold = math.max(28, math.min(64, height * .065));
     _viewHeight = height;
     _viewWidth = width;
     _moved = _held = false;
+    _suppressNextTap = false;
     _swipeAction = SwipeAction.none;
     _initialPosition = player.state.position;
     _targetPosition = _initialPosition;
@@ -222,10 +222,10 @@ class PlayerInteractions extends ChangeNotifier {
 
   void pointerMove(PointerMoveEvent event) {
     if (_pointer != event.pointer || _origin == null) return;
-    _lastPosition = event.localPosition;
     final diff = event.localPosition - _origin!;
-    if (diff.distance > 12) {
+    if (diff.distance > 8) {
       _moved = true;
+      _suppressNextTap = true;
       _endHold();
     }
     if ((!_swipeEnabled && !_horizontalSeekOnly) || !_moved || _viewHeight <= 0) {
@@ -235,7 +235,7 @@ class PlayerInteractions extends ChangeNotifier {
     final dx = event.localPosition.dx - _origin!.dx;
     final dy = _origin!.dy - event.localPosition.dy; // 向上滑动为正，向下滑动为负
 
-    if (_swipeAction == SwipeAction.none) {
+    if (_swipeAction == SwipeAction.none && diff.distance > 12) {
       if (dx.abs() > dy.abs() * 1.1) {
         _swipeAction = SwipeAction.seek;
         _initialPosition = player.state.position;
@@ -281,13 +281,27 @@ class PlayerInteractions extends ChangeNotifier {
   void pointerUp(PointerUpEvent event) {
     _pointers.remove(event.pointer);
     if (_cancelUntilRelease) {
-      _ignoreTapUntil = DateTime.now().add(const Duration(milliseconds: 600));
+      _suppressNextTap = true;
       if (_pointers.isEmpty) _cancelUntilRelease = false;
       return;
     }
     if (_pointer != event.pointer || _origin == null) return;
-    final delta = (_lastPosition ?? event.localPosition) - _origin!;
+    final delta = event.localPosition - _origin!;
+    if (!_moved && delta.distance > 8) {
+      _moved = true;
+      _endHold(silent: true);
+    }
     final isVertical = delta.dy.abs() >= _swipeThreshold && delta.dy.abs() > delta.dx.abs() * 1.5;
+    if (_swipeAction == SwipeAction.none &&
+        _swipeEnabled &&
+        _moved &&
+        isVertical) {
+      if (_viewWidth > 0 && _origin!.dx < _viewWidth * 0.35) {
+        _swipeAction = SwipeAction.brightness;
+      } else if (_episodeSwipeEnabled) {
+        _swipeAction = SwipeAction.episode;
+      }
+    }
 
     if (_swipeAction == SwipeAction.seek) {
       if (_moved &&
@@ -308,18 +322,20 @@ class PlayerInteractions extends ChangeNotifier {
       _scheduleDismissHud();
     }
 
-    if (_moved || _held) {
-      _ignoreTapUntil = DateTime.now().add(const Duration(milliseconds: 600));
+    if (_moved || _held || _swipeAction != SwipeAction.none || delta.distance > 8) {
+      _suppressNextTap = true;
     }
     _pointer = null;
     _origin = null;
+    _moved = false;
+    _swipeAction = SwipeAction.none;
     _endHold();
   }
 
   void pointerCancel(PointerCancelEvent event) {
     _pointers.remove(event.pointer);
     cancel();
-    _ignoreTapUntil = DateTime.now().add(const Duration(milliseconds: 600));
+    _suppressNextTap = true;
     if (_pointers.isEmpty) _cancelUntilRelease = false;
   }
 

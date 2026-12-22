@@ -145,7 +145,7 @@ class _PlayerControlsState extends State<PlayerControls> {
       widget.player.stream.playing.listen((playing) {
         if (!mounted || !widget.enabled) return;
         if (!playing) {
-          if (widget.showOnPlaybackReady) {
+          if (widget.showOnPlaybackReady && !widget.switchingEpisode) {
             _show();
           }
         } else {
@@ -335,10 +335,12 @@ class _PlayerControlsState extends State<PlayerControls> {
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
                     widget.onFocusSurface();
+                    if (widget.interactions.suppressTap) return;
                     _toggleVisibility();
                   },
                   onDoubleTap: () {
                     widget.onFocusSurface();
+                    if (widget.interactions.suppressTap) return;
                     widget.onTogglePlayback();
                     _show();
                   },

@@ -532,11 +532,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
     final player = _player as LunaExoPlayer;
     final duration = player.state.duration;
-    if (duration <= Duration.zero || position < const Duration(milliseconds: 500)) {
-      return;
-    }
-    final remaining = duration - position;
-    if (remaining > const Duration(seconds: 4)) {
+    if (duration <= Duration.zero || position < const Duration(milliseconds: 1200)) {
       return;
     }
     _prewarmedNextIndex = nextIndex;
