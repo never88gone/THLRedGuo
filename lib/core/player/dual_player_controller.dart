@@ -22,6 +22,7 @@ class PlayerSlot {
     this.ready = false,
     this.preparing = false,
     this.ownsPlanSession = false,
+    this.onDisposeExtra,
   });
 
   final int id;
@@ -33,6 +34,7 @@ class PlayerSlot {
   bool ready;
   bool preparing;
   bool ownsPlanSession;
+  Future<void> Function()? onDisposeExtra;
   bool disposed = false;
   bool sharedSingleton = false;
 }
@@ -366,6 +368,7 @@ class DualPlayerPool extends ChangeNotifier {
     required this.createRawPlayer,
     required this.createVideoController,
     this.configureNativePlayer,
+    this.prepareStandbyPlan,
     this.releaseSession,
     this.onActiveSlotChanged,
     this.deferTextureDispose = true,
@@ -381,6 +384,9 @@ class DualPlayerPool extends ChangeNotifier {
   final VideoController? Function(Player player) createVideoController;
   final Future<void> Function(Player player, PlaybackPlan plan)?
   configureNativePlayer;
+  final Future<({PlaybackPlan plan, Future<void> Function()? cleanup})>
+  Function(PlaybackPlan plan)?
+  prepareStandbyPlan;
   final Future<void> Function(String session)? releaseSession;
   final void Function(PlayerSlot activeSlot)? onActiveSlotChanged;
   final bool deferTextureDispose;
@@ -584,6 +590,17 @@ class DualPlayerPool extends ChangeNotifier {
 
     final future = () async {
       try {
+        var effectivePlan = plan;
+        if (prepareStandbyPlan != null) {
+          final prepared = await prepareStandbyPlan!(plan);
+          effectivePlan = prepared.plan;
+          candidate.onDisposeExtra = prepared.cleanup;
+          candidate.plan = effectivePlan;
+        }
+        if (_disposed || !_enabled || ticket != _standbyTicket) {
+          _discardCandidate(candidate);
+          return;
+        }
         final raw = candidate.player;
         if (raw is LunaExoPlayer) {
           raw.setMixWithOthers(true);
@@ -594,7 +611,7 @@ class DualPlayerPool extends ChangeNotifier {
           return;
         }
         if (configureNativePlayer != null) {
-          await configureNativePlayer!(raw, plan);
+          await configureNativePlayer!(raw, effectivePlan);
         }
         if (_disposed || !_enabled || ticket != _standbyTicket) {
           _discardCandidate(candidate);
@@ -602,9 +619,9 @@ class DualPlayerPool extends ChangeNotifier {
         }
         await raw.open(
           Media(
-            plan.url,
-            httpHeaders: plan.headers,
-            extras: {'decryptionKey': plan.decryptionKey},
+            effectivePlan.url,
+            httpHeaders: effectivePlan.headers,
+            extras: {'decryptionKey': effectivePlan.decryptionKey},
           ),
           play: false,
         );
@@ -977,6 +994,11 @@ class DualPlayerPool extends ChangeNotifier {
 
       if (sessionToRelease.isNotEmpty && releaseSession != null) {
         await releaseSession!(sessionToRelease).catchError((Object _) {});
+      }
+      final extraDispose = slot.onDisposeExtra;
+      slot.onDisposeExtra = null;
+      if (extraDispose != null) {
+        await extraDispose().catchError((Object _) {});
       }
     } finally {
       slot.disposed = true;

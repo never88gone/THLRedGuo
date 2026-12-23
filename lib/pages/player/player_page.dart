@@ -25,6 +25,7 @@ import 'package:THLRedLook/core/player/dual_player_controller.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
+import 'package:THLRedLook/core/player/ios_encrypted_stream.dart';
 import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
@@ -328,6 +329,7 @@ class PlayerScreenState extends State<PlayerScreen>
       createRawPlayer: _createRawPlayer,
       createVideoController: _createVideoController,
       configureNativePlayer: _configureNativePlayer,
+      prepareStandbyPlan: _prepareStandbyPlan,
       releaseSession: (session) => widget.repository.release(session),
       onActiveSlotChanged: (slot) {
         _enhancement.rebind(player: slot.player, video: slot.video);
@@ -429,6 +431,7 @@ class PlayerScreenState extends State<PlayerScreen>
           final videoOutputFailed = PlaybackRecovery.videoOutputFailed(error);
           if (Platform.isAndroid && videoOutputFailed) {
             _encryptedVideoOutputFailed = true;
+            _decoderMode = PlaybackDecoderMode.compatible;
             final raw = _rawPlayer;
             if (raw is LunaExoPlayer) {
               raw.setDecoderMode(PlaybackDecoderMode.compatible);
@@ -1665,6 +1668,21 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<({PlaybackPlan plan, Future<void> Function()? cleanup})>
+  _prepareStandbyPlan(PlaybackPlan plan) async {
+    if (Platform.isIOS && !plan.local && plan.decryptionKey.isNotEmpty) {
+      final stream = IosEncryptedStream();
+      try {
+        final prepared = await stream.open(plan);
+        return (plan: prepared, cleanup: stream.close);
+      } catch (_) {
+        await stream.close().catchError((Object _) {});
+        rethrow;
+      }
+    }
+    return (plan: plan, cleanup: null);
+  }
+
   void _syncPrewarmedPlayer() {
     if (_closed ||
         !_preloadEnabled ||
@@ -1678,13 +1696,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (ready == null || ready.url.isEmpty) {
       return;
     }
-    final mobileEncrypted =
-        (Platform.isAndroid || Platform.isIOS) &&
-        ready.decryptionKey.isNotEmpty;
-    if (_dualPlayerSwitch &&
-        !widget.feed &&
-        _dualPool.canUseDualSlots &&
-        !mobileEncrypted) {
+    if (_dualPlayerSwitch && !widget.feed && _dualPool.canUseDualSlots) {
       unawaited(
         _dualPool.prepareStandby(
           episodeIndex: _index + 1,

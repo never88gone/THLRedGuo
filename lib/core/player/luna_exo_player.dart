@@ -756,7 +756,18 @@ class LunaExoPlayer implements Player {
           return;
         }
         if (PlaybackRecovery.videoOutputFailed(log.text)) {
-          _safeAdd(stream.errorController, log.text);
+          Future<void>.delayed(const Duration(milliseconds: 450), () {
+            if (_disposed ||
+                generation != _openGeneration ||
+                !identical(native, _streamPlayer)) {
+              return;
+            }
+            if ((native.state.width ?? 0) > 0 &&
+                (native.state.height ?? 0) > 0) {
+              return;
+            }
+            _safeAdd(stream.errorController, log.text);
+          });
         }
       }),
     );
