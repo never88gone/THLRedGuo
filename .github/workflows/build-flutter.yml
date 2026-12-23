@@ -359,7 +359,7 @@ jobs:
     if: >-
       inputs.target_platform == 'macos' || inputs.target_platform == 'desktop' ||
       ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
