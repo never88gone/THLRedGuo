@@ -33,11 +33,14 @@ public struct TVPlayerTopInfoBar: View {
                         .font(.title3)
                         .bold()
                         .foregroundColor(TVTheme.textPrimary)
+                        .lineLimit(1)
                     Text(episodeText)
                         .accessibilityIdentifier("player.episode")
                         .font(.subheadline)
                         .foregroundColor(TVTheme.textSecondary)
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: 740, alignment: .leading)
                 Spacer()
             }
             .padding(.horizontal, 56)

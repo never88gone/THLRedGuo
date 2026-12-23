@@ -98,6 +98,7 @@ public struct TVPlayerView: View {
             }
 
             toastOverlayView
+            playerClockOverlayView
             quickSeekOverlayView
 
             if viewModel.shouldShowWakeArea(isInteractive: isInteractive, isShowingInPiP: isShowingThisDramaInPiP) {
@@ -306,6 +307,25 @@ public struct TVPlayerView: View {
             }
             .transition(.move(edge: .top).combined(with: .opacity))
             .zIndex(150)
+        }
+    }
+
+    public static func shouldDisplayPlayerClock(
+        showPlayerClock: Bool,
+        isShowingInPiP: Bool
+    ) -> Bool {
+        showPlayerClock && !isShowingInPiP
+    }
+
+    @ViewBuilder
+    private var playerClockOverlayView: some View {
+        if Self.shouldDisplayPlayerClock(
+            showPlayerClock: store.showPlayerClock,
+            isShowingInPiP: isShowingThisDramaInPiP
+        ) {
+            TVPlayerClockOverlay()
+                .opacity(viewModel.toastMessage == nil ? 1 : 0)
+                .zIndex(120)
         }
     }
 

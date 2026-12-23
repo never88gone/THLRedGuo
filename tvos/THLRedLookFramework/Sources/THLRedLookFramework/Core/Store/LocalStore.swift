@@ -114,6 +114,12 @@ public final class LocalStore: ObservableObject {
             defaults.set(appearanceMode.rawValue, forKey: appearanceModeKey)
         }
     }
+    @Published public var showPlayerClock: Bool = false {
+        didSet {
+            guard showPlayerClock != oldValue else { return }
+            defaults.set(showPlayerClock, forKey: showPlayerClockKey)
+        }
+    }
     @Published public var unlockedSources: Bool = false
     @Published public var resourceSettings: ResourceSettings = ResourceSettings()
     #if THL_APPSTORE_NO_BUILTIN_SOURCE
@@ -135,6 +141,7 @@ public final class LocalStore: ObservableObject {
     private let defaultPlaybackRateKey = "thl_tv_default_playback_rate"
     private let remoteTouchBehaviorKey = "thl_tv_remote_touch_behavior"
     private let appearanceModeKey = "thl_tv_appearance_mode"
+    private let showPlayerClockKey = "thl_tv_show_player_clock"
     private let historyKey = "zgj_tv_history"
     private let followsKey = "zgj_tv_follows"
     private let followedDramasKey = "zgj_tv_followed_dramas"
@@ -227,6 +234,8 @@ public final class LocalStore: ObservableObject {
             appearanceMode = .system
         }
 
+        showPlayerClock = defaults.bool(forKey: showPlayerClockKey)
+
         if let data = defaults.data(forKey: historyKey),
            let list = try? JSONDecoder().decode([WatchEntry].self, from: data) {
             history = list
@@ -267,6 +276,10 @@ public final class LocalStore: ObservableObject {
 
     public func setAppearanceMode(_ mode: TVAppearanceMode) {
         appearanceMode = mode
+    }
+
+    public func setShowPlayerClock(_ enabled: Bool) {
+        showPlayerClock = enabled
     }
 
     public func unlockSources(password: String) -> Bool {

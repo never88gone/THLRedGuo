@@ -30,6 +30,7 @@ public struct SettingsPlaybackControlPanel: View {
             appearanceCardView
             rateCardView
             remoteTouchCardView
+            playerClockCardView
             tipsView
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -167,6 +168,11 @@ public struct SettingsPlaybackControlPanel: View {
         showNotice("外观色调已切换为「\(mode.title)」")
     }
 
+    private func selectPlayerClock(_ enabled: Bool) {
+        store.setShowPlayerClock(enabled)
+        showNotice(enabled ? "播放器顶部时钟已开启" : "播放器顶部时钟已关闭")
+    }
+
     private func showNotice(_ text: String) {
         withAnimation {
             noticeMessage = text
@@ -214,12 +220,54 @@ public struct SettingsPlaybackControlPanel: View {
         .cornerRadius(20)
     }
 
+    private var playerClockCardView: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                Text("播放器顶部时钟")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(TVColors.textPrimary)
+                Spacer()
+                Text("当前设置: \(store.showPlayerClock ? "已开启" : "已关闭")")
+                    .font(.system(size: 16))
+                    .foregroundColor(TVColors.textSecondary)
+            }
+
+            Text("开启后将在播放页面顶部中间常驻显示当前时间（HH:mm），无论控制条显示或隐藏均可随时查看，适合长时间观影时掌握时间。")
+                .font(.system(size: 16))
+                .foregroundColor(TVColors.textSecondary)
+
+            HStack(spacing: 16) {
+                TVButton(
+                    title: "关闭",
+                    icon: !store.showPlayerClock ? "checkmark" : nil,
+                    isProminent: !store.showPlayerClock,
+                    accessibilityID: "settings.playback.clock.off"
+                ) {
+                    selectPlayerClock(false)
+                }
+
+                TVButton(
+                    title: "开启",
+                    icon: store.showPlayerClock ? "checkmark" : nil,
+                    isProminent: store.showPlayerClock,
+                    accessibilityID: "settings.playback.clock.on"
+                ) {
+                    selectPlayerClock(true)
+                }
+            }
+        }
+        .padding(24)
+        .background(TVColors.surfaceCard)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
+        .cornerRadius(20)
+    }
+
     private var tipsView: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("使用说明")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
-            Text("• 全场景生效：无论是从首页分类选剧、搜索结果、排行榜，还是离线下载列表中点击播放，均自动以您设置的默认速率起播。\n• 临时调速：播放中仍可随时按遥控器向下呼出倍速抽屉临时切换速率，不影响全局默认偏好。\n• 轻触控制区：隐藏控制栏时轻触遥控器中心触控区可按此设定呼出控制栏或调整进度；物理按下 Select 键始终呼出完整控制栏。")
+            Text("• 全场景生效：无论是从首页分类选剧、搜索结果、排行榜，还是离线下载列表中点击播放，均自动以您设置的默认速率起播。\n• 临时调速：播放中仍可随时按遥控器向下呼出倍速抽屉临时切换速率，不影响全局默认偏好。\n• 轻触控制区：隐藏控制栏时轻触遥控器中心触控区可按此设定呼出控制栏或调整进度；物理按下 Select 键始终呼出完整控制栏。\n• 播放器顶部时钟：默认关闭；开启后在所有视频播放界面顶部中间常驻显示当前时间（HH:mm），无需退出画面即可查看。")
                 .font(.system(size: 16))
                 .foregroundColor(TVColors.textSecondary)
                 .lineSpacing(6)

@@ -2439,3 +2439,90 @@ final class DrawerEventIsolationTests: XCTestCase {
         cleanHost.view.removeFromSuperview()
     }
 }
+
+@MainActor
+final class PlayerClockSettingsAndOverlayTests: XCTestCase {
+    func testShowPlayerClockPersistenceAndDefault() throws {
+        let suiteName = "PlayerClockSettings_\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = LocalStore(defaults: defaults, cloudUpload: { _ in })
+        XCTAssertFalse(store.showPlayerClock)
+
+        store.setShowPlayerClock(true)
+        XCTAssertTrue(store.showPlayerClock)
+
+        let reloadedEnabled = LocalStore(defaults: defaults, cloudUpload: { _ in })
+        XCTAssertTrue(reloadedEnabled.showPlayerClock)
+
+        reloadedEnabled.setShowPlayerClock(false)
+        let reloadedDisabled = LocalStore(defaults: defaults, cloudUpload: { _ in })
+        XCTAssertFalse(reloadedDisabled.showPlayerClock)
+    }
+
+    func testClockOverlayFormatsHourAndMinuteIn24HourFormat() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        let timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+        calendar.timeZone = timeZone
+
+        let morning = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 9, minute: 5, second: 42)))
+        let afternoon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 13, minute: 35, second: 8)))
+        let night = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 23, minute: 59, second: 59)))
+
+        XCTAssertEqual(TVPlayerClockOverlay.formattedTime(for: morning, timeZone: timeZone), "09:05")
+        XCTAssertEqual(TVPlayerClockOverlay.formattedTime(for: afternoon, timeZone: timeZone), "13:35")
+        XCTAssertEqual(TVPlayerClockOverlay.formattedTime(for: night, timeZone: timeZone), "23:59")
+    }
+
+    func testPlayerViewRendersClockOnlyWhenEnabledAcrossControlsVisibility() throws {
+        XCTAssertFalse(
+            TVPlayerView.shouldDisplayPlayerClock(showPlayerClock: false, isShowingInPiP: false),
+            "默认关闭时不显示播放器顶部时钟"
+        )
+        XCTAssertFalse(
+            TVPlayerView.shouldDisplayPlayerClock(showPlayerClock: true, isShowingInPiP: true),
+            "画中画替代界面下隐藏播放器顶部时钟"
+        )
+        XCTAssertTrue(
+            TVPlayerView.shouldDisplayPlayerClock(showPlayerClock: true, isShowingInPiP: false),
+            "开启选项后正常观影期间应显示播放器顶部时钟"
+        )
+
+        var calendar = Calendar(identifier: .gregorian)
+        let timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+        calendar.timeZone = timeZone
+        let sampleDate = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 13, minute: 52)))
+
+        let content = TVPlayerClockOverlay(fixedDate: sampleDate)
+            .frame(width: 1920, height: 1080)
+            .background(Color.black)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 1.0
+        let cgImage = try XCTUnwrap(renderer.cgImage)
+        let data = try XCTUnwrap(cgImage.dataProvider?.data)
+        let ptr = try XCTUnwrap(CFDataGetBytePtr(data))
+        let width = cgImage.width
+        let height = cgImage.height
+        let bytesPerRow = cgImage.bytesPerRow
+        let bytesPerPixel = max(4, cgImage.bitsPerPixel / 8)
+
+        func countBrightPixels(xRange: Range<Int>, yRange: Range<Int>) -> Int {
+            var count = 0
+            for y in yRange where y >= 0 && y < height {
+                for x in xRange where x >= 0 && x < width {
+                    let offset = y * bytesPerRow + x * bytesPerPixel
+                    if ptr[offset] > 180 && ptr[offset + 1] > 180 && ptr[offset + 2] > 180 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        let topCenterBright = countBrightPixels(xRange: (width / 2 - 160)..<(width / 2 + 160), yRange: 20..<140)
+        let centerScreenBright = countBrightPixels(xRange: (width / 2 - 160)..<(width / 2 + 160), yRange: 400..<700)
+        XCTAssertGreaterThan(topCenterBright, 80, "时钟文本必须渲染在顶部中间区域")
+        XCTAssertEqual(centerScreenBright, 0, "时钟不应出现在画面中央")
+    }
+}
