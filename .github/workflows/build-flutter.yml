@@ -142,6 +142,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - name: 构建 Android APK
         run: python .github/ci/build_android.py
+      - name: 阻止发布含签名参数的数据源
+        run: python .github/ci/check_release_source.py android
       - name: 校验 APK 签名证书
         if: steps.signing.outputs.release == 'true'
         shell: bash
@@ -345,6 +347,8 @@ jobs:
           for ipa in dist/ios/*.ipa; do
             python .github/ci/source_manifest.py verify-ios --ipa "$ipa"
           done
+      - name: 阻止发布含签名参数的数据源
+        run: python .github/ci/check_release_source.py ios
       - name: 上传 iOS 至 App Store Connect (TestFlight)
         if: inputs.upload_testflight || ((github.event_name == 'push' || inputs.publish_public) && github.ref != 'refs/heads/dev')
         env:

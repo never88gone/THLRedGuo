@@ -43,3 +43,21 @@ class FetchTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 fetch.install(b'other', path)
             self.assertEqual(path.read_bytes(), self.template)
+
+    def test_release_guard_rejects_prepared_or_duplicate_templates(self):
+        from check_release_source import verify_package
+        from zipfile import ZipFile
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'app.ipa'
+            with ZipFile(package, 'w') as archive:
+                archive.writestr('Payload/App.app/hongguo.js', self.template)
+            verify_package(package, digest(self.template))
+            with ZipFile(package, 'a') as archive:
+                archive.writestr('Payload/App.app/other/hongguo.js', self.template)
+            with self.assertRaises(ValueError):
+                verify_package(package, digest(self.template))
+            data = self.template.replace(TOKENS['material'].encode(), b'synthetic')
+            with ZipFile(package, 'w') as archive:
+                archive.writestr('Payload/App.app/hongguo.js', data)
+            with self.assertRaises(ValueError):
+                verify_package(package, digest(data))

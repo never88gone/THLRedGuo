@@ -99,6 +99,8 @@ jobs:
             python .github/ci/build_harmonyos.py --format hap
           fi
 
+      - name: 阻止发布含签名参数的数据源
+        run: python .github/ci/check_release_source.py harmonyos
       - name: 上传至华为 AGC 内部分发（仅内部/邀请测试）
         if: github.event_name == 'push' || inputs.publish_agc
         env:
