@@ -47,8 +47,8 @@ class PackagedSourceTests(unittest.TestCase):
                 archive.writestr(extra, b'synthetic unexpected source')
         return path
 
-    def test_checked_in_source_has_only_placeholders(self):
-        template = (Path(__file__).resolve().parents[2] / 'assets/sources/hongguo.js').read_text(encoding='utf-8')
+    def test_template_has_only_placeholders(self):
+        template = self.template.decode('utf-8')
         self.assertTrue(restore_template(template) == template, 'Expected an unsigned source template')
         for token in TOKENS.values():
             self.assertEqual(template.count(token), 1)

@@ -33,7 +33,7 @@ def write_bundle(bundle):
     metadata = {
         'id': 'hongguo', 'sha256': digest(data),
         'sourceVersion': version.group(1).decode() if version else '',
-        'sourceCommit': git_value('log', '-1', '--format=%h', '--', 'assets/sources/hongguo.js'),
+        'sourceCommit': git_value('log', '-1', '--format=%h', '--', '.github/ci/official-source.sha256'),
         'appCommit': os.environ.get('GITHUB_SHA') or git_value('rev-parse', 'HEAD'),
     }
     bundle.mkdir(parents=True, exist_ok=True)
