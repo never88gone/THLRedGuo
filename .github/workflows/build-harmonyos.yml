@@ -80,9 +80,8 @@ jobs:
             chmod +x $HOME/ohos-sdk/command-line-tools/bin/* || true
           fi
 
-      - name: 注入签名与站源配置并执行 HarmonyOS 打包构建
+      - name: 使用无密钥模板构建并签名 HarmonyOS 应用
         env:
-          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
           HARMONYOS_SIGNING_CONFIG: ${{ secrets.HARMONYOS_SIGNING_CONFIG }}
           HARMONYOS_KEYSTORE_BASE64: ${{ secrets.HARMONYOS_KEYSTORE_BASE64 }}
           HARMONYOS_KEYSTORE_PASSWORD: ${{ secrets.HARMONYOS_KEYSTORE_PASSWORD }}

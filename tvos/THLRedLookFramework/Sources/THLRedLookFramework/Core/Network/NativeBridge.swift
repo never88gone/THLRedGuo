@@ -421,6 +421,7 @@ public actor NativeBridge {
             let flags: [[String: Any]] = [[
                 "quality": payload["quality"] as? Int ?? 0,
                 "seriesId": cleanSeriesId,
+                "contentType": dramaDict["contentType"] as? Int ?? 0,
                 "avoidUrl": payload["avoidUrl"] as? String ?? ""
             ]]
             let started = timeProvider()

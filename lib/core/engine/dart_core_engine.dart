@@ -1422,6 +1422,8 @@ class DartCoreEngine {
         {
           'quality': (input['quality'] as num?)?.toInt() ?? 0,
           'seriesId': sourceId,
+          if (source == 'hongguo' && intValue(drama['contentType']) > 0)
+            'contentType': intValue(drama['contentType']),
         },
         if (input['avoidUrl'] is String &&
             (input['avoidUrl'] as String).isNotEmpty)

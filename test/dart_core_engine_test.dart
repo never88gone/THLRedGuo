@@ -392,7 +392,7 @@ globalThis.fetch = async function(url, options) {
       expect(activeRes['data']['active'], equals('hongguo'));
     });
 
-    test('3. 分类获取 (categories) 与官方找剧四分类验证', () async {
+    test('3. 分类获取 (categories) 与官方找剧、预约入口验证', () async {
       await engine.dispatch({
         'action': 'jsSource.load',
         'script': hongguoScript,
@@ -412,8 +412,9 @@ globalThis.fetch = async function(url, options) {
         'app:discover:playlet',
         'app:discover:motion_comic',
         'app:discover:ai_playlet',
+        'app:discover:subscribe',
       ]);
-      expect(names, ['全部', '真人剧', '漫剧', 'AI剧']);
+      expect(names, ['全部', '真人剧', '漫剧', 'AI剧', '新剧预约']);
     });
 
     test('4. 榜单配置 (rankingBoards) 验证', () async {
@@ -502,7 +503,7 @@ globalThis.fetch = async function(url, options) {
       expect(result['code'], 'HTTP_404');
     });
 
-    test('8. 未实现的下载操作明确失败，不生成虚假任务', () async {
+    test('8. 下载使用所选分集，移除后任务列表为空', () async {
       final result = await engine.dispatch({
         'action': 'enqueueDownloads',
         'drama': {'id': 'hongguo:synthetic'},
@@ -510,8 +511,18 @@ globalThis.fetch = async function(url, options) {
           {'index': 1},
         ],
       });
-      expect(result['ok'], isFalse);
-      expect(result['error'], contains('尚未实现'));
+      expect(result['ok'], isTrue);
+      expect(result['data']['added'], 1);
+      final jobs = (await engine.dispatch({'action': 'downloads'}))['data']['jobs'];
+      expect(jobs, hasLength(1));
+      expect(jobs.single['id'], 'hongguo:synthetic_1');
+      expect(jobs.single['index'], 1);
+      expect(jobs.single['state'], isNot('completed'));
+      await engine.dispatch({
+        'action': 'controlDownloads',
+        'command': 'remove',
+        'jobId': 'hongguo:synthetic_1',
+      });
       expect(
         (await engine.dispatch({'action': 'downloads'}))['data']['jobs'],
         isEmpty,

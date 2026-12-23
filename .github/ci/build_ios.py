@@ -10,7 +10,8 @@ from pathlib import Path
 
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
-from prepare_official_source import prepared_official_source
+from check_release_source import verify_package
+from fetch_official_source import PIN, SOURCE, verify_pinned
 
 root = Path(__file__).resolve().parents[2]
 
@@ -31,9 +32,9 @@ def main():
     if not flutter or not shutil.which('pod'):
         raise SystemExit('请安装 Flutter 和 CocoaPods。')
     beijing_build = get_beijing_build_number()
-    with prepared_official_source(root):
-        sync_project_version(root, "1.0.0", build_number=beijing_build)
-        build(options, variant, flutter, beijing_build)
+    verify_pinned(SOURCE.read_bytes())
+    sync_project_version(root, "1.0.0", build_number=beijing_build)
+    build(options, variant, flutter, beijing_build)
 
 
 def build(options, variant, flutter, beijing_build):
@@ -75,6 +76,8 @@ def build(options, variant, flutter, beijing_build):
         artifacts.append(ipa)
     if not artifacts:
         raise SystemExit('未生成 iOS 安装包。')
+    for artifact in artifacts:
+        verify_package(artifact, PIN.read_text(encoding="ascii").strip())
     checksums = []
     for artifact in sorted(output.glob(f'*-{version}-ios*')):
         digest = hashlib.sha256()

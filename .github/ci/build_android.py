@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from prepare_official_source import prepared_official_source
+from fetch_official_source import SOURCE, verify_pinned
 from build_mirrors import china_mirror_environment, mirrored_pub_lockfile
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
@@ -32,8 +32,8 @@ def main():
     if not flutter:
         raise SystemExit('请先将 Flutter SDK 的 bin 目录加入 PATH。')
     abi_args = [item for abi in options.abi or [] for item in ['--abi', abi]]
+    verify_pinned(SOURCE.read_bytes())
     with (
-        prepared_official_source(root),
         china_mirror_environment(environment, options.cn_mirrors) as env,
         mirrored_pub_lockfile(root, env),
     ):

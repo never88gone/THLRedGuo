@@ -57,10 +57,6 @@ jobs:
         env:
           HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
         run: python .github/ci/fetch_official_source.py fetch
-      - name: 注入官方 JS 固定签名配置
-        env:
-          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
-        run: python .github/ci/prepare_official_source.py
       - name: 安装 tvOS CocoaPods 依赖
         run: |
           cd tvos && pod install

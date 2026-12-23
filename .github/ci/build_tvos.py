@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from app_build import sync_project_version, get_beijing_tvos_build_number
 
-from prepare_official_source import prepared_official_source
+from fetch_official_source import SOURCE, verify_pinned
 
 root = Path(__file__).resolve().parents[2]
 
@@ -34,7 +34,7 @@ def edition_config(edition: str) -> dict:
         "checksum_file": "SHA256SUMS.txt",
         "update_short_version": True,
         "sync_flutter_version": True,
-        "inject_official_source": True,
+        "bundle_official_source": True,
     }
 
 
@@ -64,18 +64,16 @@ def main():
         sys.exit(1)
 
     cfg = edition_config(args.edition)
-    if cfg["inject_official_source"]:
-        with prepared_official_source(root):
-            if cfg["sync_flutter_version"]:
-                sync_project_version(root, cfg["version"])
-            build(args, cfg, xcodebuild, workspace_path, project_path)
-    else:
-        build(args, cfg, xcodebuild, workspace_path, project_path)
+    if cfg["bundle_official_source"]:
+        verify_pinned(SOURCE.read_bytes())
+    if cfg["sync_flutter_version"]:
+        sync_project_version(root, cfg["version"])
+    build(args, cfg, xcodebuild, workspace_path, project_path)
 
 
 def verify_built_package(cfg: dict, bundle_path: Path = None, ipa_path: Path = None):
     manifest_script = str(root / ".github/ci/source_manifest.py")
-    if cfg["inject_official_source"]:
+    if cfg["bundle_official_source"]:
         target_args = ["--ipa", str(ipa_path)] if ipa_path else ["--bundle", str(bundle_path)]
         run([sys.executable, manifest_script, "verify", "--bundle-id", cfg["bundle_id"], *target_args])
     else:

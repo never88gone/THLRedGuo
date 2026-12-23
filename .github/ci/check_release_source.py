@@ -1,13 +1,19 @@
 import argparse
+from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from fetch_official_source import PIN, check_template
+from fetch_official_source import PIN, check_template, harmony_module
 
 
 def verify_package(path, checksum):
     with ZipFile(path) as archive:
-        scripts = [item for item in archive.infolist() if item.filename.rsplit('/', 1)[-1] == 'hongguo.js']
+        scripts = [item for item in archive.infolist() if item.filename.lower().rsplit('/', 1)[-1] == 'hongguo.js']
+        modules = [item for item in archive.infolist() if item.filename.lower().endswith('.hap')]
+        if str(path).lower().endswith('.app'):
+            if scripts or len(modules) != 1:
+                raise ValueError('Expected exactly one embedded HarmonyOS application module')
+            return verify_package(BytesIO(archive.read(modules[0])), checksum)
         if len(scripts) != 1:
             raise ValueError('Expected exactly one packaged official template')
         check_template(archive.read(scripts[0]), checksum)
@@ -24,12 +30,13 @@ def main():
         raw = (root / 'resources/rawfile/sources/hongguo.js').read_bytes()
         check_template(raw, checksum)
         ets = (root / 'ets/core/js/sources/hongguo.js').read_bytes()
-        expected = raw if b'export default spider;' in raw else raw.rstrip() + b'\n\nexport { spider };\nexport default spider;\n'
-        if ets != expected:
+        if ets != harmony_module(raw):
             raise SystemExit('Unexpected HarmonyOS source')
-        return
-    extension = '*.apk' if platform == 'android' else '*.ipa'
-    packages = list(folder.glob(extension))
+    extensions = {'android': ('.apk',), 'ios': ('.ipa', '.zip'),
+                  'tvos': ('.ipa', '.zip'), 'harmonyos': ('.hap', '.app')}[platform]
+    packages = [path for path in folder.glob('*') if path.suffix.lower() in extensions]
+    if platform in ('ios', 'tvos') and not any(p.suffix.lower() == '.ipa' for p in packages):
+        raise SystemExit('No IPA to verify')
     if not packages:
         raise SystemExit('No installable package to verify')
     for package in packages:

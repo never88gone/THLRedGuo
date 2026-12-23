@@ -39,7 +39,8 @@ class SourceDiagnosticAnalyzer {
       if (stage != null) return stage;
     }
     if (uri.host.endsWith('.fqnovel.com') || uri.host == 'reading.snssdk.com') {
-      if (uri.path.contains('/video_detail/')) {
+      if (uri.path.contains('/video_detail/') ||
+          uri.path.contains('/multi_video_detail/')) {
         return '详情';
       }
       if (uri.path.contains('/video_model/') ||

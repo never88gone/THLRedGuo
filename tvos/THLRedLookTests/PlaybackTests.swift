@@ -49,6 +49,13 @@ final class PlaybackTests: XCTestCase {
         }
     }
 
+    func testBatchVideoDiagnostics() throws {
+        let detail = try XCTUnwrap(URL(string: "https://reading.snssdk.com/novel/player/multi_video_detail/v1/"))
+        let playback = try XCTUnwrap(URL(string: "https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v"))
+        XCTAssertEqual(SourceDiagnostics.stage(for: detail), "详情")
+        XCTAssertEqual(SourceDiagnostics.stage(for: playback), "播放解析")
+    }
+
     func testOfficialAccountCookieScope() throws {
         let now = Date()
         let record = HongguoAccountRecord(id: "123", nickname: "synthetic", cookies: [
@@ -457,6 +464,8 @@ final class PlaybackTests: XCTestCase {
         let data = try await detail("7695704804978330649")
         let model = try model(data)
         defer { model.onDisappear() }
+        let isSignedIn = HongguoAccountVault.shared.snapshot.record?.hasSession == true
+        print("THL_DEBUG_TV_SESSION signedIn=\(isSignedIn) contentType=\(data.drama.contentType ?? 0)")
         let savedGuest = UserDefaults.standard.string(forKey: "thl_tv_hongguo_device_session")
         await model.preparePlayback(episodeIndex: 3)
         try await ready(model)
@@ -480,7 +489,7 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(model.selectedQuality, 1080)
         XCTAssertFalse(try XCTUnwrap(model.player).isMuted)
         XCTAssertGreaterThan(try XCTUnwrap(model.player).volume, 0)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "thl_tv_hongguo_device_session"), savedGuest)
+        XCTAssertTrue(UserDefaults.standard.string(forKey: "thl_tv_hongguo_device_session") == savedGuest)
         print("THL_DEBUG_TV_NATIVE_RESULT episode=4 quality=1080 firstFrame=true audioTrack=true volume=positive natural=true seek=false guestPreserved=true")
     }
 
@@ -879,7 +888,7 @@ final class PlaybackTests: XCTestCase {
     func testLiveFullEpisodesPastThirtySecondsAndLegacyPreviewRecovery() async throws {
         try live()
         let savedGuest = try existingGuest()
-        OfficialModelFailureProtocol.configure(blockReadingBatch: false, missingModel: true)
+        OfficialModelFailureProtocol.configure(blockLegacyBatch: false, missingModel: true)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [OfficialModelFailureProtocol.self]
         let session = URLSession(configuration: config)
@@ -1011,7 +1020,7 @@ final class PlaybackTests: XCTestCase {
     private func verifyOfficialFallback(single: Bool) async throws {
         try live()
         let savedGuest = try existingGuest()
-        OfficialModelFailureProtocol.configure(blockReadingBatch: single)
+        OfficialModelFailureProtocol.configure(blockLegacyBatch: single)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [OfficialModelFailureProtocol.self]
         let session = URLSession(configuration: config)
@@ -1039,7 +1048,8 @@ final class PlaybackTests: XCTestCase {
         try await ready(model)
         XCTAssertEqual(OfficialModelFailureProtocol.count, single ? 2 : 1)
         let path = single ? "/novel/player/video_model/v1/" : "/novel/player/multi_video_model/v1/"
-        XCTAssertGreaterThanOrEqual(recorder.entries.filter { $0.stage == "播放解析" && $0.host == "reading.snssdk.com" && $0.url.contains(path) && !$0.failed }.count, 2)
+        let host = single ? "reading.snssdk.com" : "api5-normal-sinfonlineb.fqnovel.com"
+        XCTAssertGreaterThanOrEqual(recorder.entries.filter { $0.stage == "播放解析" && $0.host == host && $0.url.contains(path) && !$0.failed }.count, 2)
         XCTAssertTrue(UserDefaults.standard.string(forKey: "thl_tv_hongguo_device_session") == savedGuest)
         XCTAssertEqual(OfficialModelFailureProtocol.registrationCount, 0)
         print("THL_OFFICIAL_FALLBACK single=\(single) episodes=184,185 video=true audio=true autoNext=true failedRouteNotRepeated=true")
@@ -1684,12 +1694,12 @@ final class ContinuousPlaybackTests: XCTestCase {
 
 private final class OfficialModelFailureProtocol: URLProtocol {
     private static let lock = NSLock()
-    private static var blockReadingBatch = false
+    private static var blockLegacyBatch = false
     private static var blocked = 0
     private static var missingModel = false
     private static var blockedWeb = 0
     private static var blockedRegistration = 0
-    static func configure(blockReadingBatch: Bool, missingModel: Bool = false) { lock.lock();defer { lock.unlock() };self.blockReadingBatch = blockReadingBatch;self.missingModel = missingModel;blocked = 0;blockedWeb = 0;blockedRegistration = 0 }
+    static func configure(blockLegacyBatch: Bool, missingModel: Bool = false) { lock.lock();defer { lock.unlock() };self.blockLegacyBatch = blockLegacyBatch;self.missingModel = missingModel;blocked = 0;blockedWeb = 0;blockedRegistration = 0 }
     static var registrationCount: Int { lock.lock();defer { lock.unlock() };return blockedRegistration }
     static var webCount: Int { lock.lock();defer { lock.unlock() };return blockedWeb }
     static var count: Int { lock.lock();defer { lock.unlock() };return blocked }
@@ -1697,8 +1707,9 @@ private final class OfficialModelFailureProtocol: URLProtocol {
         lock.lock();defer { lock.unlock() }
         if request.url?.path.contains("/service/2/device_register") == true { return true }
         if request.url?.host == "hongguoduanju.com" { return true }
-        guard request.url?.path.contains("/novel/player/multi_video_model/v1") == true else { return false }
-        return request.url?.host == "api5-normal-sinfonlineb.fqnovel.com" || blockReadingBatch && request.url?.host == "reading.snssdk.com"
+        guard let url = request.url else { return false }
+        if url.host == "reading.snssdk.com" && url.path == "/reading/bookapi/video_tab/multi_video_model/v" { return true }
+        return blockLegacyBatch && url.host == "api5-normal-sinfonlineb.fqnovel.com" && url.path == "/novel/player/multi_video_model/v1"
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
