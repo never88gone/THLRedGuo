@@ -13,6 +13,7 @@ import 'package:THLRedLook/core/danmaku/danmaku_controller.dart';
 import 'package:THLRedLook/views/danmaku/danmaku_overlay.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
+import 'package:THLRedLook/core/player/dual_player_controller.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/playback_diagnostics.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
@@ -49,6 +50,7 @@ class PlayerViewportView extends StatelessWidget {
     required this.localFailure,
     required this.saveWarning,
     required this.player,
+    this.dualPlayerPool,
     required this.playbackRequested,
     required this.videoController,
     required this.danmaku,
@@ -162,6 +164,7 @@ class PlayerViewportView extends StatelessWidget {
   final bool localFailure;
   final String? saveWarning;
   final Player player;
+  final DualPlayerPool? dualPlayerPool;
   final bool playbackRequested;
   final VideoController? videoController;
   final DanmakuController danmaku;
@@ -385,6 +388,58 @@ class PlayerViewportView extends StatelessWidget {
                       videoFit: videoFit,
                       videoAlignment: videoAlignment,
                       disabled: television || hideOverlayForPictureInPicture,
+                      dualPool: dualPlayerPool,
+                      slotBuilder: dualPlayerPool == null
+                          ? null
+                          : (context, slot, isActive) {
+                              if (videoBuilder != null) {
+                                return isActive
+                                    ? videoBuilder!(layeredControls)
+                                    : ColoredBox(
+                                        key: ValueKey(
+                                          'dual-slot-surface-${slot.id}',
+                                        ),
+                                        color: AppColors.black,
+                                      );
+                              }
+                              final slotPlayer = slot.player;
+                              final slotVideo = slot.video;
+                              final surface = slotPlayer is LunaExoPlayer
+                                  ? LunaExoVideoView(
+                                      player: slotPlayer,
+                                      fit: videoFit,
+                                      alignment: videoAlignment,
+                                    )
+                                  : slotVideo != null
+                                  ? Video(
+                                      controller: slotVideo,
+                                      fit: videoFit,
+                                      alignment: videoAlignment,
+                                      fill: AppColors.transparent,
+                                      controls: null,
+                                      wakelock: false,
+                                    )
+                                  : const SizedBox.shrink();
+                              if (isActive && videoCaptureKey != null) {
+                                return RepaintBoundary(
+                                  key: videoCaptureKey,
+                                  child: surface,
+                                );
+                              }
+                              return surface;
+                            },
+                      activeOverlay:
+                          dualPlayerPool != null &&
+                              videoBuilder == null &&
+                              !hideOverlayForPictureInPicture
+                          ? RepaintBoundary(
+                              child: DanmakuOverlay(
+                                controller: danmaku,
+                                aspectRatio: aspectRatio,
+                                style: danmakuStyle ?? const DanmakuStyle(),
+                              ),
+                            )
+                          : null,
                       child: videoBuilder != null
                           ? videoBuilder!(layeredControls)
                           : Stack(
@@ -422,6 +477,7 @@ class PlayerViewportView extends StatelessWidget {
                             ),
                     ),
                     if (transitionSnapshot != null &&
+                        dualPlayerPool?.transition == null &&
                         !hideOverlayForPictureInPicture)
                       IgnorePointer(
                         child: AnimatedOpacity(

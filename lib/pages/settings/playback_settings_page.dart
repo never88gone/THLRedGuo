@@ -12,10 +12,7 @@ import 'package:THLRedLook/views/settings/settings_switch_tile.dart';
 import 'package:THLRedLook/views/settings/settings_tile.dart';
 
 class PlaybackSettingsPage extends StatelessWidget {
-  const PlaybackSettingsPage({
-    super.key,
-    required this.store,
-  });
+  const PlaybackSettingsPage({super.key, required this.store});
 
   final LocalStore store;
 
@@ -39,20 +36,25 @@ class PlaybackSettingsPage extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Text(
                 '默认起播画质',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             for (var i = 0; i < qualities.length; i++)
               SettingsTile(
                 autofocus: i == 0,
                 title: Text(qualities[i]['label'] as String),
-                trailing: store.playbackPreferences.quality ==
+                trailing:
+                    store.playbackPreferences.quality ==
                         (qualities[i]['value'] as int)
-                    ? const Icon(Icons.check_rounded, color: AppColors.hongguoRed)
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppColors.hongguoRed,
+                      )
                     : null,
-                onTap: () => Navigator.pop(context, qualities[i]['value'] as int),
+                onTap: () =>
+                    Navigator.pop(context, qualities[i]['value'] as int),
               ),
             const SizedBox(height: 12),
           ],
@@ -61,7 +63,10 @@ class PlaybackSettingsPage extends StatelessWidget {
     );
     if (selected != null && context.mounted) {
       final updated = store.playbackPreferences.copyWith(quality: selected);
-      await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+      await saveUserChange(
+        context,
+        () => store.setPlaybackPreferences(updated),
+      );
     }
   }
 
@@ -113,7 +118,10 @@ class PlaybackSettingsPage extends StatelessWidget {
       final updated = store.playbackPreferences.copyWith(
         videoScaleMode: selected,
       );
-      await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+      await saveUserChange(
+        context,
+        () => store.setPlaybackPreferences(updated),
+      );
     }
   }
 
@@ -132,17 +140,22 @@ class PlaybackSettingsPage extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Text(
                 '默认播放倍速',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             for (var i = 0; i < speeds.length; i++)
               SettingsTile(
                 autofocus: i == 0,
-                title: Text('${speeds[i]}x${speeds[i] == 1.0 ? ' (正常速度)' : ''}'),
+                title: Text(
+                  '${speeds[i]}x${speeds[i] == 1.0 ? ' (正常速度)' : ''}',
+                ),
                 trailing: store.playbackPreferences.speed == speeds[i]
-                    ? const Icon(Icons.check_rounded, color: AppColors.hongguoRed)
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppColors.hongguoRed,
+                      )
                     : null,
                 onTap: () => Navigator.pop(context, speeds[i]),
               ),
@@ -153,7 +166,10 @@ class PlaybackSettingsPage extends StatelessWidget {
     );
     if (selected != null && context.mounted) {
       final updated = store.playbackPreferences.copyWith(speed: selected);
-      await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+      await saveUserChange(
+        context,
+        () => store.setPlaybackPreferences(updated),
+      );
     }
   }
 
@@ -175,10 +191,7 @@ class PlaybackSettingsPage extends StatelessWidget {
         };
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('播放设置'),
-            centerTitle: true,
-          ),
+          appBar: AppBar(title: const Text('播放设置'), centerTitle: true),
           body: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             children: [
@@ -217,20 +230,25 @@ class PlaybackSettingsPage extends StatelessWidget {
                       ),
                       const Divider(height: 1, indent: 56),
                       SettingsTile(
-                        key: const ValueKey('playback-settings-fill-style-entry'),
+                        key: const ValueKey(
+                          'playback-settings-fill-style-entry',
+                        ),
                         leading: const Icon(Icons.aspect_ratio_rounded),
                         title: const Text('播放器填充样式'),
                         subtitle: Text(prefs.fillStyle.label),
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute<void>(
-                            builder: (_) => PlayerFillSettingsPage(store: store),
+                            builder: (_) =>
+                                PlayerFillSettingsPage(store: store),
                           ),
                         ),
                       ),
                       const Divider(height: 1, indent: 56),
                       SettingsTile(
-                        key: const ValueKey('playback-settings-video-scale-entry'),
+                        key: const ValueKey(
+                          'playback-settings-video-scale-entry',
+                        ),
                         leading: const Icon(Icons.fit_screen_rounded),
                         title: const Text('画面显示方式'),
                         subtitle: Text(prefs.videoScaleMode.label),
@@ -240,20 +258,27 @@ class PlaybackSettingsPage extends StatelessWidget {
                         const Divider(height: 1, indent: 56),
                         SettingsSwitchTile(
                           key: const ValueKey('settings-pip-switch'),
-                          leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                          leading: const Icon(
+                            Icons.picture_in_picture_alt_rounded,
+                          ),
                           title: const Text('画中画模式'),
                           subtitle: Text(
                             prefs.pictureInPicture
-                                ? (defaultTargetPlatform == TargetPlatform.macOS ||
-                                        defaultTargetPlatform == TargetPlatform.windows ||
-                                        defaultTargetPlatform == TargetPlatform.linux)
-                                    ? '已开启画中画，支持置顶悬浮迷你小窗（快捷键 P）'
-                                    : '已开启画中画，播放时支持悬浮小窗播放'
+                                ? (defaultTargetPlatform ==
+                                              TargetPlatform.macOS ||
+                                          defaultTargetPlatform ==
+                                              TargetPlatform.windows ||
+                                          defaultTargetPlatform ==
+                                              TargetPlatform.linux)
+                                      ? '已开启画中画，支持置顶悬浮迷你小窗（快捷键 P）'
+                                      : '已开启画中画，播放时支持悬浮小窗播放'
                                 : '关闭后播放器隐藏画中画入口',
                           ),
                           value: prefs.pictureInPicture,
                           onChanged: (val) async {
-                            final updated = prefs.copyWith(pictureInPicture: val);
+                            final updated = prefs.copyWith(
+                              pictureInPicture: val,
+                            );
                             await saveUserChange(
                               context,
                               () => store.setPlaybackPreferences(updated),
@@ -262,7 +287,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                         ),
                         const Divider(height: 1, indent: 56),
                         SettingsSwitchTile(
-                          key: const ValueKey('settings-background-audio-switch'),
+                          key: const ValueKey(
+                            'settings-background-audio-switch',
+                          ),
                           leading: const Icon(Icons.headphones_rounded),
                           title: const Text('后台收听（听剧模式）'),
                           subtitle: Text(
@@ -272,7 +299,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                           ),
                           value: prefs.backgroundAudio,
                           onChanged: (val) async {
-                            final updated = prefs.copyWith(backgroundAudio: val);
+                            final updated = prefs.copyWith(
+                              backgroundAudio: val,
+                            );
                             await saveUserChange(
                               context,
                               () => store.setPlaybackPreferences(updated),
@@ -281,7 +310,30 @@ class PlaybackSettingsPage extends StatelessWidget {
                         ),
                         const Divider(height: 1, indent: 56),
                         SettingsSwitchTile(
-                          key: const ValueKey('settings-episode-transition-switch'),
+                          key: const ValueKey('settings-dual-player-switch'),
+                          leading: const Icon(Icons.layers_rounded),
+                          title: const Text('双播放器无缝切集'),
+                          subtitle: Text(
+                            prefs.dualPlayerSwitch
+                                ? '提前用第二个播放器加载下一集，切集和自动连播时平滑滚动切换；低配设备可关闭'
+                                : '已关闭双播放器预加载，仅保留单播放器以降低内存与解码压力',
+                          ),
+                          value: prefs.dualPlayerSwitch,
+                          onChanged: (val) async {
+                            final updated = prefs.copyWith(
+                              dualPlayerSwitch: val,
+                            );
+                            await saveUserChange(
+                              context,
+                              () => store.setPlaybackPreferences(updated),
+                            );
+                          },
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        SettingsSwitchTile(
+                          key: const ValueKey(
+                            'settings-episode-transition-switch',
+                          ),
                           leading: const Icon(Icons.animation_rounded),
                           title: const Text('切集过渡动画'),
                           subtitle: Text(
@@ -291,7 +343,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                           ),
                           value: prefs.episodeTransition,
                           onChanged: (val) async {
-                            final updated = prefs.copyWith(episodeTransition: val);
+                            final updated = prefs.copyWith(
+                              episodeTransition: val,
+                            );
                             await saveUserChange(
                               context,
                               () => store.setPlaybackPreferences(updated),
@@ -310,7 +364,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                           ),
                           value: prefs.quietEpisodeAdvance,
                           onChanged: (val) async {
-                            final updated = prefs.copyWith(quietEpisodeAdvance: val);
+                            final updated = prefs.copyWith(
+                              quietEpisodeAdvance: val,
+                            );
                             await saveUserChange(
                               context,
                               () => store.setPlaybackPreferences(updated),
@@ -319,7 +375,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                         ),
                         const Divider(height: 1, indent: 56),
                         SettingsSwitchTile(
-                          key: const ValueKey('settings-vertical-episode-swipe-switch'),
+                          key: const ValueKey(
+                            'settings-vertical-episode-swipe-switch',
+                          ),
                           leading: const Icon(Icons.swipe_vertical_rounded),
                           title: const Text('上下滑动切换上下集'),
                           subtitle: Text(
@@ -525,7 +583,10 @@ class PlaybackSettingsPage extends StatelessWidget {
                         value: prefs.danmaku,
                         onChanged: (val) async {
                           final updated = prefs.copyWith(danmaku: val);
-                          await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+                          await saveUserChange(
+                            context,
+                            () => store.setPlaybackPreferences(updated),
+                          );
                         },
                       ),
                       const Divider(height: 1, indent: 56),
@@ -539,7 +600,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                                 Icon(
                                   Icons.format_size_rounded,
                                   size: 22,
-                                  color: isDark ? AppColors.whiteWithAlpha(0.7) : AppColors.greyDark,
+                                  color: isDark
+                                      ? AppColors.whiteWithAlpha(0.7)
+                                      : AppColors.greyDark,
                                 ),
                                 const SizedBox(width: 14),
                                 Text(
@@ -576,17 +639,31 @@ class PlaybackSettingsPage extends StatelessWidget {
                                 ])
                                   Expanded(
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 3,
+                                      ),
                                       child: SettingsOptionPill(
-                                        key: ValueKey('settings-danmaku-size-$scale'),
+                                        key: ValueKey(
+                                          'settings-danmaku-size-$scale',
+                                        ),
                                         label: label,
-                                        selected: (prefs.danmakuStyle.fontSizeScale - scale).abs() < 0.05,
+                                        selected:
+                                            (prefs.danmakuStyle.fontSizeScale -
+                                                    scale)
+                                                .abs() <
+                                            0.05,
                                         isDark: isDark,
                                         onTap: () async {
                                           final updated = prefs.copyWith(
-                                            danmakuStyle: prefs.danmakuStyle.copyWith(fontSizeScale: scale),
+                                            danmakuStyle: prefs.danmakuStyle
+                                                .copyWith(fontSizeScale: scale),
                                           );
-                                          await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+                                          await saveUserChange(
+                                            context,
+                                            () => store.setPlaybackPreferences(
+                                              updated,
+                                            ),
+                                          );
                                         },
                                       ),
                                     ),
@@ -607,7 +684,9 @@ class PlaybackSettingsPage extends StatelessWidget {
                                 Icon(
                                   Icons.opacity_rounded,
                                   size: 22,
-                                  color: isDark ? AppColors.whiteWithAlpha(0.7) : AppColors.greyDark,
+                                  color: isDark
+                                      ? AppColors.whiteWithAlpha(0.7)
+                                      : AppColors.greyDark,
                                 ),
                                 const SizedBox(width: 14),
                                 Text(
@@ -639,17 +718,30 @@ class PlaybackSettingsPage extends StatelessWidget {
                                 ])
                                   Expanded(
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 3,
+                                      ),
                                       child: SettingsOptionPill(
-                                        key: ValueKey('settings-danmaku-opacity-$op'),
+                                        key: ValueKey(
+                                          'settings-danmaku-opacity-$op',
+                                        ),
                                         label: label,
-                                        selected: (prefs.danmakuStyle.opacity - op).abs() < 0.05,
+                                        selected:
+                                            (prefs.danmakuStyle.opacity - op)
+                                                .abs() <
+                                            0.05,
                                         isDark: isDark,
                                         onTap: () async {
                                           final updated = prefs.copyWith(
-                                            danmakuStyle: prefs.danmakuStyle.copyWith(opacity: op),
+                                            danmakuStyle: prefs.danmakuStyle
+                                                .copyWith(opacity: op),
                                           );
-                                          await saveUserChange(context, () => store.setPlaybackPreferences(updated));
+                                          await saveUserChange(
+                                            context,
+                                            () => store.setPlaybackPreferences(
+                                              updated,
+                                            ),
+                                          );
                                         },
                                       ),
                                     ),

@@ -21,6 +21,7 @@ import 'package:THLRedLook/utils/screen/screen_wake_controller.dart';
 import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/utils/diary/diary_service.dart';
+import 'package:THLRedLook/core/player/dual_player_controller.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
@@ -116,9 +117,13 @@ class PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver, WindowListener {
   late DramaDetail _detail;
   DramaDetail get currentDetail => _detail;
-  late final Player _player;
+  late final DualPlayerPool _dualPool;
+  Player get _player => _dualPool.facade;
+  Player get _rawPlayer => _dualPool.activeSlot.player;
+  VideoController? get _video => _dualPool.activeSlot.video;
+  @visibleForTesting
+  DualPlayerPool get dualPlayerPoolForTesting => _dualPool;
   PlaybackLease? _playbackLease;
-  late final VideoController? _video;
   late final VideoEnhancementController _enhancement;
   late final PlaybackLoader _loader;
   late final PlaybackPreloader _preloader;
@@ -164,6 +169,7 @@ class PlayerScreenState extends State<PlayerScreen>
   bool _panelOpen = false;
   bool _autoAdvance = true;
   bool _verticalEpisodeSwipe = true;
+  bool _dualPlayerSwitch = true;
   bool? _systemFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
@@ -230,6 +236,7 @@ class PlayerScreenState extends State<PlayerScreen>
     episodeTransition: widget.store.playbackPreferences.episodeTransition,
     quietEpisodeAdvance: widget.store.playbackPreferences.quietEpisodeAdvance,
     verticalEpisodeSwipe: _verticalEpisodeSwipe,
+    dualPlayerSwitch: _dualPlayerSwitch,
   );
   String get _qualityLabel {
     if (_plan?.offline == true) return '本地原画';
@@ -294,6 +301,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _decoderMode = preferences.decoderMode;
     _autoAdvance = preferences.autoAdvance;
     _verticalEpisodeSwipe = preferences.verticalEpisodeSwipe;
+    _dualPlayerSwitch = preferences.dualPlayerSwitch;
     _danmakuEnabled = preferences.danmaku;
     _danmakuStyle = preferences.danmakuStyle;
     _preloadEnabled = preferences.preload;
@@ -315,38 +323,18 @@ class PlayerScreenState extends State<PlayerScreen>
       _pauseForCarPlayHandoff,
     );
     unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
-    _player =
-        widget.playerFactory?.call() ??
-        ((Platform.isAndroid || Platform.isIOS)
-            ? LunaExoPlayer()
-            : MpvLifecycleGuard.createPlayer(
-                configuration: PlayerConfiguration(
-                  bufferSize: preferences.bufferSizeMb * 1024 * 1024,
-                  logLevel: MPVLogLevel.error,
-                ),
-              ));
-    if (_player is LunaExoPlayer) {
-      _player.setDecoderMode(preferences.decoderMode);
-      _player.setBufferConfig(
-        bufferSizeMb: preferences.bufferSizeMb,
-        cacheDurationSecs: preferences.cacheDurationSecs,
-      );
-    }
+    _dualPool = DualPlayerPool(
+      enabled: _dualPlayerSwitch && !widget.feed,
+      createRawPlayer: _createRawPlayer,
+      createVideoController: _createVideoController,
+      configureNativePlayer: _configureNativePlayer,
+      releaseSession: (session) => widget.repository.release(session),
+      onActiveSlotChanged: (slot) {
+        _enhancement.rebind(player: slot.player, video: slot.video);
+      },
+    );
     _syncVideoAspectRatioFromState();
     unawaited(_player.setVolume(preferences.volume));
-    _video = widget.videoBuilder == null && _player is! LunaExoPlayer
-        ? VideoController(
-            _player,
-            configuration: VideoControllerConfiguration(
-              enableHardwareAcceleration:
-                  !Platform.isIOS &&
-                  preferences.decoderMode == PlaybackDecoderMode.hardware,
-              hwdec: preferences.decoderMode == PlaybackDecoderMode.hardware
-                  ? (Platform.isWindows ? 'auto-copy-safe' : 'auto-safe')
-                  : 'no',
-            ),
-          )
-        : null;
     _enhancement = VideoEnhancementController(
       player: _player,
       video: _video,
@@ -441,8 +429,9 @@ class PlayerScreenState extends State<PlayerScreen>
           final videoOutputFailed = PlaybackRecovery.videoOutputFailed(error);
           if (Platform.isAndroid && videoOutputFailed) {
             _encryptedVideoOutputFailed = true;
-            if (_player is LunaExoPlayer) {
-              _player.setDecoderMode(PlaybackDecoderMode.compatible);
+            final raw = _rawPlayer;
+            if (raw is LunaExoPlayer) {
+              raw.setDecoderMode(PlaybackDecoderMode.compatible);
             }
           }
           _queueRecovery(
@@ -768,6 +757,7 @@ class PlayerScreenState extends State<PlayerScreen>
 
       // 2. 清理旧播放状态与弹幕
       _preloader.clear();
+      _dualPool.clearStandby();
       _danmaku.setPlan(null);
       _recovery.reset();
       _encryptedVideoOutputFailed = false;
@@ -819,6 +809,7 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!_closed &&
         (widget.store.profileEpoch != _profileEpoch || widget.store.locked)) {
       _preloader.clear();
+      _dualPool.clearStandby();
       _enhancement.suspend();
       _handoffOwned = false;
       _playIntent = false;
@@ -832,8 +823,16 @@ class PlayerScreenState extends State<PlayerScreen>
       _danmaku.setPlan(null);
     }
     if (!_closed && mounted) {
-      _verticalEpisodeSwipe =
-          widget.store.playbackPreferences.verticalEpisodeSwipe;
+      final prefs = widget.store.playbackPreferences;
+      _verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
+      if (_dualPlayerSwitch != prefs.dualPlayerSwitch) {
+        _dualPlayerSwitch = prefs.dualPlayerSwitch;
+        _dualPool.setEnabled(_dualPlayerSwitch && !widget.feed);
+        if (_dualPlayerSwitch) {
+          _syncPreload();
+          _syncPrewarmedPlayer();
+        }
+      }
       setState(() {});
     }
     _syncNativePictureInPictureConfig();
@@ -953,8 +952,9 @@ class PlayerScreenState extends State<PlayerScreen>
     setState(() => _listeningMode = enabled);
     _syncPlaybackWakeLock();
 
-    final platform = _player.platform;
-    if (_player is! LunaExoPlayer && platform is NativePlayer) {
+    final raw = _rawPlayer;
+    final platform = raw.platform;
+    if (raw is! LunaExoPlayer && platform is NativePlayer) {
       try {
         await platform.setProperty('vid', enabled ? 'no' : 'auto');
       } catch (_) {}
@@ -1495,10 +1495,7 @@ class PlayerScreenState extends State<PlayerScreen>
   DateTime _lastPreloadCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
   void _syncPreload() {
-    if (_closed) return;
-    final now = DateTime.now();
-    if (now.difference(_lastPreloadCheck).inMilliseconds < 500) return;
-    _lastPreloadCheck = now;
+    if (_closed || _switchingEpisode) return;
     if (!_preloadEnabled ||
         !_foreground ||
         widget.localOnly ||
@@ -1531,31 +1528,179 @@ class PlayerScreenState extends State<PlayerScreen>
       _preloader.pause();
       return;
     }
-    _preloader.prepare(
-      _detail.drama,
-      _detail.episodes[_index + 1],
-      quality: _requestedQuality,
+    final nextEpisode = _detail.episodes[_index + 1];
+    final needsPrepare =
+        !_preloader.loading &&
+        !_preloader.matchesTarget(
+          _detail.drama,
+          nextEpisode,
+          quality: _requestedQuality,
+        );
+    final now = DateTime.now();
+    if (!needsPrepare &&
+        now.difference(_lastPreloadCheck).inMilliseconds < 500) {
+      return;
+    }
+    _lastPreloadCheck = now;
+    _preloader.prepare(_detail.drama, nextEpisode, quality: _requestedQuality);
+  }
+
+  Player _createRawPlayer() {
+    final prefs = widget.store.playbackPreferences;
+    final raw =
+        widget.playerFactory?.call() ??
+        ((Platform.isAndroid || Platform.isIOS)
+            ? LunaExoPlayer()
+            : MpvLifecycleGuard.createPlayer(
+                configuration: PlayerConfiguration(
+                  bufferSize: prefs.bufferSizeMb * 1024 * 1024,
+                  logLevel: MPVLogLevel.error,
+                ),
+              ));
+    if (raw is LunaExoPlayer) {
+      raw.setDecoderMode(_decoderMode);
+      raw.setBufferConfig(
+        bufferSizeMb: prefs.bufferSizeMb,
+        cacheDurationSecs: prefs.cacheDurationSecs,
+      );
+    }
+    return raw;
+  }
+
+  VideoController? _createVideoController(Player raw) {
+    if (widget.videoBuilder != null || raw is LunaExoPlayer) return null;
+    return VideoController(
+      raw,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration:
+            !Platform.isIOS && _decoderMode == PlaybackDecoderMode.hardware,
+        hwdec: _decoderMode == PlaybackDecoderMode.hardware
+            ? (Platform.isWindows ? 'auto-copy-safe' : 'auto-safe')
+            : 'no',
+      ),
     );
+  }
+
+  Future<void> _configureNativePlayer(Player raw, PlaybackPlan plan) async {
+    final platform = raw.platform;
+    if (raw is LunaExoPlayer || platform is! NativePlayer) return;
+    final bufferMb = _preferences.bufferSizeMb;
+    final maxBytes = '${bufferMb * 1024 * 1024}';
+    final backBytes = '${(bufferMb ~/ 4).clamp(2, 64) * 1024 * 1024}';
+    final cacheSecs = '${_preferences.cacheDurationSecs}';
+    if (Platform.isAndroid) {
+      if (_television) {
+        await platform.setProperty('hwdec', 'mediacodec');
+        await platform.setProperty('hwdec-codecs', 'all');
+        await platform.setProperty('opengl-pbo', 'yes');
+        await platform.setProperty('video-latency-hacks', 'no');
+        await platform.setProperty('scale', 'spline36');
+        await platform.setProperty('cscale', 'spline36');
+        await platform.setProperty('dscale', 'mitchell');
+        await platform.setProperty('correct-downscaling', 'yes');
+        await platform.setProperty('sigmoid-upscaling', 'yes');
+        await platform.setProperty('vd-lavc-skiploopfilter', 'none');
+        await platform.setProperty('vd-lavc-skipidct', 'none');
+        await platform.setProperty('vd-lavc-threads', '4');
+        await platform.setProperty('demuxer-max-bytes', maxBytes);
+        await platform.setProperty('demuxer-max-back-bytes', backBytes);
+        await platform.setProperty('demuxer-readahead-secs', cacheSecs);
+      } else {
+        await platform.setProperty('hwdec', 'auto-safe');
+        await platform.setProperty('hwdec-codecs', 'all');
+        await platform.setProperty('scale', 'spline36');
+        await platform.setProperty('cscale', 'spline36');
+        await platform.setProperty('dscale', 'mitchell');
+        await platform.setProperty('correct-downscaling', 'yes');
+        await platform.setProperty('sigmoid-upscaling', 'yes');
+        await platform.setProperty('vd-lavc-skiploopfilter', 'none');
+        await platform.setProperty('vd-lavc-threads', '4');
+        await platform.setProperty('demuxer-max-bytes', maxBytes);
+        await platform.setProperty('demuxer-max-back-bytes', backBytes);
+        await platform.setProperty('demuxer-readahead-secs', cacheSecs);
+      }
+      await platform.setProperty('vd-lavc-fast', 'no');
+      await platform.setProperty('video-sync', 'audio');
+      await platform.setProperty('framedrop', 'vo');
+    } else if (Platform.isWindows) {
+      await platform.setProperty('vd-lavc-threads', '0');
+      await platform.setProperty('framedrop', 'vo');
+      await platform.setProperty('cache', 'yes');
+      await platform.setProperty('cache-secs', cacheSecs);
+      await platform.setProperty('demuxer-max-bytes', maxBytes);
+      await platform.setProperty('demuxer-max-back-bytes', backBytes);
+      await platform.setProperty('demuxer-readahead-secs', cacheSecs);
+      await platform.setProperty('demuxer-seekable-cache', 'yes');
+    } else {
+      await platform.setProperty('cache', 'yes');
+      await platform.setProperty('cache-secs', cacheSecs);
+      await platform.setProperty('demuxer-max-bytes', maxBytes);
+      await platform.setProperty('demuxer-max-back-bytes', backBytes);
+      await platform.setProperty('demuxer-readahead-secs', cacheSecs);
+    }
+    await platform.setProperty(
+      'demuxer-lavf-o',
+      [
+        'seg_max_retry=3',
+        'strict=experimental',
+        'allowed_extensions=ALL',
+        if (!plan.local) ...[
+          'reconnect=1',
+          'reconnect_streamed=1',
+          'reconnect_delay_max=2',
+          'rw_timeout=6000000',
+        ],
+        plan.local
+            ? 'protocol_whitelist=[file,crypto,data]'
+            : 'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
+        if (plan.decryptionKey.isNotEmpty)
+          'decryption_key=${plan.decryptionKey}',
+      ].join(','),
+    );
+    await platform.setProperty('network-timeout', '8');
+    if (_listeningMode) {
+      try {
+        await platform.setProperty('vid', 'no');
+      } catch (_) {}
+    }
   }
 
   void _syncPrewarmedPlayer() {
     if (_closed ||
-        _television ||
         !_preloadEnabled ||
         !_foreground ||
         widget.localOnly ||
-        _player is! LunaExoPlayer ||
-        !Platform.isAndroid) {
+        _castingActive ||
+        _index + 1 >= _detail.episodes.length) {
       return;
     }
-    final exo = _player;
     final ready = _preloader.readyPlan;
-    if (ready != null &&
+    if (ready == null || ready.url.isEmpty) {
+      return;
+    }
+    final mobileEncrypted =
+        (Platform.isAndroid || Platform.isIOS) &&
+        ready.decryptionKey.isNotEmpty;
+    if (_dualPlayerSwitch &&
+        !widget.feed &&
+        _dualPool.canUseDualSlots &&
+        !mobileEncrypted) {
+      unawaited(
+        _dualPool.prepareStandby(
+          episodeIndex: _index + 1,
+          plan: ready,
+          rate: _speed,
+        ),
+      );
+      return;
+    }
+    if (_television || !_dualPlayerSwitch) return;
+    final raw = _rawPlayer;
+    if (raw is LunaExoPlayer &&
+        Platform.isAndroid &&
         ready.decryptionKey.isEmpty &&
-        ready.url.isNotEmpty &&
-        _decoderMode == PlaybackDecoderMode.hardware &&
-        _index + 1 < _detail.episodes.length) {
-      unawaited(exo.prepareNext(Media(ready.url, httpHeaders: ready.headers)));
+        _decoderMode == PlaybackDecoderMode.hardware) {
+      unawaited(raw.prepareNext(Media(ready.url, httpHeaders: ready.headers)));
     }
   }
 
@@ -1752,7 +1897,7 @@ class PlayerScreenState extends State<PlayerScreen>
             decryptedStream: _encryptedPlayback.isStreamPlan(current),
             allowCache:
                 !_encryptedVideoOutputFailed &&
-                _player is LunaExoPlayer &&
+                _rawPlayer is LunaExoPlayer &&
                 (Platform.isAndroid || Platform.isIOS),
           );
     if (action == PlaybackRecoveryAction.stop) {
@@ -2024,9 +2169,11 @@ class PlayerScreenState extends State<PlayerScreen>
       }
       return;
     }
-    if (_player is LunaExoPlayer) {
+    final raw = _rawPlayer;
+    final video = _video;
+    if (raw is LunaExoPlayer) {
       try {
-        await _player.waitForVideoFrame().timeout(
+        await raw.waitForVideoFrame().timeout(
           const Duration(milliseconds: 420),
         );
       } catch (_) {}
@@ -2037,7 +2184,7 @@ class PlayerScreenState extends State<PlayerScreen>
         await _player.play();
       }
       return;
-    } else if (_video != null) {
+    } else if (video != null) {
       final ready = Completer<void>();
       late final StreamSubscription<bool> bufSub;
       late final StreamSubscription<VideoParams> paramSub;
@@ -2081,7 +2228,7 @@ class PlayerScreenState extends State<PlayerScreen>
         await posSub.cancel();
       } else {
         try {
-          await _video.waitUntilFirstFrameRendered.timeout(
+          await video.waitUntilFirstFrameRendered.timeout(
             const Duration(milliseconds: 300),
           );
         } catch (_) {}
@@ -2181,10 +2328,20 @@ class PlayerScreenState extends State<PlayerScreen>
         _openedIndex >= 0 &&
         index == _index + 1 &&
         showControlsOnReady == false;
+    final canDualSwitch =
+        isEpisodeSwitch &&
+        _dualPlayerSwitch &&
+        _dualPool.canUseDualSlots &&
+        !_castingActive &&
+        !widget.feed;
+    final swipeCommitOffsetY = fromSwipe
+        ? _interactions.episodeSwipeNotifier.value.commitFromOffset
+        : 0.0;
     final previousOpenedIndex = _openedIndex;
     final skipSnapshotCapture =
         fromSwipe ||
-        (isAutoAdvance && Platform.isAndroid && _player is LunaExoPlayer);
+        canDualSwitch ||
+        (isAutoAdvance && Platform.isAndroid && _rawPlayer is LunaExoPlayer);
     final ticket = ++_generation;
     if (isEpisodeSwitch && previousOpenedIndex >= 0 && !skipSnapshotCapture) {
       await _captureTransitionSnapshot(index);
@@ -2276,14 +2433,22 @@ class PlayerScreenState extends State<PlayerScreen>
         await _enhancement.beforeMedia();
         if (_closed || ticket != _generation) return;
         _openedIndex = -1;
-        if (isEpisodeSwitch) {
-          if (!(isAutoAdvance &&
-              _player is LunaExoPlayer &&
-              _player.state.completed)) {
-            await _player.pause();
+        final rawBeforeOpen = _rawPlayer;
+        final willPromoteStandby =
+            canDualSwitch &&
+            handoffPlan == null &&
+            recoveryAction == null &&
+            _dualPool.standbySlot?.episodeIndex == index;
+        if (!willPromoteStandby) {
+          if (isEpisodeSwitch) {
+            if (!(isAutoAdvance &&
+                rawBeforeOpen is LunaExoPlayer &&
+                rawBeforeOpen.state.completed)) {
+              await _player.pause();
+            }
+          } else if (!isSeamlessAdvance || rawBeforeOpen is LunaExoPlayer) {
+            await _player.stop();
           }
-        } else if (!isSeamlessAdvance || _player is LunaExoPlayer) {
-          await _player.stop();
         }
         await _encryptedPlayback.cancel();
         final previous = _plan ?? recoveryPlan;
@@ -2308,6 +2473,95 @@ class PlayerScreenState extends State<PlayerScreen>
       });
       if (_closed || ticket != _generation) {
         return;
+      }
+      final shouldAnimateDual =
+          _preferences.episodeTransition &&
+          !_television &&
+          !_pictureInPictureVisible;
+      final effectiveDirection = switchDirection == 0 ? 1 : switchDirection;
+      if (canDualSwitch &&
+          handoffPlan == null &&
+          recoveryAction == null &&
+          _dualPool.standbySlot?.episodeIndex == index) {
+        final shouldStartPlay = _foreground && _playIntent;
+        final promoted = await _dualPool.tryPromoteStandby(
+          targetIndex: index,
+          volume: _player.state.volume,
+          rate: _speed,
+          shouldPlay: shouldStartPlay,
+          direction: effectiveDirection,
+          animate: shouldAnimateDual,
+          fromOffsetY: swipeCommitOffsetY,
+          startPosition: position,
+          isCancelled: () => _closed || ticket != _generation,
+        );
+        if (_closed || ticket != _generation) {
+          if (warmed != null &&
+              (promoted == null || warmed.session != promoted.session)) {
+            unawaited(widget.repository.release(warmed.session));
+          }
+          return;
+        }
+        if (promoted != null) {
+          if (warmed != null && warmed.session != promoted.session) {
+            unawaited(widget.repository.release(warmed.session));
+          }
+          prepared = promoted;
+          _plan = promoted;
+          installed = true;
+          _acceptErrors = true;
+          _openedIndex = index;
+          _dualPool.markActiveEpisode(index, promoted);
+          _syncVideoAspectRatioFromState();
+          _diagnosticsTimer?.cancel();
+          _diagnosticsTimer = Timer(const Duration(seconds: 2), () async {
+            if (_closed || ticket != _generation) return;
+            final diag = await _getDiagnostics();
+            if (diag != null) {
+              DiaryService.add(diag.toDiaryLog());
+            }
+          });
+          _enhancement.mediaReady();
+          _attachLanPlayback();
+          _health.reset();
+          if (mounted && !_closed && ticket == _generation) {
+            _finishEpisodeSwitchLoading();
+            _danmaku.setPlan(promoted);
+            _syncDanmaku(discontinuity: true);
+            _acknowledgeHandoff();
+            _menuRevision.value++;
+            _syncNativePictureInPictureConfig();
+            if (BackgroundAudioService.instance.isRunning) {
+              unawaited(
+                BackgroundAudioService.instance.update(
+                  title: _detail.drama.title,
+                  episode: '第 ${_detail.episodes[_index].number} 集',
+                  isPlaying: _player.state.playing || shouldStartPlay,
+                  positionMs: _player.state.position.inMilliseconds,
+                  durationMs: _player.state.duration.inMilliseconds,
+                ),
+              );
+            } else if (!_foreground &&
+                (_listeningMode ||
+                    widget.store.playbackPreferences.backgroundAudio) &&
+                _playIntent) {
+              unawaited(
+                BackgroundAudioService.instance.start(
+                  title: _detail.drama.title,
+                  episode: '第 ${_detail.episodes[_index].number} 集',
+                  isPlaying: _player.state.playing || shouldStartPlay,
+                  positionMs: _player.state.position.inMilliseconds,
+                  durationMs: _player.state.duration.inMilliseconds,
+                ),
+              );
+            }
+            if (_pictureInPictureActive) {
+              _syncPictureInPictureSession();
+            }
+            _syncPreload();
+          }
+          return;
+        }
       }
       prepared = retained != null
           ? recoveryAction == PlaybackRecoveryAction.cache
@@ -2442,83 +2696,6 @@ class PlayerScreenState extends State<PlayerScreen>
         if (plan.url.isEmpty) {
           throw AppFailure('站源未返回播放地址，请重试');
         }
-        final platform = _player.platform;
-        if (_player is! LunaExoPlayer && platform is NativePlayer) {
-          final bufferMb = _preferences.bufferSizeMb;
-          final maxBytes = '${bufferMb * 1024 * 1024}';
-          final backBytes = '${(bufferMb ~/ 4).clamp(2, 64) * 1024 * 1024}';
-          final cacheSecs = '${_preferences.cacheDurationSecs}';
-          if (Platform.isAndroid) {
-            if (_television) {
-              await platform.setProperty('hwdec', 'mediacodec');
-              await platform.setProperty('hwdec-codecs', 'all');
-              await platform.setProperty('opengl-pbo', 'yes');
-              await platform.setProperty('video-latency-hacks', 'no');
-              await platform.setProperty('scale', 'spline36');
-              await platform.setProperty('cscale', 'spline36');
-              await platform.setProperty('dscale', 'mitchell');
-              await platform.setProperty('correct-downscaling', 'yes');
-              await platform.setProperty('sigmoid-upscaling', 'yes');
-              await platform.setProperty('vd-lavc-skiploopfilter', 'none');
-              await platform.setProperty('vd-lavc-skipidct', 'none');
-              await platform.setProperty('vd-lavc-threads', '4');
-              await platform.setProperty('demuxer-max-bytes', maxBytes);
-              await platform.setProperty('demuxer-max-back-bytes', backBytes);
-              await platform.setProperty('demuxer-readahead-secs', cacheSecs);
-            } else {
-              await platform.setProperty('hwdec', 'auto-safe');
-              await platform.setProperty('hwdec-codecs', 'all');
-              await platform.setProperty('scale', 'spline36');
-              await platform.setProperty('cscale', 'spline36');
-              await platform.setProperty('dscale', 'mitchell');
-              await platform.setProperty('correct-downscaling', 'yes');
-              await platform.setProperty('sigmoid-upscaling', 'yes');
-              await platform.setProperty('vd-lavc-skiploopfilter', 'none');
-              await platform.setProperty('vd-lavc-threads', '4');
-              await platform.setProperty('demuxer-max-bytes', maxBytes);
-              await platform.setProperty('demuxer-max-back-bytes', backBytes);
-              await platform.setProperty('demuxer-readahead-secs', cacheSecs);
-            }
-            await platform.setProperty('vd-lavc-fast', 'no');
-            await platform.setProperty('video-sync', 'audio');
-            await platform.setProperty('framedrop', 'vo');
-          } else if (Platform.isWindows) {
-            await platform.setProperty('vd-lavc-threads', '0');
-            await platform.setProperty('framedrop', 'vo');
-            await platform.setProperty('cache', 'yes');
-            await platform.setProperty('cache-secs', cacheSecs);
-            await platform.setProperty('demuxer-max-bytes', maxBytes);
-            await platform.setProperty('demuxer-max-back-bytes', backBytes);
-            await platform.setProperty('demuxer-readahead-secs', cacheSecs);
-            await platform.setProperty('demuxer-seekable-cache', 'yes');
-          } else {
-            await platform.setProperty('cache', 'yes');
-            await platform.setProperty('cache-secs', cacheSecs);
-            await platform.setProperty('demuxer-max-bytes', maxBytes);
-            await platform.setProperty('demuxer-max-back-bytes', backBytes);
-            await platform.setProperty('demuxer-readahead-secs', cacheSecs);
-          }
-          await platform.setProperty(
-            'demuxer-lavf-o',
-            [
-              'seg_max_retry=3',
-              'strict=experimental',
-              'allowed_extensions=ALL',
-              if (!plan.local) ...[
-                'reconnect=1',
-                'reconnect_streamed=1',
-                'reconnect_delay_max=2',
-                'rw_timeout=6000000',
-              ],
-              plan.local
-                  ? 'protocol_whitelist=[file,crypto,data]'
-                  : 'protocol_whitelist=[http,https,tcp,tls,crypto,data,file]',
-              if (plan.decryptionKey.isNotEmpty)
-                'decryption_key=${plan.decryptionKey}',
-            ].join(','),
-          );
-          await platform.setProperty('network-timeout', '8');
-        }
         _plan = plan;
         installed = true;
         _acceptErrors = true;
@@ -2526,25 +2703,50 @@ class PlayerScreenState extends State<PlayerScreen>
           '[Play] 打开媒体: 剧=${_detail.drama.cleanSourceId}, 集=${_detail.episodes[index].number}, local=${plan.local}, encrypted=${plan.decryptionKey.isNotEmpty}, host=${Uri.tryParse(plan.url)?.host}',
         );
         final shouldStartPlay = _foreground && _playIntent;
+        var switchedViaDualSlot = false;
+        if (canDualSwitch) {
+          switchedViaDualSlot = await _dualPool.openInFreshSlot(
+            targetIndex: index,
+            plan: plan,
+            volume: _player.state.volume,
+            rate: _speed,
+            shouldPlay: shouldStartPlay,
+            direction: effectiveDirection,
+            animate: shouldAnimateDual,
+            fromOffsetY: swipeCommitOffsetY,
+            startPosition: position,
+            isCancelled: () => _closed || ticket != _generation,
+          );
+          if (_closed || ticket != _generation) {
+            return;
+          }
+        }
+        final rawActive = _rawPlayer;
         final deferPlayForFrame =
+            !switchedViaDualSlot &&
             shouldStartPlay &&
             widget.videoBuilder == null &&
-            _player is! LunaExoPlayer;
-        await _player.open(
-          Media(
-            plan.url,
-            httpHeaders: plan.headers,
-            extras: {'decryptionKey': plan.decryptionKey},
-            start: position > 0
-                ? Duration(milliseconds: (position * 1000).round())
-                : null,
-          ),
-          play: deferPlayForFrame ? false : shouldStartPlay,
-        );
-        if (_closed || ticket != _generation) {
-          return;
+            rawActive is! LunaExoPlayer;
+        if (!switchedViaDualSlot) {
+          await _configureNativePlayer(rawActive, plan);
+          await _player.open(
+            Media(
+              plan.url,
+              httpHeaders: plan.headers,
+              extras: {'decryptionKey': plan.decryptionKey},
+              start: position > 0
+                  ? Duration(milliseconds: (position * 1000).round())
+                  : null,
+            ),
+            play: deferPlayForFrame ? false : shouldStartPlay,
+          );
+          if (_closed || ticket != _generation) {
+            return;
+          }
         }
         _openedIndex = index;
+        _dualPool.markActiveEpisode(index, plan);
+        _syncVideoAspectRatioFromState();
         DiaryService.add(
           '[Play] 清晰度判定: 请求=${_requestedQuality > 0 ? "${_requestedQuality}P" : "自动(优先高清)"}, '
           '源下发=${plan.quality > 0 ? "${plan.quality}P" : "未知"}, '
@@ -2562,14 +2764,16 @@ class PlayerScreenState extends State<PlayerScreen>
         _enhancement.mediaReady();
         _attachLanPlayback();
         _health.reset();
-        await _interactions.applySpeed();
-        await _waitForNextFrameReady(
-          ticket,
-          startPlaybackAfterReady: deferPlayForFrame,
-          fastSwitch:
-              isEpisodeSwitch &&
-              (warmed != null || showControlsOnReady == false),
-        );
+        if (!switchedViaDualSlot) {
+          await _interactions.applySpeed();
+          await _waitForNextFrameReady(
+            ticket,
+            startPlaybackAfterReady: deferPlayForFrame,
+            fastSwitch:
+                isEpisodeSwitch &&
+                (warmed != null || showControlsOnReady == false),
+          );
+        }
         if (mounted && !_closed && ticket == _generation) {
           _finishEpisodeSwitchLoading();
           _danmaku.setPlan(plan);
@@ -2881,16 +3085,17 @@ class PlayerScreenState extends State<PlayerScreen>
         nextPreferences.bufferSizeMb != _preferences.bufferSizeMb ||
         nextPreferences.cacheDurationSecs != _preferences.cacheDurationSecs;
     _preloader.setMaxWarmupBytes(nextPreferences.nextEpisodeWarmupBytes);
-    if (_player is LunaExoPlayer) {
-      _player.setDecoderMode(nextPreferences.decoderMode);
+    final rawPlayer = _rawPlayer;
+    if (rawPlayer is LunaExoPlayer) {
+      rawPlayer.setDecoderMode(nextPreferences.decoderMode);
       if (bufferChanged) {
-        _player.setBufferConfig(
+        rawPlayer.setBufferConfig(
           bufferSizeMb: nextPreferences.bufferSizeMb,
           cacheDurationSecs: nextPreferences.cacheDurationSecs,
         );
       }
     } else {
-      final native = _player.platform;
+      final native = rawPlayer.platform;
       if (native is NativePlayer) {
         if (decoderChanged && Platform.isWindows) {
           await native.setProperty(
@@ -2915,16 +3120,27 @@ class PlayerScreenState extends State<PlayerScreen>
       }
     }
     _enhancement.setPreferences(nextPreferences.enhancement);
+    final dualChanged = nextPreferences.dualPlayerSwitch != _dualPlayerSwitch;
     setState(() {
       _speed = nextPreferences.speed;
       _requestedQuality = nextPreferences.quality;
       _decoderMode = nextPreferences.decoderMode;
       _autoAdvance = nextPreferences.autoAdvance;
       _verticalEpisodeSwipe = nextPreferences.verticalEpisodeSwipe;
+      _dualPlayerSwitch = nextPreferences.dualPlayerSwitch;
       _danmakuEnabled = nextPreferences.danmaku;
       _danmakuStyle = nextPreferences.danmakuStyle;
       _preloadEnabled = nextPreferences.preload;
     });
+    if (dualChanged) {
+      _dualPool.setEnabled(_dualPlayerSwitch && !widget.feed);
+      if (_dualPlayerSwitch) {
+        _syncPrewarmedPlayer();
+      }
+    }
+    if (qualityChanged || decoderChanged || bufferChanged) {
+      _dualPool.clearStandby();
+    }
     _danmaku.setEnabled(_danmakuEnabled);
     _syncDanmaku();
     if (qualityChanged) _preloader.clear();
@@ -3226,7 +3442,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<PlaybackTechnicalDiagnostics?> _getDiagnostics() async {
-    final player = _player;
+    final player = _rawPlayer;
     if (player is LunaExoPlayer) {
       return player.getDiagnostics(
         requestedQuality: _requestedQuality,
@@ -3347,8 +3563,9 @@ class PlayerScreenState extends State<PlayerScreen>
     castService.onExternalCastStopped = null;
     castService.onExternalCastEnded = null;
     _syncNativePictureInPictureConfig(force: true);
-    if (_player is LunaExoPlayer) {
-      _player.prepareForDispose();
+    final activeRaw = _rawPlayer;
+    if (activeRaw is LunaExoPlayer) {
+      activeRaw.prepareForDispose();
     }
     final enhancementClosed = _enhancement.close();
     LanController.current?.detachPlayback(_lanIdentity);
@@ -3400,10 +3617,7 @@ class PlayerScreenState extends State<PlayerScreen>
     final closing = _operations.catchError((Object _) {}).then((_) async {
       await _interactions.pendingRates.catchError((Object _) {});
       await enhancementClosed.catchError((Object _) {});
-      if (_player is! LunaExoPlayer) {
-        await _player.pause().catchError((Object _) {});
-      }
-      await MpvLifecycleGuard.disposePlayer(_player);
+      await _dualPool.disposeAll();
       if (!retainStream) await _encryptedPlayback.close();
     });
     unawaited(
@@ -3787,6 +4001,7 @@ class PlayerScreenState extends State<PlayerScreen>
       localFailure: _localFailure,
       saveWarning: _saveWarning,
       player: _player,
+      dualPlayerPool: _dualPool,
       playbackRequested: _playIntent,
       videoController: _video,
       danmaku: _danmaku,

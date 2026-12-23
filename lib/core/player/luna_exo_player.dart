@@ -207,6 +207,11 @@ class LunaExoPlayer implements Player {
   Future<void>? _prewarmFuture;
   int _prewarmGeneration = 0;
   bool _allowConcurrentPrewarm = true;
+  bool _mixWithOthers = false;
+
+  void setMixWithOthers(bool value) {
+    _mixWithOthers = value;
+  }
 
   PlaybackDecoderMode get decoderMode => _decoderMode;
   bool get isHardwareDecoding => _decoderMode == PlaybackDecoderMode.hardware;
@@ -445,9 +450,7 @@ class LunaExoPlayer implements Player {
           headers: headers,
           mixWithOthers: true,
         );
-        await candidate.initialize().timeout(
-          const Duration(seconds: 12),
-        );
+        await candidate.initialize().timeout(const Duration(seconds: 12));
         if (_disposed || gen != _prewarmGeneration) {
           await _disposeControllerSafely(candidate);
           return;
@@ -475,11 +478,8 @@ class LunaExoPlayer implements Player {
     return future;
   }
 
-  ({
-    VideoPlayerController controller,
-    bool isHls,
-    bool confirmedMp4,
-  })? _takePrewarmedController(String cacheKey) {
+  ({VideoPlayerController controller, bool isHls, bool confirmedMp4})?
+  _takePrewarmedController(String cacheKey) {
     final c = _prewarmedController;
     if (c == null || _prewarmedKey != cacheKey) {
       return null;
@@ -1065,6 +1065,7 @@ class LunaExoPlayer implements Player {
         uri,
         formatHint: formatHint,
         headers: headers,
+        mixWithOthers: _mixWithOthers,
       );
 
       Future<void> releaseOldNow() async {
@@ -1106,6 +1107,7 @@ class LunaExoPlayer implements Player {
             uri,
             formatHint: formatHint,
             headers: headers,
+            mixWithOthers: _mixWithOthers,
           );
           try {
             await c.initialize().timeout(initializationTimeout);
@@ -1142,6 +1144,7 @@ class LunaExoPlayer implements Player {
               uri,
               formatHint: alternateFormat,
               headers: retryHeaders,
+              mixWithOthers: _mixWithOthers,
             );
             try {
               await c.initialize().timeout(initializationTimeout);
@@ -1703,7 +1706,8 @@ class LunaExoPlayer implements Player {
     final generation = _openGeneration;
     final currentPos = c.value.position < Duration.zero
         ? Duration.zero
-        : c.value.duration > Duration.zero && c.value.position > c.value.duration
+        : c.value.duration > Duration.zero &&
+              c.value.position > c.value.duration
         ? c.value.duration
         : c.value.position;
     await _seekOperations.catchError((Object _) {}).then((_) async {

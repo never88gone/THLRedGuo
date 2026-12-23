@@ -39,7 +39,9 @@ class VideoEnhancementController extends ChangeNotifier {
       player.stream.log.listen(_onLog),
       player.stream.videoParams.listen((_) => _schedule()),
       player.stream.rate.listen((_) {
-        _ignorePerformanceUntil = DateTime.now().add(const Duration(seconds: 5));
+        _ignorePerformanceUntil = DateTime.now().add(
+          const Duration(seconds: 5),
+        );
         _schedule();
       }),
       player.stream.buffering.listen((buffering) {
@@ -60,7 +62,9 @@ class VideoEnhancementController extends ChangeNotifier {
   final VideoEnhancementDetector _detector = VideoEnhancementDetector(
     filterLabel: _filterLabel,
   );
-  final VideoEnhancementMonitor _monitor = VideoEnhancementMonitor(_filterLabel);
+  final VideoEnhancementMonitor _monitor = VideoEnhancementMonitor(
+    _filterLabel,
+  );
   VideoOutputSizeAdapter? _output;
   Future<void>? _initialization, _monitoring, _closing;
   Future<void> _tail = Future<void>.value();
@@ -132,7 +136,10 @@ class VideoEnhancementController extends ChangeNotifier {
       if (_closed) return;
       _initialized = true;
       await _detector.readPower();
-      _detector.readCapabilities(mpv: _mpv!, videoParams: player.state.videoParams);
+      _detector.readCapabilities(
+        mpv: _mpv!,
+        videoParams: player.state.videoParams,
+      );
       _schedule();
     } catch (_) {
       if (!_closed) _setStatus('增强初始化失败，继续原画播放');
@@ -155,6 +162,29 @@ class VideoEnhancementController extends ChangeNotifier {
     _resetFaultState();
     _schedule(immediate: true);
     notifyListeners();
+  }
+
+  void rebind({required Player player, required VideoController? video}) {
+    if (_closed || !supported) return;
+    final native = player.platform;
+    if (video == null || native is! NativePlayer) return;
+    _revision++;
+    _debounce?.cancel();
+    _debounce = null;
+    if (_mpv != null) _mpv!.closed = true;
+    final previousOutput = _output;
+    if (previousOutput != null) {
+      unawaited(previousOutput.close().catchError((Object _) {}));
+    }
+    _mpv = VideoEnhancementMpv(native);
+    _pipeline = VideoEnhancementPipeline(_mpv!, _filterLabel);
+    _output = VideoOutputSizeAdapter(video, onFailure: _outputFailed);
+    _initialized = false;
+    _applied = null;
+    _applyingBackend = null;
+    _confirmed = false;
+    _monitor.reset();
+    _initialization = _initialize();
   }
 
   void setViewport(
@@ -270,18 +300,25 @@ class VideoEnhancementController extends ChangeNotifier {
   Future<void> _apply(int revision) async {
     await _initialization;
     if (_closed || !_initialized || revision != _revision) return;
-    _detector.readCapabilities(mpv: _mpv!, videoParams: player.state.videoParams);
+    _detector.readCapabilities(
+      mpv: _mpv!,
+      videoParams: player.state.videoParams,
+    );
     final decision = _pictureInPicture
         ? (_preferences.mode == VideoEnhancementMode.off
-            ? _choose(ready: _ready && _foreground)
-            : const VideoEnhancementDecision(
-                VideoEnhancementBackend.original,
-                null,
-                '画中画保持原画渲染',
-              ))
+              ? _choose(ready: _ready && _foreground)
+              : const VideoEnhancementDecision(
+                  VideoEnhancementBackend.original,
+                  null,
+                  '画中画保持原画渲染',
+                ))
         : _choose(ready: _ready && _foreground);
     final selected = _comparing && canCompare
-        ? VideoEnhancementDecision(VideoEnhancementBackend.original, decision.output, '原画对比中')
+        ? VideoEnhancementDecision(
+            VideoEnhancementBackend.original,
+            decision.output,
+            '原画对比中',
+          )
         : decision;
     if (selected == _applied) {
       _publishStatus();
@@ -371,20 +408,22 @@ class VideoEnhancementController extends ChangeNotifier {
     _costLimit = 0;
     _revision++;
     _debounce?.cancel();
-    unawaited(_enqueue(() async {
-      try {
-        _resetPipelineOutput();
-        if (_closed) return;
-        _applied = const VideoEnhancementDecision(
-          VideoEnhancementBackend.original,
-          null,
-          '增强不可用，已恢复原画',
-        );
-        _setStatus('增强不可用，已恢复原画');
-      } catch (_) {
-        _setStatus('增强已停用，请重新打开本集');
-      }
-    }));
+    unawaited(
+      _enqueue(() async {
+        try {
+          _resetPipelineOutput();
+          if (_closed) return;
+          _applied = const VideoEnhancementDecision(
+            VideoEnhancementBackend.original,
+            null,
+            '增强不可用，已恢复原画',
+          );
+          _setStatus('增强不可用，已恢复原画');
+        } catch (_) {
+          _setStatus('增强已停用，请重新打开本集');
+        }
+      }),
+    );
   }
 
   void _startMonitor() {
@@ -399,9 +438,11 @@ class VideoEnhancementController extends ChangeNotifier {
     }
     final future = _monitorCheck();
     _monitoring = future;
-    unawaited(future.whenComplete(() {
-      if (identical(_monitoring, future)) _monitoring = null;
-    }));
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_monitoring, future)) _monitoring = null;
+      }),
+    );
   }
 
   Future<void> _monitorCheck() async {
@@ -413,7 +454,10 @@ class VideoEnhancementController extends ChangeNotifier {
           _applyingBackend != null) {
         return;
       }
-      if (_detector.readCapabilities(mpv: _mpv!, videoParams: player.state.videoParams)) {
+      if (_detector.readCapabilities(
+        mpv: _mpv!,
+        videoParams: player.state.videoParams,
+      )) {
         _schedule();
       }
       if (!_ready || !_foreground) return;

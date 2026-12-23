@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/player/dual_player_controller.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 
-/// 播放器上下滑切换剧集时的跟手平移与翻页过渡舞台
 class PlayerSwipeStageView extends StatefulWidget {
   const PlayerSwipeStageView({
     super.key,
@@ -25,6 +25,9 @@ class PlayerSwipeStageView extends StatefulWidget {
     this.videoFit = BoxFit.contain,
     this.videoAlignment = Alignment.center,
     this.disabled = false,
+    this.dualPool,
+    this.slotBuilder,
+    this.activeOverlay,
     required this.child,
   });
 
@@ -40,28 +43,45 @@ class PlayerSwipeStageView extends StatefulWidget {
   final BoxFit videoFit;
   final Alignment videoAlignment;
   final bool disabled;
+  final DualPlayerPool? dualPool;
+  final Widget Function(BuildContext context, PlayerSlot slot, bool isActive)?
+  slotBuilder;
+  final Widget? activeOverlay;
   final Widget child;
 
   @override
   State<PlayerSwipeStageView> createState() => _PlayerSwipeStageViewState();
 }
 
-enum _StagePhase { idle, dragging, rebounding, sliding, settling }
+enum _StagePhase {
+  idle,
+  dragging,
+  rebounding,
+  sliding,
+  settling,
+  dualAnimating,
+}
 
 class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
     with TickerProviderStateMixin {
   late final AnimationController _slideController;
   late final AnimationController _fadeController;
+  late final AnimationController _dualSlideController;
 
   _StagePhase _phase = _StagePhase.idle;
   int _lastCommitId = 0;
   int _lastReboundId = 0;
+  int _lastDualTransitionId = 0;
+  DualPlayerTransition? _activeDualTransition;
   double _fromOffset = 0.0;
   int _direction = 1;
   int _outgoingIndex = 0;
   int _incomingIndex = 0;
   ui.Image? _outgoingSnapshot;
   Timer? _safetySettleTimer;
+
+  bool get _hasDualRenderer =>
+      widget.dualPool != null && widget.slotBuilder != null;
 
   @override
   void initState() {
@@ -80,9 +100,18 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
           )
           ..addListener(_onAnimationTick)
           ..addStatusListener(_onFadeStatus);
+    _dualSlideController =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 280),
+          )
+          ..addListener(_onAnimationTick)
+          ..addStatusListener(_onDualSlideStatus);
     _lastCommitId = widget.interactions.episodeSwipeNotifier.value.commitId;
     _lastReboundId = widget.interactions.episodeSwipeNotifier.value.reboundId;
     widget.interactions.episodeSwipeNotifier.addListener(_onSwipeStateChanged);
+    widget.dualPool?.addListener(_onDualPoolChanged);
+    _syncDualTransition();
   }
 
   @override
@@ -97,6 +126,13 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
       widget.interactions.episodeSwipeNotifier.addListener(
         _onSwipeStateChanged,
       );
+    }
+    if (!identical(oldWidget.dualPool, widget.dualPool)) {
+      oldWidget.dualPool?.removeListener(_onDualPoolChanged);
+      widget.dualPool?.addListener(_onDualPoolChanged);
+      _lastDualTransitionId = 0;
+      _activeDualTransition = null;
+      _syncDualTransition();
     }
     if (widget.error != null && _phase != _StagePhase.idle) {
       _resetToIdle();
@@ -114,9 +150,11 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
     widget.interactions.episodeSwipeNotifier.removeListener(
       _onSwipeStateChanged,
     );
+    widget.dualPool?.removeListener(_onDualPoolChanged);
     _safetySettleTimer?.cancel();
     _slideController.dispose();
     _fadeController.dispose();
+    _dualSlideController.dispose();
     _disposeSnapshot();
     super.dispose();
   }
@@ -128,6 +166,51 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
 
   void _onAnimationTick() {
     if (mounted) setState(() {});
+  }
+
+  void _onDualPoolChanged() {
+    if (!mounted) return;
+    _syncDualTransition();
+    setState(() {});
+  }
+
+  void _syncDualTransition() {
+    final pool = widget.dualPool;
+    if (pool == null) return;
+    final transition = pool.transition;
+    if (transition == null) {
+      if (_phase == _StagePhase.dualAnimating) {
+        _dualSlideController.stop();
+        _activeDualTransition = null;
+        _phase = _StagePhase.idle;
+      }
+      return;
+    }
+    if (transition.id == _lastDualTransitionId) return;
+    _lastDualTransitionId = transition.id;
+    if (widget.disabled || !transition.animate) {
+      pool.completeTransition(transition.id);
+      return;
+    }
+    _safetySettleTimer?.cancel();
+    _slideController.stop();
+    _fadeController.stop();
+    _disposeSnapshot();
+    _activeDualTransition = transition;
+    _direction = transition.direction;
+    _fromOffset = transition.fromOffsetY;
+    _phase = _StagePhase.dualAnimating;
+    _dualSlideController.forward(from: 0.0);
+  }
+
+  void _onDualSlideStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final completed = _activeDualTransition;
+    _activeDualTransition = null;
+    setState(() => _phase = _StagePhase.idle);
+    if (completed != null) {
+      widget.dualPool?.completeTransition(completed.id);
+    }
   }
 
   void _onSlideStatus(AnimationStatus status) {
@@ -166,11 +249,17 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
     _safetySettleTimer?.cancel();
     _slideController.stop();
     _fadeController.stop();
+    _dualSlideController.stop();
+    final pendingDual = _activeDualTransition;
+    _activeDualTransition = null;
     _disposeSnapshot();
     if (mounted) {
       setState(() => _phase = _StagePhase.idle);
     } else {
       _phase = _StagePhase.idle;
+    }
+    if (pendingDual != null) {
+      widget.dualPool?.completeTransition(pendingDual.id);
     }
   }
 
@@ -201,14 +290,22 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
     if (state.commitId != _lastCommitId) {
       _lastCommitId = state.commitId;
       _lastReboundId = state.reboundId;
+      final dir = state.committedDirection >= 0 ? 1 : -1;
+      final maxIdx = widget.episodes.isEmpty ? 0 : widget.episodes.length - 1;
+      final targetIdx = (widget.currentIndex + dir).clamp(0, maxIdx);
+      final pool = widget.dualPool;
+      if (_hasDualRenderer &&
+          pool != null &&
+          pool.enabled &&
+          pool.hasReadyStandbyFor(targetIdx)) {
+        return;
+      }
       _safetySettleTimer?.cancel();
       _slideController.stop();
       _fadeController.stop();
       _disposeSnapshot();
-      final dir = state.committedDirection >= 0 ? 1 : -1;
-      final maxIdx = widget.episodes.isEmpty ? 0 : widget.episodes.length - 1;
       _outgoingIndex = widget.currentIndex.clamp(0, maxIdx);
-      _incomingIndex = (widget.currentIndex + dir).clamp(0, maxIdx);
+      _incomingIndex = targetIdx;
       _direction = dir;
       _fromOffset = state.commitFromOffset;
       _phase = _StagePhase.sliding;
@@ -238,6 +335,12 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
         _safetySettleTimer?.cancel();
         _slideController.stop();
         _fadeController.stop();
+        _dualSlideController.stop();
+        final pendingDual = _activeDualTransition;
+        _activeDualTransition = null;
+        if (pendingDual != null) {
+          widget.dualPool?.completeTransition(pendingDual.id);
+        }
         _disposeSnapshot();
       }
       setState(() => _phase = _StagePhase.dragging);
@@ -367,6 +470,109 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
     );
   }
 
+  Widget _buildDualSurface(
+    BuildContext context, {
+    required double height,
+    required double dragOffsetY,
+    required bool isDraggingOrRebounding,
+  }) {
+    final pool = widget.dualPool!;
+    final builder = widget.slotBuilder!;
+    final mounted = pool.mountedSlots;
+    final dualTransition = _activeDualTransition;
+    final isDualAnimating =
+        _phase == _StagePhase.dualAnimating && dualTransition != null;
+    final dualProgress = isDualAnimating
+        ? Curves.easeOutCubic.transform(_dualSlideController.value)
+        : 0.0;
+    final dragTargetIndex = dragOffsetY < 0
+        ? widget.currentIndex + 1
+        : widget.currentIndex - 1;
+
+    return Stack(
+      key: const ValueKey('dual-player-stage-stack'),
+      fit: StackFit.expand,
+      children: [
+        for (final slot in mounted)
+          Builder(
+            key: ValueKey('dual-player-slot-${slot.id}'),
+            builder: (context) {
+              final isActive = slot.id == pool.activeSlot.id;
+              final isStandby = slot.id == pool.standbySlot?.id;
+              double offsetY;
+
+              if (isDualAnimating) {
+                final dir = dualTransition.direction;
+                final outY =
+                    ui.lerpDouble(
+                      dualTransition.fromOffsetY,
+                      -dir * height,
+                      dualProgress,
+                    ) ??
+                    0.0;
+                final inY = outY + dir * height;
+                if (slot.id == dualTransition.outgoingSlotId) {
+                  offsetY = outY;
+                } else if (slot.id == dualTransition.incomingSlotId) {
+                  offsetY = inY;
+                } else {
+                  offsetY = height;
+                }
+              } else if (isDraggingOrRebounding) {
+                if (isActive) {
+                  offsetY = dragOffsetY;
+                } else if (isStandby &&
+                    dragOffsetY < 0 &&
+                    slot.ready &&
+                    slot.episodeIndex == dragTargetIndex) {
+                  offsetY = dragOffsetY + height;
+                } else {
+                  offsetY = height;
+                }
+              } else {
+                if (isActive) {
+                  offsetY = 0.0;
+                } else if (isStandby) {
+                  offsetY = height;
+                } else {
+                  offsetY = -height;
+                }
+              }
+
+              Widget surface = builder(context, slot, isActive);
+              if (!isActive) {
+                surface = IgnorePointer(child: surface);
+              }
+              return Transform.translate(
+                key: ValueKey('dual-player-slot-transform-${slot.id}'),
+                offset: Offset(0, offsetY),
+                child: surface,
+              );
+            },
+          ),
+        if (widget.activeOverlay != null)
+          Transform.translate(
+            key: const ValueKey('dual-player-active-overlay'),
+            offset: Offset(
+              0,
+              isDraggingOrRebounding
+                  ? dragOffsetY
+                  : isDualAnimating
+                  ? ((ui.lerpDouble(
+                              dualTransition.fromOffsetY,
+                              -dualTransition.direction * height,
+                              dualProgress,
+                            ) ??
+                            0.0) +
+                        dualTransition.direction * height)
+                  : 0.0,
+            ),
+            child: widget.activeOverlay!,
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -377,10 +583,12 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
         var childOffsetY = 0.0;
         var showBackdrop = false;
         final overlays = <Widget>[];
-
-        if (active &&
+        final isDraggingOrRebounding =
+            active &&
             (_phase == _StagePhase.dragging ||
-                _phase == _StagePhase.rebounding)) {
+                _phase == _StagePhase.rebounding);
+
+        if (isDraggingOrRebounding) {
           showBackdrop = true;
           final curveValue = _phase == _StagePhase.rebounding
               ? Curves.easeOutCubic.transform(_slideController.value)
@@ -394,23 +602,32 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
             final targetIndex = widget.currentIndex + direction;
             final isBoundary =
                 targetIndex < 0 || targetIndex >= widget.episodes.length;
-            final neighborOffset =
-                currentOffset + (currentOffset < 0 ? height : -height);
-            final readyThreshold = height > 0
-                ? (height * 0.16).clamp(32.0, 120.0)
-                : 48.0;
-            overlays.add(
-              Transform.translate(
-                offset: Offset(0, neighborOffset),
-                child: _buildNeighborCard(
-                  episodeIndex: targetIndex,
-                  isBoundary: isBoundary,
-                  direction: direction,
-                  readyToCommit: currentOffset.abs() >= readyThreshold,
+            final hasLiveStandbyPreview =
+                _hasDualRenderer &&
+                direction > 0 &&
+                !isBoundary &&
+                (widget.dualPool?.hasReadyStandbyFor(targetIndex) ?? false);
+            if (!hasLiveStandbyPreview) {
+              final neighborOffset =
+                  currentOffset + (currentOffset < 0 ? height : -height);
+              final readyThreshold = height > 0
+                  ? (height * 0.16).clamp(32.0, 120.0)
+                  : 48.0;
+              overlays.add(
+                Transform.translate(
+                  offset: Offset(0, neighborOffset),
+                  child: _buildNeighborCard(
+                    episodeIndex: targetIndex,
+                    isBoundary: isBoundary,
+                    direction: direction,
+                    readyToCommit: currentOffset.abs() >= readyThreshold,
+                  ),
                 ),
-              ),
-            );
+              );
+            }
           }
+        } else if (active && _phase == _StagePhase.dualAnimating) {
+          showBackdrop = true;
         } else if (active) {
           final slideCurve = Curves.easeOutCubic.transform(
             _slideController.value,
@@ -451,6 +668,19 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
           }
         }
 
+        final Widget stageChild = _hasDualRenderer
+            ? _buildDualSurface(
+                context,
+                height: height,
+                dragOffsetY: childOffsetY,
+                isDraggingOrRebounding: isDraggingOrRebounding,
+              )
+            : Transform.translate(
+                key: const ValueKey('player-swipe-stage-child'),
+                offset: Offset(0, childOffsetY),
+                child: widget.child,
+              );
+
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,
@@ -459,11 +689,7 @@ class _PlayerSwipeStageViewState extends State<PlayerSwipeStageView>
                 key: const ValueKey('player-swipe-stage-backdrop'),
                 color: showBackdrop ? AppColors.black : AppColors.transparent,
               ),
-              Transform.translate(
-                key: const ValueKey('player-swipe-stage-child'),
-                offset: Offset(0, childOffsetY),
-                child: widget.child,
-              ),
+              stageChild,
               ...overlays,
             ],
           ),

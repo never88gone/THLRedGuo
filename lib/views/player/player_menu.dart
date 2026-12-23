@@ -455,6 +455,24 @@ class _PlayerMenuState extends State<PlayerMenu> {
           ),
           const SizedBox(height: 8),
           SwitchListTile.adaptive(
+            key: const ValueKey('player-dual-player-switch'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('双播放器无缝切集'),
+            subtitle: const Text('提前用第二播放器预载下一集并滚动切换，性能不足设备可关闭'),
+            value: preferences.dualPlayerSwitch,
+            onChanged: _busy
+                ? null
+                : (value) {
+                    setState(() {
+                      _preferences = _preferences.copyWith(
+                        dualPlayerSwitch: value,
+                      );
+                    });
+                    _run(() => widget.onPreferences(_preferences));
+                  },
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile.adaptive(
             key: const ValueKey('player-auto-advance'),
             contentPadding: EdgeInsets.zero,
             title: const Text('自动连播'),
@@ -500,7 +518,9 @@ class _PlayerMenuState extends State<PlayerMenu> {
                 ? null
                 : (value) {
                     setState(() {
-                      _preferences = _preferences.copyWith(backgroundAudio: value);
+                      _preferences = _preferences.copyWith(
+                        backgroundAudio: value,
+                      );
                     });
                     _run(() => widget.onPreferences(_preferences));
                   },

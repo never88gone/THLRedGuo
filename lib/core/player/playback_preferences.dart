@@ -70,6 +70,7 @@ class PlaybackPreferences {
     this.episodeTransition = true,
     this.quietEpisodeAdvance = true,
     this.verticalEpisodeSwipe = true,
+    this.dualPlayerSwitch = true,
   });
 
   final double speed;
@@ -90,12 +91,10 @@ class PlaybackPreferences {
   final bool episodeTransition;
   final bool quietEpisodeAdvance;
   final bool verticalEpisodeSwipe;
+  final bool dualPlayerSwitch;
 
-  int get nextEpisodeWarmupBytes =>
-      (bufferSizeMb.clamp(4, 256) * 256 * 1024).clamp(
-        4 * 1024 * 1024,
-        16 * 1024 * 1024,
-      );
+  int get nextEpisodeWarmupBytes => (bufferSizeMb.clamp(4, 256) * 256 * 1024)
+      .clamp(4 * 1024 * 1024, 16 * 1024 * 1024);
 
   PlaybackPreferences copyWith({
     double? speed,
@@ -116,6 +115,7 @@ class PlaybackPreferences {
     bool? episodeTransition,
     bool? quietEpisodeAdvance,
     bool? verticalEpisodeSwipe,
+    bool? dualPlayerSwitch,
   }) => PlaybackPreferences(
     speed: speed ?? this.speed,
     quality: quality ?? this.quality,
@@ -130,12 +130,15 @@ class PlaybackPreferences {
     fillStyle: fillStyle ?? this.fillStyle,
     videoScaleMode: videoScaleMode ?? this.videoScaleMode,
     bufferSizeMb: (bufferSizeMb ?? this.bufferSizeMb).clamp(4, 256),
-    cacheDurationSecs:
-        (cacheDurationSecs ?? this.cacheDurationSecs).clamp(4, 300),
+    cacheDurationSecs: (cacheDurationSecs ?? this.cacheDurationSecs).clamp(
+      4,
+      300,
+    ),
     backgroundAudio: backgroundAudio ?? this.backgroundAudio,
     episodeTransition: episodeTransition ?? this.episodeTransition,
     quietEpisodeAdvance: quietEpisodeAdvance ?? this.quietEpisodeAdvance,
     verticalEpisodeSwipe: verticalEpisodeSwipe ?? this.verticalEpisodeSwipe,
+    dualPlayerSwitch: dualPlayerSwitch ?? this.dualPlayerSwitch,
   );
 
   Map<String, dynamic> toJson() => {
@@ -157,6 +160,7 @@ class PlaybackPreferences {
     'episodeTransition': episodeTransition,
     'quietEpisodeAdvance': quietEpisodeAdvance,
     'verticalEpisodeSwipe': verticalEpisodeSwipe,
+    'dualPlayerSwitch': dualPlayerSwitch,
   };
 
   factory PlaybackPreferences.fromJson(Map<String, dynamic> value) {
@@ -174,7 +178,10 @@ class PlaybackPreferences {
       (e) => e.name == decoderModeStr,
       orElse: () => PlaybackDecoderMode.hardware,
     );
-    final volume = (value['volume'] as num? ?? 100.0).toDouble().clamp(0.0, 100.0);
+    final volume = (value['volume'] as num? ?? 100.0).toDouble().clamp(
+      0.0,
+      100.0,
+    );
     final fillStyleStr = value['fillStyle'] as String?;
     final fillStyle = PlayerFillStyle.values.firstWhere(
       (e) => e.name == fillStyleStr,
@@ -190,14 +197,14 @@ class PlaybackPreferences {
             .toInt()
             .clamp(4, 256);
     final cacheDurationSecs =
-        (value['cacheDurationSecs'] as num? ??
-                defaultPlaybackCacheDurationSecs)
+        (value['cacheDurationSecs'] as num? ?? defaultPlaybackCacheDurationSecs)
             .toInt()
             .clamp(4, 300);
     final backgroundAudio = value['backgroundAudio'] as bool? ?? false;
     final episodeTransition = value['episodeTransition'] as bool? ?? true;
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
     final verticalEpisodeSwipe = value['verticalEpisodeSwipe'] as bool? ?? true;
+    final dualPlayerSwitch = value['dualPlayerSwitch'] as bool? ?? true;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
       throw const FormatException('播放偏好无效');
     }
@@ -220,6 +227,7 @@ class PlaybackPreferences {
       episodeTransition: episodeTransition,
       quietEpisodeAdvance: quietEpisodeAdvance,
       verticalEpisodeSwipe: verticalEpisodeSwipe,
+      dualPlayerSwitch: dualPlayerSwitch,
     );
   }
 }
