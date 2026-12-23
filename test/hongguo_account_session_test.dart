@@ -297,14 +297,16 @@ void main() {
       }),
     );
     addTearDown(session.logout);
-    var requests = 0;
+    final queries = <String>[];
     final client = MockClient((request) async {
-      requests++;
+      queries.add(request.url.queryParameters['query']!);
       expect(request.url.path, '/reading/bookapi/search/tab/v');
       expect(request.headers['Cookie'], 'sessionid=synthetic-session');
       expect(request.url.queryParameters['user_is_login'], '1');
       expect(request.url.queryParameters['device_id'], '7345678901234567100');
-      if (requests == 2) await session.logout();
+      if (request.url.queryParameters['query'] == 'synthetic-two') {
+        await session.logout();
+      }
       return http.Response(
         jsonEncode({
           'code': 0,
@@ -347,7 +349,9 @@ void main() {
       runtime.search('synthetic-two'),
       throwsA(isA<Exception>()),
     );
-    expect(requests, 2);
+    expect(queries.take(2), ['synthetic-one', 'synthetic-one']);
+    expect(queries.skip(2), isNotEmpty);
+    expect(queries.skip(2), everyElement('synthetic-two'));
   });
 
   test('四条取流线路与记忆备用线路均携带账号，CDN不接收账号', () async {
@@ -381,7 +385,7 @@ void main() {
         return http.Response('', 200);
       }
       final payload = jsonDecode(request.body) as Map;
-      final videoId = payload['mixed_video_id_map']['1004'][0] as String;
+      final videoId = payload['mixed_video_id_map']['1'][0] as String;
       return http.Response(
         jsonEncode({
           'code': 0,
@@ -420,8 +424,8 @@ void main() {
       media,
     );
     expect(hosts, [
-      'api5-normal-sinfonlineb.fqnovel.com',
       'reading.snssdk.com',
+      'api5-normal-sinfonlineb.fqnovel.com',
       'reading.snssdk.com',
       'api5-normal.fqnovel.com',
       'api5-normal.fqnovel.com',

@@ -53,6 +53,7 @@ globalThis.fetch = async function(url) {
           'app:discover:playlet',
           'app:discover:motion_comic',
           'app:discover:ai_playlet',
+          'app:discover:subscribe',
         ],
       );
     },

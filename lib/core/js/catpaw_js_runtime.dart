@@ -717,6 +717,7 @@ globalThis.__native_save_device = function(json) {
               uri.host.endsWith('.fqnovel.com')) &&
           {
             '/novel/player/video_detail/v1/',
+            '/novel/player/multi_video_detail/v1/',
             '/reading/bookapi/search/tab/v',
             '/reading/bookapi/bookmall/tab/v',
             '/reading/bookapi/bookmall/cell/change/v',

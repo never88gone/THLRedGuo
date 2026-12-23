@@ -368,6 +368,9 @@ void main() {
         if (request.url.path == '/service/2/device_register/') {
           return registration();
         }
+        if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+          return http.Response('', 200);
+        }
         expect(request.url.path, '/novel/player/video_detail/v1/');
         return http.Response(
           jsonEncode({
@@ -394,8 +397,125 @@ void main() {
       expect((result.vod['vod_play_url'] as String).split('#'), hasLength(2));
       expect(result.vod['vod_play_url'], contains('7345678901234568001'));
     });
+    test('批量详情按剧集 ID 匹配，播放器与备用接口沿用漫剧类型', () async {
+      const series = '7683364678067555390';
+      const video = '7345678901234568001';
+      const media = 'https://synthetic.qznovelvod.com/video/test.mp4';
+      final paths = <String>[];
+      final client = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/service/2/device_register/') return registration();
+        if (request.url.host == 'synthetic.qznovelvod.com') {
+          return http.Response('', 200, headers: {'content-type': 'video/mp4'});
+        }
+        paths.add(path);
+        final query = request.url.queryParameters;
+        for (final field in [
+          'version_code',
+          'manifest_version_code',
+          'update_version_code',
+          'pv_player',
+        ]) {
+          expect(query[field], '74932');
+        }
+        expect(query['version_name'], '7.4.9.32');
+        expect(
+          request.headers['user-agent'],
+          startsWith('com.phoenix.read/74932 '),
+        );
+        if (path == '/reading/bookapi/video_tab/multi_video_model/v') {
+          expect(SourceDiagnostics.stageFor(request.url), '播放解析');
+          expect(request.method, 'GET');
+          expect(query['video_id'], video);
+          expect(request.body, isEmpty);
+          return http.Response('', 200);
+        }
+        final body = jsonDecode(request.body) as Map;
+        if (path.endsWith('video_detail/v1/')) {
+          expect(SourceDiagnostics.stageFor(request.url), '详情');
+          expect(body['series_id'], series);
+          return http.Response(
+            jsonEncode({
+              'data': {
+                '7683364678067555391': {
+                  'video_data': {'series_title': 'other'},
+                },
+                series: {
+                  'video_data': {
+                    'series_id_str': series,
+                    'series_title': 'selected',
+                    'content_type': 1004,
+                    'video_list': [
+                      {'vid': video},
+                    ],
+                  },
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (path.contains('/multi_video_model/')) {
+          expect(body['mixed_video_id_map'], {
+            '1004': [video],
+          });
+          return http.Response('', 200);
+        }
+        expect(body['video_id'], video);
+        expect(body['content_type'], 1004);
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'video_model': jsonEncode({
+                'video_list': {
+                  'main': {
+                    'main_url': base64Encode(utf8.encode(media)),
+                    'codec_type': 'h264',
+                    'definition': '1080p',
+                  },
+                },
+              }),
+            },
+          }),
+          200,
+        );
+      });
+      final runtime = CatPawJsRuntime(client);
+      addTearDown(runtime.dispose);
+      addTearDown(client.close);
+      await runtime.init(hongguoScript);
+      final detail = await runtime.detail(series);
+      expect(detail.vod['vod_name'], 'selected');
+      expect((await runtime.play('', '${series}_$video')).url, media);
+      expect(paths, [
+        '/novel/player/multi_video_detail/v1/',
+        '/reading/bookapi/video_tab/multi_video_model/v',
+        '/novel/player/multi_video_model/v1/',
+        '/novel/player/video_model/v1/',
+      ]);
+    });
+    test('详情业务拒绝不会切换接口或重复请求', () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return registration();
+        }
+        calls++;
+        return http.Response('{"code":403}', 200);
+      });
+      final runtime = CatPawJsRuntime(client);
+      addTearDown(runtime.dispose);
+      addTearDown(client.close);
+      await runtime.init(hongguoScript);
+      await expectLater(
+        runtime.detail('7683364678067555390'),
+        throwsA(anything),
+      );
+      expect(calls, 1);
+    });
     test('6. App 播放解析真实模型地址，不使用网页预览兜底', () async {
       const media = 'https://synthetic.qznovelvod.com/video/synthetic.mp4';
+      var modelRequests = 0;
       final client = MockClient((request) async {
         if (request.url.path == '/service/2/device_register/') {
           return registration();
@@ -411,22 +531,31 @@ void main() {
             },
           );
         }
+        modelRequests++;
+        expect(request.method, 'GET');
+        expect(request.url.path, '/reading/bookapi/video_tab/multi_video_model/v');
+        expect(request.url.queryParameters['video_id'], '7345678901234568001');
+        expect(request.url.queryParameters['video_platform'], '1024');
+        expect(request.url.queryParameters['need_all_video_definition'], 'true');
+        expect(request.body, isEmpty);
+        final model = {
+          'video_list': {
+            'main': {
+              'main_url': base64Encode(utf8.encode(media)),
+              'codec_type': 'h264',
+              'definition': '1080p',
+              'vwidth': 1080,
+              'vheight': 1920,
+            },
+          },
+        };
         return http.Response(
           jsonEncode({
             'code': 0,
             'data': {
-              '7345678901234568001': {
-                'video_model': {
-                  'video_list': {
-                    'main': {
-                      'main_url': base64Encode(utf8.encode(media)),
-                      'codec_type': 'h264',
-                      'definition': '1080p',
-                      'vwidth': 1080,
-                      'vheight': 1920,
-                    },
-                  },
-                },
+              'video_model_data': {
+                '7345678901234568000': {'video_model': '{}'},
+                '7345678901234568001': {'video_model': jsonEncode(model)},
               },
             },
           }),
@@ -443,6 +572,7 @@ void main() {
       );
       expect(result.url, media);
       expect(result.quality, 1080);
+      expect(modelRequests, 1);
     });
     test('7. App 搜索注册会话、精确 ID 与分页传递', () async {
       SharedPreferences.setMockInitialValues({});
