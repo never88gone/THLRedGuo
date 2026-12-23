@@ -7,6 +7,8 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/player/playback_launch_page.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 
 class RecommendationsScreen extends StatefulWidget {
@@ -38,6 +40,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
   bool _hasMore = true;
   bool _failedMore = false;
   String? _error;
+  String _errorCode = '';
   int _generation = 0;
 
   @override
@@ -75,6 +78,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
       _loading = !more;
       _more = more;
       _error = null;
+      _errorCode = '';
       _failedMore = more;
     });
     try {
@@ -90,13 +94,16 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
         _items = page.items;
         _hasMore = page.hasMore;
         _error = page.warning.isEmpty ? null : page.warning;
+        _errorCode = '';
         _loading = _more = false;
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
+      final capturedCode = SourceResetCoordinator.extractErrorCode(error);
       setState(() {
         _loading = _more = false;
         _error = error.toString();
+        _errorCode = capturedCode;
       });
     }
   }
@@ -164,7 +171,10 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
           ),
         Expanded(
           child: !widget.store.allowsSource('hongguo')
-              ? const StatusPanel(title: '当前用户未开放精选短剧', message: '可在用户管理中调整站源权限。')
+              ? const StatusPanel(
+                  title: '当前用户未开放精选短剧',
+                  message: '可在用户管理中调整站源权限。',
+                )
               : _loading && _items.isEmpty
               ? Center(
                   child: Padding(
@@ -191,7 +201,9 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                           '正在同步最新短剧推荐，请稍候片刻',
                           style: TextStyle(
                             fontSize: 13,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -203,6 +215,28 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                   title: _error == null ? '暂无推荐' : '推荐暂时无法加载',
                   message: _error ?? '稍后刷新可获取新的推荐。',
                   onRetry: () => _load(force: true),
+                  secondaryAction:
+                      _error != null &&
+                          SourceResetCoordinator.shouldOfferReset(
+                            errorCode: _errorCode,
+                            errorMessage: _error,
+                            activeSourceId: widget.store.source,
+                            supportsSourceManagement:
+                                widget.repository.supportsSourceManagement,
+                          )
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SourceResetHintBanner(),
+                            const SizedBox(height: 12),
+                            SourceResetButton(
+                              repository: widget.repository,
+                              store: widget.store,
+                              compact: true,
+                            ),
+                          ],
+                        )
+                      : null,
                 )
               : LayoutBuilder(
                   builder: (context, constraints) => RefreshIndicator(

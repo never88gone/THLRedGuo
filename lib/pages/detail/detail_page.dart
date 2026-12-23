@@ -1,3 +1,5 @@
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 import '../../views/account/hongguo_social_dialog.dart';
 import '../../core/account/hongguo_account_session.dart';
 import '../../core/account/hongguo_account_social.dart';
@@ -60,6 +62,8 @@ class DetailScreen extends StatefulWidget {
 class _DetailScreenState extends State<DetailScreen> {
   DramaDetail? _detail;
   String? _error;
+  String _errorCode = '';
+  String _lastPromptedResetKey = '';
   bool _loading = true;
   int _generation = 0;
   int _episodePage = 0;
@@ -81,9 +85,9 @@ class _DetailScreenState extends State<DetailScreen> {
     if (_vaultController.isInVault(drama.id)) {
       await _vaultController.removeFromVault(drama.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已将《${drama.title}》移出隐私短剧库')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已将《${drama.title}》移出隐私短剧库')));
       }
       return;
     }
@@ -96,9 +100,9 @@ class _DetailScreenState extends State<DetailScreen> {
     }
     await _vaultController.addToVault(drama);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已将《${drama.title}》加入隐私短剧库')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已将《${drama.title}》加入隐私短剧库')));
     }
   }
 
@@ -109,6 +113,39 @@ class _DetailScreenState extends State<DetailScreen> {
           drama: _detail?.drama ?? widget.drama,
         )
       : null;
+
+  void _promptSourceResetIfNeeded(
+    Drama drama, {
+    required String errorCode,
+    String? errorMessage,
+  }) {
+    if (!SourceResetCoordinator.shouldAutoDialog(
+      errorCode: errorCode,
+      errorMessage: errorMessage,
+      dramaSource: drama.source,
+      dramaId: drama.id,
+      supportsSourceManagement: widget.repository.supportsSourceManagement,
+    )) {
+      return;
+    }
+    final promptKey =
+        '${drama.id}:${errorCode.isNotEmpty ? errorCode : errorMessage ?? ''}';
+    if (promptKey == _lastPromptedResetKey) {
+      return;
+    }
+    _lastPromptedResetKey = promptKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _error == null) return;
+      unawaited(
+        showSourceResetPromptDialog(
+          context,
+          repository: widget.repository,
+          store: widget.store,
+          errorCode: errorCode,
+        ),
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -166,6 +203,7 @@ class _DetailScreenState extends State<DetailScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _errorCode = '';
     });
     try {
       drama = await resolveHongguoSeriesIdentity(
@@ -217,9 +255,7 @@ class _DetailScreenState extends State<DetailScreen> {
       widget.repository.catalogUpdates.publish(merged, retryCover: true);
       if (HongguoAccountSocial.shared.active && merged.source == 'hongguo') {
         unawaited(
-          HongguoAccountSocial.shared
-              .load(merged)
-              .catchError((Object _) {}),
+          HongguoAccountSocial.shared.load(merged).catchError((Object _) {}),
         );
       }
       unawaited(_supplement(merged, generation));
@@ -249,10 +285,14 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted || generation != _generation) {
         return;
       }
+      final code = SourceResetCoordinator.extractErrorCode(error);
+      final message = error.toString();
       setState(() {
-        _error = error.toString();
+        _error = message;
+        _errorCode = code;
         _loading = false;
       });
+      _promptSourceResetIfNeeded(drama, errorCode: code, errorMessage: message);
       widget.repository.catalogUpdates.publish(
         widget.repository.catalogUpdates.current(drama),
         retryCover: true,
@@ -345,19 +385,13 @@ class _DetailScreenState extends State<DetailScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            nextSubscribed ? '预约成功，可在个人中心「我的预约」查看' : '已取消预约',
-          ),
+          content: Text(nextSubscribed ? '预约成功，可在个人中心「我的预约」查看' : '已取消预约'),
         ),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${nextSubscribed ? '预约' : '取消预约'}失败：$error',
-          ),
-        ),
+        SnackBar(content: Text('${nextSubscribed ? '预约' : '取消预约'}失败：$error')),
       );
     } finally {
       if (mounted) setState(() => _reserving = false);
@@ -538,6 +572,7 @@ class _DetailScreenState extends State<DetailScreen> {
       _detail = DramaDetail(safeDrama, const <Episode>[]);
       _loading = true;
       _error = null;
+      _errorCode = '';
       _expandedDescription = false;
     });
 
@@ -582,9 +617,7 @@ class _DetailScreenState extends State<DetailScreen> {
       widget.repository.catalogUpdates.publish(merged, retryCover: true);
       if (HongguoAccountSocial.shared.active && merged.source == 'hongguo') {
         unawaited(
-          HongguoAccountSocial.shared
-              .load(merged)
-              .catchError((Object _) {}),
+          HongguoAccountSocial.shared.load(merged).catchError((Object _) {}),
         );
       }
       unawaited(_supplement(merged, generation));
@@ -592,10 +625,18 @@ class _DetailScreenState extends State<DetailScreen> {
       await saveUserChange(context, () => widget.store.refreshDrama(merged));
     } catch (error) {
       if (!mounted || generation != _generation) return;
+      final code = SourceResetCoordinator.extractErrorCode(error);
+      final message = error.toString();
       setState(() {
-        _error = error.toString();
+        _error = message;
+        _errorCode = code;
         _loading = false;
       });
+      _promptSourceResetIfNeeded(
+        safeDrama,
+        errorCode: code,
+        errorMessage: message,
+      );
     }
   }
 
@@ -692,10 +733,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.black40,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppColors.white20,
-                        width: 0.8,
-                      ),
+                      border: Border.all(color: AppColors.white20, width: 0.8),
                     ),
                     child: SizedBox(
                       width: 40,
@@ -729,10 +767,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.black40,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: AppColors.white20,
-                      width: 0.8,
-                    ),
+                    border: Border.all(color: AppColors.white20, width: 0.8),
                   ),
                   child: SizedBox(
                     width: 40,
@@ -982,8 +1017,8 @@ class _DetailScreenState extends State<DetailScreen> {
                           !_loading &&
                           _error == null &&
                           _isUpcoming(drama, episodes);
-                      final subscribed =
-                          HongguoAccountSocial.shared.isSubscribed(drama);
+                      final subscribed = HongguoAccountSocial.shared
+                          .isSubscribed(drama);
                       if (upcoming) {
                         return Row(
                           children: [
@@ -1031,8 +1066,10 @@ class _DetailScreenState extends State<DetailScreen> {
                                         )
                                       : Icon(
                                           subscribed
-                                              ? Icons.notifications_active_rounded
-                                              : Icons.notifications_none_rounded,
+                                              ? Icons
+                                                    .notifications_active_rounded
+                                              : Icons
+                                                    .notifications_none_rounded,
                                           size: 24,
                                         ),
                                   label: Text(
@@ -1325,11 +1362,44 @@ class _DetailScreenState extends State<DetailScreen> {
         ),
       );
     }
+    final currentDrama = _detail?.drama ?? widget.drama;
+    final showSourceReset =
+        _error != null &&
+        SourceResetCoordinator.shouldOfferReset(
+          errorCode: _errorCode,
+          errorMessage: _error,
+          dramaSource: currentDrama.source,
+          dramaId: currentDrama.id,
+          supportsSourceManagement: widget.repository.supportsSourceManagement,
+        );
+    final diagnostics = _sourceDiagnostics;
+    final secondaryAction = showSourceReset
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SourceResetHintBanner(),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  SourceResetButton(
+                    repository: widget.repository,
+                    store: widget.store,
+                    compact: true,
+                  ),
+                  ?diagnostics,
+                ],
+              ),
+            ],
+          )
+        : diagnostics;
     return StatusPanel(
       title: _error != null ? '剧集信息暂时不可用' : '暂时没有可播放的集数',
       message: _error ?? '可以更新剧集信息后重试。',
       onRetry: _load,
-      secondaryAction: _sourceDiagnostics,
+      secondaryAction: secondaryAction,
     );
   }
 
@@ -1689,7 +1759,9 @@ class _DetailScreenState extends State<DetailScreen> {
                         decoration: BoxDecoration(
                           color: isDark
                               ? AppColors.darkSurfaceElevated
-                              : colors.surfaceContainerHighest.withValues(alpha: 0.7),
+                              : colors.surfaceContainerHighest.withValues(
+                                  alpha: 0.7,
+                                ),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: isDark
@@ -1876,7 +1948,9 @@ class _DetailScreenState extends State<DetailScreen> {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.textPrimaryDark : colors.onSurface,
+                          color: isDark
+                              ? AppColors.textPrimaryDark
+                              : colors.onSurface,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1903,7 +1977,9 @@ class _DetailScreenState extends State<DetailScreen> {
                         '快速切季',
                         style: TextStyle(
                           fontSize: 12,
-                          color: isDark ? AppColors.textTertiaryDark : colors.onSurfaceVariant,
+                          color: isDark
+                              ? AppColors.textTertiaryDark
+                              : colors.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -1929,155 +2005,176 @@ class _DetailScreenState extends State<DetailScreen> {
                                 return Padding(
                                   key: isCurrent ? _currentSeasonKey : null,
                                   padding: const EdgeInsets.only(right: 8),
-                                child: TvFocusHighlight(
-                                  borderRadius: 14,
-                                  highContrast: isCurrent,
-                                  child: InkWell(
-                                    key: ValueKey('series-${entry.drama.id}'),
-                                  onTap: isCurrent
-                                      ? null
-                                      : () => _openSeriesDrama(entry.drama),
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      gradient: isCurrent
-                                          ? AppGradients.primary
-                                          : null,
-                                      color: isCurrent
+                                  child: TvFocusHighlight(
+                                    borderRadius: 14,
+                                    highContrast: isCurrent,
+                                    child: InkWell(
+                                      key: ValueKey('series-${entry.drama.id}'),
+                                      onTap: isCurrent
                                           ? null
-                                          : (isDark
-                                              ? AppColors.darkSurfaceElevated
-                                              : colors.surface),
+                                          : () => _openSeriesDrama(entry.drama),
                                       borderRadius: BorderRadius.circular(14),
-                                      boxShadow: isCurrent
-                                          ? AppShadows.pillGlow
-                                          : null,
-                                      border: Border.all(
-                                        color: isCurrent
-                                            ? AppColors.hongguoRed
-                                            : (isNew
-                                                  ? AppColors.hongguoRedWithAlpha(
-                                                      0.6,
-                                                    )
-                                                  : (isDark
-                                                      ? AppColors.darkBorder
-                                                      : colors.outlineVariant.withValues(alpha: 0.45))),
-                                        width: isCurrent ? 1.2 : 0.8,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Row(
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          gradient: isCurrent
+                                              ? AppGradients.primary
+                                              : null,
+                                          color: isCurrent
+                                              ? null
+                                              : (isDark
+                                                    ? AppColors
+                                                          .darkSurfaceElevated
+                                                    : colors.surface),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          boxShadow: isCurrent
+                                              ? AppShadows.pillGlow
+                                              : null,
+                                          border: Border.all(
+                                            color: isCurrent
+                                                ? AppColors.hongguoRed
+                                                : (isNew
+                                                      ? AppColors.hongguoRedWithAlpha(
+                                                          0.6,
+                                                        )
+                                                      : (isDark
+                                                            ? AppColors
+                                                                  .darkBorder
+                                                            : colors
+                                                                  .outlineVariant
+                                                                  .withValues(
+                                                                    alpha: 0.45,
+                                                                  ))),
+                                            width: isCurrent ? 1.2 : 0.8,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Text(
-                                              entry.label,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color: isCurrent
-                                                    ? AppColors.white
-                                                    : (isDark
-                                                        ? AppColors.textPrimaryDark
-                                                        : colors.onSurface),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  entry.label,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: isCurrent
+                                                        ? AppColors.white
+                                                        : (isDark
+                                                              ? AppColors
+                                                                    .textPrimaryDark
+                                                              : colors
+                                                                    .onSurface),
+                                                  ),
+                                                ),
+                                                if (isCurrent) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 4,
+                                                          vertical: 1,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          AppColors.whiteWithAlpha(
+                                                            0.25,
+                                                          ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            4,
+                                                          ),
+                                                    ),
+                                                    child: const Text(
+                                                      '当前',
+                                                      style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: AppColors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ] else if (isNew) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 4,
+                                                          vertical: 1,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          AppColors.hongguoRed,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            4,
+                                                          ),
+                                                    ),
+                                                    child: const Text(
+                                                      'NEW',
+                                                      style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: AppColors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 160,
+                                              ),
+                                              child: Text(
+                                                watched != null
+                                                    ? '看至第${watched.episode}集'
+                                                    : (isCurrent
+                                                          ? '正在浏览'
+                                                          : entry.drama.title),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: isCurrent
+                                                      ? AppColors.whiteWithAlpha(
+                                                          0.85,
+                                                        )
+                                                      : (isDark
+                                                            ? AppColors
+                                                                  .textTertiaryDark
+                                                            : colors
+                                                                  .onSurfaceVariant),
+                                                ),
                                               ),
                                             ),
-                                            if (isCurrent) ...[
-                                              const SizedBox(width: 4),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 4,
-                                                      vertical: 1,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      AppColors.whiteWithAlpha(
-                                                        0.25,
-                                                      ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: const Text(
-                                                  '当前',
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: AppColors.white,
-                                                  ),
-                                                ),
-                                              ),
-                                            ] else if (isNew) ...[
-                                              const SizedBox(width: 4),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 4,
-                                                      vertical: 1,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.hongguoRed,
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: const Text(
-                                                  'NEW',
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: AppColors.white,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
                                           ],
                                         ),
-                                        const SizedBox(height: 2),
-                                        ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 160,
-                                          ),
-                                          child: Text(
-                                            watched != null
-                                                ? '看至第${watched.episode}集'
-                                                : (isCurrent
-                                                      ? '正在浏览'
-                                                      : entry.drama.title),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              color: isCurrent
-                                                  ? AppColors.whiteWithAlpha(
-                                                      0.85,
-                                                    )
-                                                  : (isDark
-                                                      ? AppColors.textTertiaryDark
-                                                      : colors.onSurfaceVariant),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                                ),
-                              );
-                            },
-                          ),
+                                );
+                              },
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
                 ],
               ),
             ),
@@ -2136,85 +2233,85 @@ class _DetailScreenState extends State<DetailScreen> {
       child: Material(
         color: AppColors.transparent,
         child: InkWell(
-        onTap: () async {
-          Navigator.of(sheetContext).pop();
-          if (_profileEpoch != widget.store.profileEpoch) return;
-          await saveUserChange(
-            context,
-            () => widget.store.setFollowStatus(drama, status),
-          );
-        },
-        borderRadius: BorderRadius.circular(16),
-        child: Ink(
-          decoration: BoxDecoration(
-            color: isSelected
-                ? statusColor.withValues(alpha: 0.12)
-                : colors.surfaceContainerHighest.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
+          onTap: () async {
+            Navigator.of(sheetContext).pop();
+            if (_profileEpoch != widget.store.profileEpoch) return;
+            await saveUserChange(
+              context,
+              () => widget.store.setFollowStatus(drama, status),
+            );
+          },
+          borderRadius: BorderRadius.circular(16),
+          child: Ink(
+            decoration: BoxDecoration(
               color: isSelected
-                  ? statusColor.withValues(alpha: 0.55)
-                  : colors.outlineVariant.withValues(alpha: 0.25),
-              width: isSelected ? 1.4 : 0.8,
+                  ? statusColor.withValues(alpha: 0.12)
+                  : colors.surfaceContainerHighest.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? statusColor.withValues(alpha: 0.55)
+                    : colors.outlineVariant.withValues(alpha: 0.25),
+                width: isSelected ? 1.4 : 0.8,
+              ),
             ),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? statusColor.withValues(alpha: 0.2)
-                      : colors.surfaceContainerHighest,
-                  shape: BoxShape.circle,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? statusColor.withValues(alpha: 0.2)
+                        : colors.surfaceContainerHighest,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _followStatusIcon(status, filled: isSelected),
+                    color: isSelected ? statusColor : colors.onSurfaceVariant,
+                    size: 20,
+                  ),
                 ),
-                child: Icon(
-                  _followStatusIcon(status, filled: isSelected),
-                  color: isSelected ? statusColor : colors.onSurfaceVariant,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      status.label,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        color: isSelected ? statusColor : colors.onSurface,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        status.label,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: isSelected ? statusColor : colors.onSurface,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _followStatusDescription(status),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                      const SizedBox(height: 2),
+                      Text(
+                        _followStatusDescription(status),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (isSelected)
-                Icon(Icons.check_circle_rounded, color: statusColor, size: 22)
-              else
-                Icon(
-                  Icons.circle_outlined,
-                  color: colors.outlineVariant.withValues(alpha: 0.4),
-                  size: 20,
-                ),
-            ],
+                if (isSelected)
+                  Icon(Icons.check_circle_rounded, color: statusColor, size: 22)
+                else
+                  Icon(
+                    Icons.circle_outlined,
+                    color: colors.outlineVariant.withValues(alpha: 0.4),
+                    size: 20,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -2418,7 +2515,9 @@ class _DetailScreenState extends State<DetailScreen> {
                       decoration: BoxDecoration(
                         color: isFollowed
                             ? statusColor.withValues(alpha: 0.14)
-                            : colors.surfaceContainerHighest.withValues(alpha: 0.7),
+                            : colors.surfaceContainerHighest.withValues(
+                                alpha: 0.7,
+                              ),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: isFollowed
@@ -2441,11 +2540,13 @@ class _DetailScreenState extends State<DetailScreen> {
                           Text(
                             isFollowed
                                 ? ((state.status != FollowStatus.planned)
-                                    ? state.label
-                                    : '已追剧')
+                                      ? state.label
+                                      : '已追剧')
                                 : '追剧',
                             style: TextStyle(
-                              color: isFollowed ? statusColor : colors.onSurface,
+                              color: isFollowed
+                                  ? statusColor
+                                  : colors.onSurface,
                               fontSize: 11.5,
                               fontWeight: isFollowed
                                   ? FontWeight.w700

@@ -4,6 +4,7 @@ import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/home/home_loading_view.dart';
+import 'package:THLRedLook/utils/theme/app_colors.dart';
 
 /// 首页短剧网格与分类列表视图
 class HomeCatalogView extends StatelessWidget {
@@ -31,6 +32,7 @@ class HomeCatalogView extends StatelessWidget {
     required this.tileBuilder,
     this.loadingMessage,
     this.loadingHint,
+    this.onResetSource,
   });
 
   final List<Drama> items;
@@ -60,6 +62,7 @@ class HomeCatalogView extends StatelessWidget {
   tileBuilder;
   final String? loadingMessage;
   final String? loadingHint;
+  final VoidCallback? onResetSource;
 
   Widget _paginationFooter(BuildContext context) {
     if (loadingMore) return const CircularProgressIndicator();
@@ -108,9 +111,50 @@ class HomeCatalogView extends StatelessWidget {
                 message: error!,
                 onRetry: onRetryLoad,
                 secondaryAction: supportsSourceManagement
-                    ? TextButton(
-                        onPressed: onManageSources,
-                        child: const Text('站源诊断'),
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (onResetSource != null)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 10),
+                              child: Text(
+                                '检测到旧会话或凭证异常，建议前往「设置 → 站源管理 → 重置数据源与凭证」重建官方连接后再重试。',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.hongguoAmber,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              if (onResetSource != null)
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'error-open-source-reset',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.hongguoRed,
+                                    foregroundColor: AppColors.white,
+                                  ),
+                                  onPressed: onResetSource,
+                                  icon: const Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('去重置凭证'),
+                                ),
+                              TextButton(
+                                onPressed: onManageSources,
+                                child: const Text('站源诊断'),
+                              ),
+                            ],
+                          ),
+                        ],
                       )
                     : null,
                 icon: Icons.wifi_off_rounded,

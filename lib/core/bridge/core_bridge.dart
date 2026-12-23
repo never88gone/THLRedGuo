@@ -111,6 +111,7 @@ abstract class AppRepository {
   Future<bool> jsSourceRemove(String sourceId) async => false;
   Future<bool> jsSourceClearAll() async => false;
   Future<int> jsSourceScan() async => 0;
+  Future<bool> jsSourceResetOfficial() async => false;
   bool get supportsSourceManagement => false;
   Future<void> activateAllSources() async {}
   Future<SourceStatus> sourceStatus(String source) async =>
@@ -866,6 +867,16 @@ class NativeRepository extends AppRepository {
   Future<int> jsSourceScan() async {
     final result = await _call({'action': 'jsSource.scan'});
     return (result['count'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<bool> jsSourceResetOfficial() async {
+    final result = await _call({'action': 'jsSource.resetOfficial'});
+    final ok = result['ok'] == true;
+    if (ok) {
+      _recommendationPages.clear();
+    }
+    return ok;
   }
 
   @override

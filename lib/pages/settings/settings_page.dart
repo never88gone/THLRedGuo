@@ -181,19 +181,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (!isTv)
                     SettingsSwitchTile(
                       key: const ValueKey('settings-main-pip-switch'),
-                      leading: const Icon(
-                        Icons.picture_in_picture_alt_rounded,
-                      ),
+                      leading: const Icon(Icons.picture_in_picture_alt_rounded),
                       title: const Text('画中画模式'),
                       subtitle: Text(
                         playPrefs.pictureInPicture
                             ? (defaultTargetPlatform == TargetPlatform.macOS ||
-                                    defaultTargetPlatform ==
-                                        TargetPlatform.windows ||
-                                    defaultTargetPlatform ==
-                                        TargetPlatform.linux)
-                                ? '已开启画中画（支持置顶悬浮迷你小窗）'
-                                : '已开启画中画（切出应用或点击按钮悬浮播放）'
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.windows ||
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.linux)
+                                  ? '已开启画中画（支持置顶悬浮迷你小窗）'
+                                  : '已开启画中画（切出应用或点击按钮悬浮播放）'
                             : '已关闭（开启后可在播放器使用画中画小窗）',
                       ),
                       value: playPrefs.pictureInPicture,
@@ -240,6 +238,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                   ),
+                  if (widget.repository.supportsSourceManagement)
+                    SettingsTile(
+                      key: const ValueKey('settings-sources-management'),
+                      leading: const Icon(Icons.speed_rounded),
+                      title: const Text('站源管理'),
+                      subtitle: const Text('重置数据源与凭证 · 站源状态与连接管理'),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => SourcesScreen(
+                            repository: widget.repository,
+                            store: widget.store,
+                          ),
+                        ),
+                      ),
+                    ),
                   SettingsTile(
                     key: const ValueKey('settings-js-sources'),
                     leading: const Icon(Icons.javascript_rounded),
@@ -267,23 +281,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  if (widget.repository.supportsSourceManagement &&
-                      (widget.store.isZhenguojianActivated ||
-                          widget.store.sources.length > 1))
-                    SettingsTile(
-                      leading: const Icon(Icons.speed_rounded),
-                      title: const Text('站源管理'),
-                      subtitle: const Text('多源站启用状态、健康诊断与网络测速'),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => SourcesScreen(
-                            repository: widget.repository,
-                            store: widget.store,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
 

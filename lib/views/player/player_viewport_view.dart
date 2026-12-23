@@ -29,6 +29,7 @@ import 'package:THLRedLook/views/player/player_loading_overlay_view.dart';
 import 'package:THLRedLook/views/player/player_pip_placeholder_view.dart';
 import 'package:THLRedLook/views/player/player_save_warning_banner.dart';
 import 'package:THLRedLook/views/player/player_swipe_stage_view.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 
@@ -122,6 +123,8 @@ class PlayerViewportView extends StatelessWidget {
     this.showEpisodesAction = false,
     this.onSynopsis,
     this.onDownload,
+    this.showSourceResetAction = false,
+    this.onResetSource,
   });
 
   final double topPadding;
@@ -162,6 +165,8 @@ class PlayerViewportView extends StatelessWidget {
   final String loadingMessage;
   final String? error;
   final bool localFailure;
+  final bool showSourceResetAction;
+  final Future<void> Function()? onResetSource;
   final String? saveWarning;
   final Player player;
   final DualPlayerPool? dualPlayerPool;
@@ -600,45 +605,70 @@ class PlayerViewportView extends StatelessWidget {
                           message: error!,
                           onRetry: onRetry,
                           action: localFailure ? '重试本地播放' : '重试播放',
-                          secondaryAction: Wrap(
-                            spacing: 12,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.center,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                          secondaryAction: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (listeningMode && onExitListeningMode != null)
-                                FilledButton.icon(
-                                  key: const ValueKey(
-                                    'listening-error-restore-video',
-                                  ),
-                                  onPressed: onExitListeningMode,
-                                  icon: const Icon(
-                                    Icons.ondemand_video_rounded,
-                                  ),
-                                  label: const Text('切回视频画面'),
-                                ),
-                              FilledButton.tonalIcon(
-                                onPressed: () => DiaryService.showDiaryDialog(
-                                  context,
-                                  fetchDiagnostics: onFetchDiagnostics,
-                                ),
-                                icon: const Icon(Icons.receipt_long_rounded),
-                                label: const Text('查看播放日记'),
-                              ),
-                              if (localFailure && allowOnlineFallback)
-                                TextButton.icon(
-                                  onPressed: onSwitchOnline,
-                                  icon: const Icon(Icons.cloud_outlined),
-                                  label: const Text('改为在线播放'),
-                                )
-                              else if (!localFailure &&
+                              if (showSourceResetAction &&
+                                  !localFailure &&
                                   !localOnly &&
-                                  repository.supportsSourceManagement)
-                                SourceDiagnosticsButton(
-                                  repository: repository,
-                                  store: store,
-                                  drama: detail.drama,
-                                ),
+                                  repository.supportsSourceManagement) ...[
+                                const SourceResetHintBanner(),
+                              ],
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 10,
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (showSourceResetAction &&
+                                      !localFailure &&
+                                      !localOnly &&
+                                      repository.supportsSourceManagement)
+                                    SourceResetButton(
+                                      repository: repository,
+                                      store: store,
+                                      compact: true,
+                                      onBeforeNavigate: onResetSource,
+                                    ),
+                                  if (listeningMode &&
+                                      onExitListeningMode != null)
+                                    FilledButton.icon(
+                                      key: const ValueKey(
+                                        'listening-error-restore-video',
+                                      ),
+                                      onPressed: onExitListeningMode,
+                                      icon: const Icon(
+                                        Icons.ondemand_video_rounded,
+                                      ),
+                                      label: const Text('切回视频画面'),
+                                    ),
+                                  FilledButton.tonalIcon(
+                                    onPressed: () =>
+                                        DiaryService.showDiaryDialog(
+                                          context,
+                                          fetchDiagnostics: onFetchDiagnostics,
+                                        ),
+                                    icon: const Icon(
+                                      Icons.receipt_long_rounded,
+                                    ),
+                                    label: const Text('查看播放日记'),
+                                  ),
+                                  if (localFailure && allowOnlineFallback)
+                                    TextButton.icon(
+                                      onPressed: onSwitchOnline,
+                                      icon: const Icon(Icons.cloud_outlined),
+                                      label: const Text('改为在线播放'),
+                                    )
+                                  else if (!localFailure &&
+                                      !localOnly &&
+                                      repository.supportsSourceManagement)
+                                    SourceDiagnosticsButton(
+                                      repository: repository,
+                                      store: store,
+                                      drama: detail.drama,
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                           icon: Icons.play_disabled_rounded,

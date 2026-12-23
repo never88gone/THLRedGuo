@@ -4,12 +4,14 @@ import 'dart:io';
 import '../account/hongguo_account_session.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 import 'package:THLRedLook/core/js/cover_worker_isolate.dart';
+import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
 import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
@@ -345,11 +347,16 @@ class DartCoreEngine {
       final result = await _handleAction(action, input);
       return {'ok': true, 'data': result};
     } catch (e) {
-      return {
-        'ok': false,
-        'error': e.toString(),
-        'code': e is CatPawSourceFailure ? e.code : 'CORE_ERROR',
+      final code = switch (e) {
+        CatPawSourceFailure f => f.code,
+        HongguoAccountFailure f => f.code,
+        TimeoutException _ => 'TIMEOUT',
+        FormatException _ => 'INVALID_RESPONSE',
+        SocketException _ => 'CONNECTION',
+        HandshakeException _ || TlsException _ => 'TLS',
+        _ => 'CORE_ERROR',
       };
+      return {'ok': false, 'error': e.toString(), 'code': code};
     } finally {
       if (trackRead && _activeReads[session]?.sequence == sequence) {
         _activeReads.remove(session);
@@ -491,6 +498,8 @@ class DartCoreEngine {
       case 'jsSource.scan':
         await _scanSources();
         return {'count': _installedSources.length, 'active': _activeSourceId};
+      case 'jsSource.resetOfficial':
+        return await _resetOfficialSourceAndSession();
 
       // 站源状态与任务
       case 'sourceStatus':
@@ -763,6 +772,47 @@ class DartCoreEngine {
     } else if (_installedSources.isEmpty) {
       _activeSourceId = '';
     }
+  }
+
+  Future<String?> _loadBuiltInHongguoScript() async {
+    try {
+      final bundled = await rootBundle.loadString('assets/sources/hongguo.js');
+      if (bundled.trim().isNotEmpty) return bundled;
+    } catch (_) {}
+    try {
+      final localFile = File('assets/sources/hongguo.js');
+      if (await localFile.exists()) {
+        final content = await localFile.readAsString();
+        if (content.trim().isNotEmpty) return content;
+      }
+    } catch (_) {}
+    return _sourceScripts['hongguo'];
+  }
+
+  Future<Map<String, dynamic>> _resetOfficialSourceAndSession() async {
+    await HongguoGuestSession.shared.clear();
+    await _ensureDirectories();
+    _spiderPool.remove('hongguo');
+    _coverWorker.invalidateSource('hongguo');
+    _clearCatalogCache();
+
+    final script = await _loadBuiltInHongguoScript();
+    if (script != null && script.trim().isNotEmpty) {
+      final meta = _parseScriptMeta(script, 'hongguo.js');
+      if (meta != null) {
+        final targetFile = File(p.join(_sourcesDir, 'hongguo.js'));
+        await targetFile.writeAsString(script, flush: true);
+        _installedSources[meta.id] = meta;
+        _sourceScripts[meta.id] = script;
+        _activeSourceId = meta.id;
+      }
+    } else if (_installedSources.containsKey('hongguo')) {
+      _activeSourceId = 'hongguo';
+    }
+    return {
+      'ok': _installedSources.containsKey('hongguo'),
+      'active': _activeSourceId,
+    };
   }
 
   JsSourceMeta? _parseScriptMeta(String script, String fileName) {

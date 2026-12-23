@@ -8,6 +8,8 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/ranking/ranking_models.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 import 'package:THLRedLook/views/rankings/ranking_list_tile.dart';
 import 'package:THLRedLook/views/rankings/ranking_waterfall_card.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
@@ -35,6 +37,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
   bool _loading = true, _more = false, _hasMore = false, _failedMore = false;
   int _page = 1, _generation = 0;
   String? _error;
+  String _errorCode = '';
   String _updated = '';
   bool? _waterfallMode;
 
@@ -75,6 +78,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _errorCode = '';
     });
     try {
       final allBoards = (await widget.repository.rankingBoards())
@@ -101,7 +105,11 @@ class _RankingsScreenState extends State<RankingsScreen> {
         _boards = boards;
         _board =
             boards
-                .where((board) => board.source == targetSource || board.groupId == targetSource)
+                .where(
+                  (board) =>
+                      board.source == targetSource ||
+                      board.groupId == targetSource,
+                )
                 .firstOrNull ??
             boards.firstOrNull;
         _loading = false;
@@ -109,9 +117,11 @@ class _RankingsScreenState extends State<RankingsScreen> {
       if (_board != null) await _load();
     } catch (error) {
       if (mounted && generation == _generation) {
+        final capturedCode = SourceResetCoordinator.extractErrorCode(error);
         setState(() {
           _loading = false;
           _error = error.toString();
+          _errorCode = capturedCode;
         });
       }
     }
@@ -125,6 +135,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
       _loading = !more;
       _more = more;
       _error = null;
+      _errorCode = '';
       _failedMore = false;
     });
     try {
@@ -139,7 +150,9 @@ class _RankingsScreenState extends State<RankingsScreen> {
         final seen = base.map((e) => e.drama.id).toSet();
         for (final item in result.items) {
           if (seen.add(item.drama.id)) {
-            base.add(RankingItem(base.length + 1, item.drama, metric: item.metric));
+            base.add(
+              RankingItem(base.length + 1, item.drama, metric: item.metric),
+            );
           }
         }
         _items = base;
@@ -147,21 +160,25 @@ class _RankingsScreenState extends State<RankingsScreen> {
         _hasMore = result.hasMore;
         _updated = result.updatedText;
         _error = result.warning.isEmpty ? null : result.warning;
+        _errorCode = '';
         _loading = false;
         _more = false;
       });
     } catch (error) {
       if (mounted && generation == _generation) {
         final errorStr = error.toString();
-        final isCursorExpired = errorStr.contains('CURSOR_EXPIRED') ||
+        final isCursorExpired =
+            errorStr.contains('CURSOR_EXPIRED') ||
             errorStr.contains('MISSING_CURSOR') ||
             errorStr.contains('游标');
         if (isCursorExpired && more) {
           unawaited(_load(more: false, force: true));
           return;
         }
+        final capturedCode = SourceResetCoordinator.extractErrorCode(error);
         setState(() {
           _error = error.toString();
+          _errorCode = capturedCode;
           _failedMore = more;
           _loading = false;
           _more = false;
@@ -215,24 +232,25 @@ class _RankingsScreenState extends State<RankingsScreen> {
           child: PopupMenuButton<SourceGroup>(
             tooltip: '切换榜单站源',
             enabled: groups.length > 1,
-            onSelected: (group) =>
-                _select(_boards.firstWhere((board) => board.groupId == group.id)),
-          itemBuilder: (_) => [
-            for (final group in groups)
-              PopupMenuItem(value: group, child: Text(group.name)),
-          ],
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _board == null
-                    ? '榜单'
-                    : '${SourceSite.byId(_board!.source).groupName}榜单',
-              ),
-              if (groups.length > 1) const Icon(Icons.expand_more_rounded),
+            onSelected: (group) => _select(
+              _boards.firstWhere((board) => board.groupId == group.id),
+            ),
+            itemBuilder: (_) => [
+              for (final group in groups)
+                PopupMenuItem(value: group, child: Text(group.name)),
             ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _board == null
+                      ? '榜单'
+                      : '${SourceSite.byId(_board!.source).groupName}榜单',
+                ),
+                if (groups.length > 1) const Icon(Icons.expand_more_rounded),
+              ],
+            ),
           ),
-        ),
         ),
         actions: [
           IconButton(
@@ -336,9 +354,9 @@ class _RankingsScreenState extends State<RankingsScreen> {
                                 : '正在同步最新榜单排行，请稍候片刻',
                             style: TextStyle(
                               fontSize: 13,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -351,6 +369,29 @@ class _RankingsScreenState extends State<RankingsScreen> {
                       onRetry: _board == null
                           ? _initialize
                           : () => _load(force: true),
+                      secondaryAction:
+                          _error != null &&
+                              SourceResetCoordinator.shouldOfferReset(
+                                errorCode: _errorCode,
+                                errorMessage: _error,
+                                activeSourceId:
+                                    _board?.source ?? widget.store.source,
+                                supportsSourceManagement:
+                                    widget.repository.supportsSourceManagement,
+                              )
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SourceResetHintBanner(),
+                                const SizedBox(height: 12),
+                                SourceResetButton(
+                                  repository: widget.repository,
+                                  store: widget.store,
+                                  compact: true,
+                                ),
+                              ],
+                            )
+                          : null,
                     )
                   : LayoutBuilder(
                       builder: (context, constraints) {
@@ -408,19 +449,16 @@ class _RankingsScreenState extends State<RankingsScreen> {
                 crossAxisSpacing: spacing,
                 mainAxisExtent: itemHeight,
               ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final item = items[index];
-                  return RankingWaterfallCard(
-                    item: item,
-                    itemWidth: itemWidth,
-                    coverHeight: coverHeight,
-                    repository: widget.repository,
-                    store: widget.store,
-                  );
-                },
-                childCount: items.length,
-              ),
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final item = items[index];
+                return RankingWaterfallCard(
+                  item: item,
+                  itemWidth: itemWidth,
+                  coverHeight: coverHeight,
+                  repository: widget.repository,
+                  store: widget.store,
+                );
+              }, childCount: items.length),
             ),
           ),
           SliverToBoxAdapter(

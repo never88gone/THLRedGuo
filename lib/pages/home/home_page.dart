@@ -40,6 +40,7 @@ import 'package:THLRedLook/views/home/home_search_bar_view.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
 import 'package:THLRedLook/views/home/home_app_bar_view.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
 import 'package:THLRedLook/core/feed/video_feed_controller.dart';
 import 'package:THLRedLook/pages/feed/video_feed_page.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
@@ -83,6 +84,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingMore = false;
   bool _hasMore = true;
   String? _error;
+  String _errorCode = '';
+  bool _navigatingToSourceReset = false;
   int _generation = 0;
   int _accountRevision = -1;
   int _tab = 0;
@@ -447,6 +450,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _allSources = widget.store.catalogView.allSources;
     _sourceSignature = widget.store.sources.map((site) => site.id).join(',');
     _browser = CatalogBrowser(widget.repository);
+    SourceResetCoordinator.instance.registerHost(
+      _handleSourceResetNavigation,
+      isMounted: () => mounted,
+    );
     widget.store.addListener(_sourcesChanged);
     JsSourceService.current?.addListener(_sourcesChanged);
     widget.repository.catalogUpdates.addListener(_metadataChanged);
@@ -463,6 +470,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    SourceResetCoordinator.instance.unregisterHost(
+      _handleSourceResetNavigation,
+    );
     HongguoAccountSession.shared.removeListener(_officialAccountChanged);
     _feed.dispose();
     widget.store.removeListener(_sourcesChanged);
@@ -565,6 +575,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final query = _onlineSearch ? _search.text.trim() : '';
     setState(() {
       _error = null;
+      _errorCode = '';
       if (query.isNotEmpty) _categorySelections[group.id] = '';
       if (more) {
         _loadingMore = true;
@@ -586,6 +597,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _loading = cached && !result.fresh;
         _loadingMore = false;
         _error = result.warning.isEmpty ? null : result.warning;
+        _errorCode = '';
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || generation != _generation) return;
@@ -634,10 +646,12 @@ class _HomeScreenState extends State<HomeScreen> {
         unawaited(_load(more: false, force: true));
         return;
       }
+      final capturedCode = SourceResetCoordinator.extractErrorCode(error);
       setState(() {
         _loading = false;
         _loadingMore = false;
         _error = error.toString();
+        _errorCode = capturedCode;
       });
     }
   }
@@ -895,6 +909,46 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+  }
+
+  void _handleSourceResetNavigation() {
+    if (!mounted) return;
+    final request = SourceResetCoordinator.instance.latestRequest;
+    if (request == null) return;
+    _changeTab(5);
+    if (_navigatingToSourceReset) return;
+    _navigatingToSourceReset = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted) return;
+        final current = SourceResetCoordinator.instance.latestRequest;
+        if (current == null) return;
+        SourceResetCoordinator.instance.consumeRequest(current.id);
+        final hadError = _error != null;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => SourcesScreen(
+              repository: widget.repository,
+              store: widget.store,
+              initialSource: 'hongguo',
+              resetGuideNotice: current.notice,
+              autoFocusReset: true,
+            ),
+          ),
+        );
+        if (!mounted) return;
+        setState(() {
+          _source = SourceSite.byId(widget.store.source);
+          _allSources = widget.store.catalogView.allSources;
+        });
+        if (hadError) {
+          await _loadCategories(force: true);
+          await _load(force: true);
+        }
+      } finally {
+        _navigatingToSourceReset = false;
+      }
+    });
   }
 
   Future<void> _openJsSourceManagement(BuildContext context) async {
@@ -1493,28 +1547,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                     initialHistory: widget.initialTab == 2,
                                     onOpen: _openDrama,
                                     onOpenSettings: () => _changeTab(5),
-                                    localLibraryBuilder: (history) =>
-                                        SavedLibrary(
-                                          key: ValueKey(
-                                            'my-local-$history-${widget.store.source}',
-                                          ),
-                                          repository: widget.repository,
-                                          store: widget.store,
-                                          history: history,
-                                          onOpen: _openDrama,
-                                          onContinue: (drama) =>
-                                              _openDrama(drama, resume: true),
-                                          onDownload:
-                                              widget
-                                                      .repository
-                                                      .supportsDownloads &&
-                                                  widget.store.canDownload
-                                              ? (drama) => _openDrama(
-                                                  drama,
-                                                  download: true,
-                                                )
-                                              : null,
-                                        ),
+                                    localLibraryBuilder: (history) => SavedLibrary(
+                                      key: ValueKey(
+                                        'my-local-$history-${widget.store.source}',
+                                      ),
+                                      repository: widget.repository,
+                                      store: widget.store,
+                                      history: history,
+                                      onOpen: _openDrama,
+                                      onContinue: (drama) =>
+                                          _openDrama(drama, resume: true),
+                                      onDownload:
+                                          widget.repository.supportsDownloads &&
+                                              widget.store.canDownload
+                                          ? (drama) => _openDrama(
+                                              drama,
+                                              download: true,
+                                            )
+                                          : null,
+                                    ),
                                   )
                                 : _tab == 3
                                 ? DownloadsScreen(
@@ -1723,6 +1774,25 @@ class _HomeScreenState extends State<HomeScreen> {
               onPrefetch: _onCatalogScroll,
               onRefresh: _refreshCatalog,
               onManageSources: _manageSources,
+              onResetSource:
+                  _error != null &&
+                      SourceResetCoordinator.shouldOfferReset(
+                        errorCode: _errorCode,
+                        errorMessage: _error,
+                        dramaSource: _group.sources.length == 1
+                            ? _group.sources.first.id
+                            : _source.id,
+                        supportsSourceManagement:
+                            widget.repository.supportsSourceManagement,
+                      )
+                  ? () => unawaited(
+                      SourceResetCoordinator.instance.navigateToSourceReset(
+                        context,
+                        repository: widget.repository,
+                        store: widget.store,
+                      ),
+                    )
+                  : null,
               onSwipeCategory: _swipeCategory,
               tileBuilder: _catalogTile,
             ),

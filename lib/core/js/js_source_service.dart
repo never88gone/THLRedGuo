@@ -162,34 +162,32 @@ class JsSourceService extends ChangeNotifier {
     return match?.group(1);
   }
 
-  Future<bool> importScript(String script, String fileName) =>
-      _withLoading(() async {
-        _lastImportError = '';
-        final normalized = _stripBom(script);
-        if (normalized.trim().isEmpty) {
-          _lastImportError = '脚本内容为空';
-          return false;
-        }
-        try {
-          final ok = await _repository.jsSourceSaveAndLoad(
-            normalized,
-            fileName,
-          );
-          if (ok) {
-            _sources = await _repository.jsSourceList();
-            if (!_sources.any((source) => source.id == _activeSourceId) &&
-                _sources.isNotEmpty) {
-              await switchSource(_sources.first.id);
-            }
-          } else if (_lastImportError.isEmpty) {
-            _lastImportError = '未能识别有效的 meta 元数据（需包含 id 与 name）';
+  Future<bool> importScript(String script, String fileName) => _withLoading(
+    () async {
+      _lastImportError = '';
+      final normalized = _stripBom(script);
+      if (normalized.trim().isEmpty) {
+        _lastImportError = '脚本内容为空';
+        return false;
+      }
+      try {
+        final ok = await _repository.jsSourceSaveAndLoad(normalized, fileName);
+        if (ok) {
+          _sources = await _repository.jsSourceList();
+          if (!_sources.any((source) => source.id == _activeSourceId) &&
+              _sources.isNotEmpty) {
+            await switchSource(_sources.first.id);
           }
-          return ok;
-        } catch (error) {
-          _lastImportError = _friendlyError(error);
-          rethrow;
+        } else if (_lastImportError.isEmpty) {
+          _lastImportError = '未能识别有效的 meta 元数据（需包含 id 与 name）';
         }
-      });
+        return ok;
+      } catch (error) {
+        _lastImportError = _friendlyError(error);
+        rethrow;
+      }
+    },
+  );
 
   Future<bool> importFromUrl(String url) => _withLoading(() async {
     _lastImportError = '';
@@ -239,9 +237,10 @@ class JsSourceService extends ChangeNotifier {
           _lastImportError = '远程返回的脚本内容为空';
           return false;
         }
-        var fileName = uri.pathSegments
-            .where((segment) => segment.isNotEmpty)
-            .lastOrNull ??
+        var fileName =
+            uri.pathSegments
+                .where((segment) => segment.isNotEmpty)
+                .lastOrNull ??
             '';
         if (fileName.isEmpty) {
           final safeId = _safeIdForFileName(script);
@@ -314,6 +313,24 @@ class JsSourceService extends ChangeNotifier {
     _activeSourceId = '';
     _preferences ??= await SharedPreferences.getInstance();
     await _preferences?.remove(_activeSourceKey);
+  });
+
+  Future<bool> resetOfficialSourceAndSession() => _withLoading(() async {
+    final ok = await _repository.jsSourceResetOfficial();
+    if (!ok) return false;
+    _sources = await _repository.jsSourceList();
+    _activeSourceId = await _repository.jsSourceGetActive();
+    if (_activeSourceId.isEmpty &&
+        _sources.any((source) => source.id == 'hongguo')) {
+      if (await _repository.jsSourceSetActive('hongguo')) {
+        _activeSourceId = 'hongguo';
+      }
+    }
+    _preferences ??= await SharedPreferences.getInstance();
+    if (_activeSourceId.isNotEmpty) {
+      await _preferences?.setString(_activeSourceKey, _activeSourceId);
+    }
+    return true;
   });
 
   @override

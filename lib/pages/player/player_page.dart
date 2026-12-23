@@ -67,6 +67,8 @@ import 'package:THLRedLook/core/cast/haw_cast_player_helper.dart';
 import 'package:THLRedLook/core/cast/haw_cast_service.dart';
 import 'package:THLRedLook/views/player/haw_cast_overlay.dart';
 import 'package:THLRedLook/views/player/haw_cast_sheet.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
@@ -192,6 +194,9 @@ class PlayerScreenState extends State<PlayerScreen>
   Timer? _autoPipTimer;
   String _loadingMessage = '正在准备播放';
   String? _error;
+  String _errorCode = '';
+  String _lastRecoveryErrorCode = '';
+  String _lastPromptedResetKey = '';
   String? _saveWarning;
   Timer? _saveWarningTimer;
   bool _saveWarningDismissed = false;
@@ -1887,6 +1892,74 @@ class PlayerScreenState extends State<PlayerScreen>
     });
   }
 
+  Future<void> _beforeNavigateToSourceReset() async {
+    if (_desktopFullscreen && _isDesktopWindowHost && !_closed) {
+      _desktopFullscreen = false;
+      _enteredDesktopFullscreenFromPlayer = false;
+      _preDesktopWindowFullscreen = null;
+      await windowManager.setFullScreen(false).catchError((Object _) {});
+    }
+    if (!widget.feed &&
+        _showFullscreen &&
+        !_television &&
+        _mobile &&
+        mounted &&
+        !_closed) {
+      setState(() {
+        _fullscreen = false;
+        _automaticFullscreenSuppressed = true;
+      });
+      if (!AppDevice.isPadDevice && !_isTablet) {
+        await (_orientationController?.releasePlayback(this) ??
+                SystemChrome.setPreferredOrientations(
+                  AppOrientationController.orientations(
+                    television: _television,
+                  ),
+                ))
+            .catchError((Object _) {});
+      }
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge,
+      ).catchError((Object _) {});
+    }
+  }
+
+  void _promptSourceResetIfNeeded({
+    required String errorCode,
+    String? errorMessage,
+  }) {
+    if (widget.localOnly || widget.feed || _closed || !mounted) {
+      return;
+    }
+    if (!SourceResetCoordinator.shouldAutoDialog(
+      errorCode: errorCode,
+      errorMessage: errorMessage,
+      dramaSource: _detail.drama.source,
+      dramaId: _detail.drama.id,
+      supportsSourceManagement: widget.repository.supportsSourceManagement,
+    )) {
+      return;
+    }
+    final key =
+        '$_index:${errorCode.isNotEmpty ? errorCode : errorMessage ?? ''}';
+    if (key == _lastPromptedResetKey) {
+      return;
+    }
+    _lastPromptedResetKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _closed || _error == null) return;
+      unawaited(
+        showSourceResetPromptDialog(
+          context,
+          repository: widget.repository,
+          store: widget.store,
+          errorCode: errorCode,
+          onBeforeNavigate: _beforeNavigateToSourceReset,
+        ),
+      );
+    });
+  }
+
   Future<void> _recover() async {
     final current = _plan;
     if (_closed ||
@@ -1932,15 +2005,24 @@ class PlayerScreenState extends State<PlayerScreen>
         DiaryService.warn('Recover', '恢复过程释放资源异常', e);
       }
       if (mounted && !_closed && ticket == _generation) {
+        final effectiveError = current.offline
+            ? widget.allowOnlineFallback
+                  ? '本地视频读取失败，请重试或重新下载；也可以手动改为在线播放。'
+                  : '本地成品读取失败，请重试或重新生成。'
+            : '自动恢复未成功，请检查网络后重试，也可换一集或选择其他清晰度。';
+        final recoveryCode = current.offline
+            ? 'local_media'
+            : _lastRecoveryErrorCode;
         setState(() {
           _loading = false;
           _localFailure = current.offline;
-          _error = current.offline
-              ? widget.allowOnlineFallback
-                    ? '本地视频读取失败，请重试或重新下载；也可以手动改为在线播放。'
-                    : '本地成品读取失败，请重试或重新生成。'
-              : '自动恢复未成功，请检查网络后重试，也可换一集或选择其他清晰度。';
+          _error = effectiveError;
+          _errorCode = recoveryCode;
         });
+        _promptSourceResetIfNeeded(
+          errorCode: recoveryCode,
+          errorMessage: effectiveError,
+        );
       }
       return;
     }
@@ -2408,6 +2490,10 @@ class PlayerScreenState extends State<PlayerScreen>
         _transitionDirection = switchDirection;
       }
       _error = null;
+      _errorCode = '';
+      if (recoveryAction == null) {
+        _lastRecoveryErrorCode = '';
+      }
       _localFailure = false;
       _loadingMessage = switch (recoveryAction) {
         PlaybackRecoveryAction.cache => '正在尝试本集缓存解密',
@@ -2838,10 +2924,11 @@ class PlayerScreenState extends State<PlayerScreen>
               error is! FormatException &&
               error is! FileSystemException) {
             final failed = prepared ?? failedPlan ?? retained ?? recoveryPlan;
-            final action = _recovery.next(
-              failed,
-              errorCode: error is AppFailure ? error.code : '',
-            );
+            final capturedCode = error is AppFailure ? error.code : '';
+            if (capturedCode.isNotEmpty) {
+              _lastRecoveryErrorCode = capturedCode;
+            }
+            final action = _recovery.next(failed, errorCode: capturedCode);
             if (action != PlaybackRecoveryAction.stop) {
               unawaited(
                 _play(
@@ -2856,6 +2943,12 @@ class PlayerScreenState extends State<PlayerScreen>
             }
           }
           if (mounted && !_closed && ticket == _generation) {
+            final capturedCode = error is AppFailure ? error.code : '';
+            final effectiveError = error is AppFailure
+                ? error.message
+                : error is FileSystemException
+                ? '无法写入视频缓存，请检查剩余空间后重试。'
+                : '无法播放这一集，请重试或换一集。';
             _switchingHintTimer?.cancel();
             _dismissTransitionSnapshot(immediate: true);
             setState(() {
@@ -2865,13 +2958,14 @@ class PlayerScreenState extends State<PlayerScreen>
               _localFailure =
                   (error is AppFailure && error.code == 'local_media') ||
                   (widget.localOnly && !_forceOnline);
-              _error = error is AppFailure
-                  ? error.message
-                  : error is FileSystemException
-                  ? '无法写入视频缓存，请检查剩余空间后重试。'
-                  : '无法播放这一集，请重试或换一集。';
+              _error = effectiveError;
+              _errorCode = capturedCode;
               widget.handoff?.fail(_error!);
             });
+            _promptSourceResetIfNeeded(
+              errorCode: capturedCode,
+              errorMessage: effectiveError,
+            );
             _syncNativePictureInPictureConfig();
             if (BackgroundAudioService.instance.isRunning) {
               unawaited(
@@ -3993,6 +4087,16 @@ class PlayerScreenState extends State<PlayerScreen>
     final immersivePhoneLandscape = _isImmersivePhoneLandscapeVideo;
     final overlayControls =
         !widget.feed && !_television && (_mobile || _showFullscreen);
+    final showSourceResetAction =
+        !widget.localOnly &&
+        _error != null &&
+        SourceResetCoordinator.shouldOfferReset(
+          errorCode: _errorCode,
+          errorMessage: _error,
+          dramaSource: _detail.drama.source,
+          dramaId: _detail.drama.id,
+          supportsSourceManagement: widget.repository.supportsSourceManagement,
+        );
     return PlayerViewportView(
       topPadding: topPadding,
       videoFit: scaleMode.boxFit,
@@ -4068,6 +4172,10 @@ class PlayerScreenState extends State<PlayerScreen>
       onBack: _back,
       onRetry: _retry,
       onSwitchOnline: _switchOnline,
+      showSourceResetAction: showSourceResetAction,
+      onResetSource: showSourceResetAction
+          ? _beforeNavigateToSourceReset
+          : null,
       onSaveProgress: () async {
         _interactions.hint('正在同步账号进度...');
         await _saveProgress(flush: true);

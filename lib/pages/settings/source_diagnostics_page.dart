@@ -9,6 +9,7 @@ import 'package:THLRedLook/core/diagnostics/diagnostic_log_exporter.dart';
 import 'package:THLRedLook/core/diagnostics/network_egress_lookup.dart';
 import 'package:THLRedLook/core/diagnostics/source_diagnostic_runner.dart';
 import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
+import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
@@ -69,10 +70,19 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
     if (_resettingGuest || runner.running) return;
     setState(() => _resettingGuest = true);
     try {
+      if (DartCoreEngine.instance.isInitialized) {
+        try {
+          await DartCoreEngine.instance.dispatch({
+            'action': 'jsSource.resetOfficial',
+          });
+        } catch (_) {}
+      }
       await HongguoGuestSession.shared.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已重置游客设备会话（追剧、历史与下载已保留），请重试播放或检测')),
+          const SnackBar(
+            content: Text('已重置官方数据源与游客设备凭证（追剧、历史与下载已保留），请重试播放或检测'),
+          ),
         );
       }
     } finally {

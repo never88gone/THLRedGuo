@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/settings/source_diagnostics_page.dart';
 import 'package:THLRedLook/utils/sources/source_status.dart';
+import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/widgets.dart';
 
 String sourceTimestamp(DateTime? value) {
   if (value == null) return '尚无记录';
@@ -22,12 +26,16 @@ class SourcesScreen extends StatefulWidget {
     required this.store,
     this.initialSource,
     this.drama,
+    this.resetGuideNotice,
+    this.autoFocusReset = false,
   });
 
   final AppRepository repository;
   final LocalStore store;
   final String? initialSource;
   final Drama? drama;
+  final String? resetGuideNotice;
+  final bool autoFocusReset;
 
   @override
   State<SourcesScreen> createState() => _SourcesScreenState();
@@ -39,13 +47,24 @@ class _SourcesScreenState extends State<SourcesScreen> {
   final _pending = <String>{};
   final _revisions = <String, int>{};
   final _expandedHealth = <String>{};
+  final _resetFocusNode = FocusNode(debugLabel: 'sources-reset-official');
   Timer? _timer;
   bool _polling = false;
+  bool _resettingOfficial = false;
+  String? _guideNotice;
+  String? _resetFeedback;
+  bool _resetFeedbackError = false;
   int _ticks = 0;
 
   @override
   void initState() {
     super.initState();
+    _guideNotice = widget.resetGuideNotice;
+    if (widget.autoFocusReset || (_guideNotice?.isNotEmpty ?? false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resetFocusNode.requestFocus();
+      });
+    }
     unawaited(_refresh());
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       _ticks++;
@@ -63,7 +82,65 @@ class _SourcesScreenState extends State<SourcesScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _resetFocusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _resetOfficialSourceAndSession() async {
+    if (_resettingOfficial) return;
+    setState(() {
+      _resettingOfficial = true;
+      _resetFeedback = null;
+      _resetFeedbackError = false;
+    });
+    try {
+      final ok = await widget.repository.jsSourceResetOfficial();
+      if (!mounted) return;
+      if (ok) {
+        if (widget.store.allowsSource('hongguo') &&
+            widget.store.source != 'hongguo') {
+          try {
+            await widget.store.setSource('hongguo');
+          } catch (_) {}
+        }
+        try {
+          await JsSourceService.current?.reload();
+        } catch (_) {}
+        unawaited(_refresh());
+        if (!mounted) return;
+        const message = '已成功重置官方数据源沙盒与会话凭证，请返回重试播放或加载。';
+        setState(() {
+          _guideNotice = null;
+          _resetFeedback = message;
+          _resetFeedbackError = false;
+        });
+        AppToast.success(context, '已重置官方数据源与凭证');
+      } else {
+        setState(() {
+          _resetFeedback = '重置失败，请确认官方数据源是否完整后重试。';
+          _resetFeedbackError = true;
+        });
+        AppToast.error(context, '重置失败，请重试');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _resetFeedback = '重置数据源与凭证时发生异常，请重试。';
+        _resetFeedbackError = true;
+      });
+      AppToast.error(context, '重置失败，请重试');
+    } finally {
+      if (mounted) {
+        setState(() => _resettingOfficial = false);
+      }
+    }
+  }
+
+  void _openDiagnosticsPage() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const SourceDiagnosticsPage()),
+    );
   }
 
   Future<void> _refresh() async {
@@ -124,7 +201,12 @@ class _SourcesScreenState extends State<SourcesScreen> {
       }
     } catch (error) {
       if (mounted && epoch == widget.store.profileEpoch) {
-        setState(() => _errors[source.id] = error.toString());
+        if (operation == 'check' &&
+            (error is UnsupportedError || error.toString().contains('尚未实现'))) {
+          _openDiagnosticsPage();
+        } else {
+          setState(() => _errors[source.id] = error.toString());
+        }
       }
     } finally {
       if (mounted) setState(() => _pending.remove(source.id));
@@ -183,11 +265,46 @@ class _SourcesScreenState extends State<SourcesScreen> {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
                 children: [
+                  if (_guideNotice != null && _guideNotice!.isNotEmpty)
+                    Container(
+                      key: const ValueKey('sources-reset-guide-banner'),
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.hongguoRed.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.hongguoRed.withValues(alpha: 0.65),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.restart_alt_rounded,
+                            color: AppColors.hongguoRed,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _guideNotice!,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (widget.repository.supportsSourceManagement)
+                    _officialResetCard(context),
                   const Padding(
                     padding: EdgeInsets.only(bottom: 16),
-                    child: Text(
-                      '各站源可进行网络连通性与播放检测，诊断各环节握手状态。',
-                    ),
+                    child: Text('各站源可进行网络连通性与播放检测，诊断各环节握手状态。'),
                   ),
                   if (sources.isEmpty)
                     const Padding(
@@ -204,6 +321,125 @@ class _SourcesScreenState extends State<SourcesScreen> {
       );
     },
   );
+
+  Widget _officialResetCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final highlighted = _guideNotice != null && _guideNotice!.isNotEmpty;
+    return Card(
+      key: const ValueKey('sources-reset-card'),
+      margin: const EdgeInsets.only(bottom: 16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: highlighted
+            ? BorderSide(color: AppColors.hongguoRed, width: 1.4)
+            : BorderSide(
+                color: colors.outlineVariant.withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.verified_user_outlined,
+                  color: AppColors.hongguoRed,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '官方数据源与凭证重置',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '若视频、剧集、搜索或推荐接口返回空数据或请求失败，可能是旧设备凭证与会话已过期。点击下方按钮重建官方沙盒与全新连接（追剧、历史与离线下载不受影响）。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('sources-reset-official-button'),
+                  focusNode: _resetFocusNode,
+                  autofocus:
+                      widget.autoFocusReset ||
+                      (_guideNotice?.isNotEmpty ?? false),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.hongguoRed,
+                    foregroundColor: AppColors.white,
+                  ),
+                  onPressed: _resettingOfficial
+                      ? null
+                      : _resetOfficialSourceAndSession,
+                  icon: _resettingOfficial
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Icon(Icons.restart_alt_rounded),
+                  label: Text(_resettingOfficial ? '重置中…' : '重置数据源与凭证'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('sources-open-diagnostics-button'),
+                  onPressed: _openDiagnosticsPage,
+                  icon: const Icon(Icons.network_check_rounded),
+                  label: const Text('网络与数据源诊断'),
+                ),
+              ],
+            ),
+            if (_resetFeedback != null && _resetFeedback!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(
+                key: const ValueKey('sources-reset-feedback'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _resetFeedbackError
+                        ? Icons.error_outline_rounded
+                        : Icons.check_circle_outline_rounded,
+                    size: 18,
+                    color: _resetFeedbackError ? colors.error : AppColors.green,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _resetFeedback!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _resetFeedbackError
+                            ? colors.error
+                            : AppColors.green,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _sourceCard(SourceSite source) {
     final status = _statuses[source.id];
@@ -245,7 +481,15 @@ class _SourcesScreenState extends State<SourcesScreen> {
               children: [
                 FilledButton.icon(
                   key: ValueKey('check-${source.id}'),
-                  onPressed: enabled ? () => _run(source, 'check') : null,
+                  onPressed: enabled
+                      ? () {
+                          if (source.id == 'hongguo') {
+                            _openDiagnosticsPage();
+                          } else {
+                            _run(source, 'check');
+                          }
+                        }
+                      : null,
                   icon: const Icon(Icons.network_check),
                   label: const Text('检测连接与播放'),
                 ),

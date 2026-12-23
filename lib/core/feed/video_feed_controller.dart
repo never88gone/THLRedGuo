@@ -23,9 +23,11 @@ class VideoFeedController extends ChangeNotifier {
   bool loadingDetail = false;
   bool hasMore = true;
   String? error;
+  String errorCode = '';
   String? moreError;
   bool restartRequired = false;
   String? detailError;
+  String detailErrorCode = '';
   DramaDetail? detail;
   int _generation = 0;
   int _selection = 0;
@@ -67,8 +69,10 @@ class VideoFeedController extends ChangeNotifier {
     loadingDetail = false;
     hasMore = true;
     error = null;
+    errorCode = '';
     moreError = null;
     detailError = null;
+    detailErrorCode = '';
     restartRequired = false;
     if (active && allowed) {
       unawaited(refresh());
@@ -114,6 +118,7 @@ class VideoFeedController extends ChangeNotifier {
     loadingMore = false;
     hasMore = true;
     error = moreError = detailError = null;
+    errorCode = detailErrorCode = '';
     restartRequired = false;
     notifyListeners();
     final targetSource = _source;
@@ -135,7 +140,10 @@ class VideoFeedController extends ChangeNotifier {
       _page = result.page;
       hasMore = result.hasMore;
     } catch (failure) {
-      if (!_disposed && generation == _generation) error = failure.toString();
+      if (!_disposed && generation == _generation) {
+        error = failure.toString();
+        errorCode = failure is AppFailure ? failure.code : '';
+      }
     } finally {
       if (!_disposed && generation == _generation) {
         loading = false;
@@ -326,7 +334,9 @@ class VideoFeedController extends ChangeNotifier {
       return;
     }
     final target = current!;
-    if (detail != null && detail!.drama.id == target.drama.id && !loadingDetail) {
+    if (detail != null &&
+        detail!.drama.id == target.drama.id &&
+        !loadingDetail) {
       return;
     }
     final cached = _details[target.drama.id];
@@ -346,6 +356,7 @@ class VideoFeedController extends ChangeNotifier {
         final epoch = store.profileEpoch;
         loadingDetail = true;
         detailError = null;
+        detailErrorCode = '';
         notifyListeners();
         await playback.idle;
         if (_disposed || !active || ticket != _selection) continue;
@@ -375,6 +386,7 @@ class VideoFeedController extends ChangeNotifier {
         } catch (failure) {
           if (_disposed || !active || ticket != _selection) continue;
           detailError = failure.toString();
+          detailErrorCode = failure is AppFailure ? failure.code : '';
           loadingDetail = false;
           notifyListeners();
           break;

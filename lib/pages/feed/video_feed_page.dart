@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:THLRedLook/core/feed/video_feed_controller.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/utils/navigation/app_route_observer.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/feed/feed_player_overlay.dart';
+import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 
 class VideoFeedScreen extends StatefulWidget {
   const VideoFeedScreen({
@@ -132,7 +134,10 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
         MaterialPageRoute(
           builder: (_) => PlayerScreen(
             detail: dramaDetail,
-            initialIndex: episodeIndex.clamp(0, dramaDetail.episodes.length - 1),
+            initialIndex: episodeIndex.clamp(
+              0,
+              dramaDetail.episodes.length - 1,
+            ),
             initialPosition: position,
             repository: feed.repository,
             store: feed.store,
@@ -225,6 +230,27 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                 title: '这部暂时无法播放',
                 message: feed.detailError!,
                 onRetry: () => unawaited(feed.prepare()),
+                secondaryAction:
+                    SourceResetCoordinator.shouldOfferReset(
+                      errorCode: feed.detailErrorCode,
+                      errorMessage: feed.detailError,
+                      dramaSource: feed.items[index].drama.source,
+                      dramaId: feed.items[index].drama.id,
+                      supportsSourceManagement:
+                          feed.repository.supportsSourceManagement,
+                    )
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SourceResetHintBanner(),
+                          SourceResetButton(
+                            repository: feed.repository,
+                            store: feed.store,
+                            compact: true,
+                          ),
+                        ],
+                      )
+                    : null,
               )
             : const CircularProgressIndicator(color: AppColors.white),
       ),
@@ -263,6 +289,27 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                       title: feed.error == null ? '暂无推荐' : '推荐暂时无法加载',
                       message: feed.error ?? '刷新后获取新的推荐',
                       onRetry: _refresh,
+                      secondaryAction:
+                          feed.error != null &&
+                              SourceResetCoordinator.shouldOfferReset(
+                                errorCode: feed.errorCode,
+                                errorMessage: feed.error,
+                                dramaSource: feed.sourceId,
+                                supportsSourceManagement:
+                                    feed.repository.supportsSourceManagement,
+                              )
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SourceResetHintBanner(),
+                                SourceResetButton(
+                                  repository: feed.repository,
+                                  store: feed.store,
+                                  compact: true,
+                                ),
+                              ],
+                            )
+                          : null,
                     )
             : CallbackShortcuts(
                 bindings: {
@@ -333,7 +380,9 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                       IconButton(
                                         key: const ValueKey('feed-refresh'),
                                         tooltip: '刷新推荐',
-                                        onPressed: feed.loading ? null : _refresh,
+                                        onPressed: feed.loading
+                                            ? null
+                                            : _refresh,
                                         color: AppColors.white,
                                         icon: const Icon(Icons.refresh),
                                       ),
@@ -344,14 +393,18 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                             ? () => unawaited(_move(-1))
                                             : null,
                                         color: AppColors.white,
-                                        icon: const Icon(Icons.keyboard_arrow_up),
+                                        icon: const Icon(
+                                          Icons.keyboard_arrow_up,
+                                        ),
                                       ),
                                       IconButton(
                                         key: const ValueKey('feed-next'),
                                         tooltip: '下一部',
                                         onPressed: () => unawaited(_move(1)),
                                         color: AppColors.white,
-                                        icon: const Icon(Icons.keyboard_arrow_down),
+                                        icon: const Icon(
+                                          Icons.keyboard_arrow_down,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -371,11 +424,15 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                             ),
                                           ),
                                           TextButton(
-                                            key: const ValueKey('feed-retry-more'),
+                                            key: const ValueKey(
+                                              'feed-retry-more',
+                                            ),
                                             onPressed: () =>
                                                 unawaited(feed.retryMore()),
                                             child: Text(
-                                              feed.restartRequired ? '刷新' : '重试',
+                                              feed.restartRequired
+                                                  ? '刷新'
+                                                  : '重试',
                                             ),
                                           ),
                                         ],
