@@ -61,3 +61,7 @@ AGENTS.md
 
 # FVM Version Cache
 .fvm/
+
+# Private data source and local working copies
+/assets/sources/
+hongguo.js*
