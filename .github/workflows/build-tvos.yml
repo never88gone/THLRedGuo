@@ -1,33 +1,26 @@
 name: Build Apple tvOS App
 
 on:
-  push:
-    branches: [main, master, dev]
-    tags: ['v*']
-    paths:
-      - 'tvos/**'
-      - 'shared/**'
-      - 'assets/sources/hongguo.js'
-      - '.github/ci/**'
-      - '.github/workflows/build-tvos.yml'
-  pull_request:
-    branches: [main, master, dev]
-    paths:
-      - 'tvos/**'
-      - 'shared/**'
-      - 'assets/sources/hongguo.js'
-      - '.github/ci/**'
-      - '.github/workflows/build-tvos.yml'
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: '允许在 main 或标签上公开安装包并发布 GitHub Release'
+        type: boolean
+        required: false
+        default: false
+      upload_testflight:
+        description: '上传至 TestFlight（默认仅验证打包）'
+        type: boolean
+        required: false
+        default: false
       publish_public:
-        description: '将本次上传的 tvOS 构建发布到 TestFlight 公开组'
+        description: '仅非 dev 分支可将本次上传的 tvOS 构建发布到 TestFlight 公开组'
         type: boolean
         required: false
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: tvos-build-${{ github.workflow }}-${{ github.ref }}
@@ -43,6 +36,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        id: checkout
         with:
           fetch-depth: 0
       - name: 检查 Xcode 与 tvOS SDK 版本
@@ -53,7 +47,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: 注入官方 JS 固定签名配置
-        if: github.event_name != 'pull_request'
         env:
           HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
         run: python .github/ci/prepare_official_source.py
@@ -127,6 +120,7 @@ jobs:
             python .github/ci/build_tvos.py --edition testflight --package
           fi
       - name: 上传 tvOS 至 App Store Connect (TestFlight)
+        if: inputs.upload_testflight || (inputs.publish_public && github.ref != 'refs/heads/dev')
         env:
           HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
@@ -163,8 +157,7 @@ jobs:
       - name: 发布 tvOS 至 TestFlight 公开组
         if: >-
           steps.signing.outputs.has_signing == 'true' &&
-          ((github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')) ||
-           (github.event_name == 'workflow_dispatch' && inputs.publish_public == true))
+          inputs.publish_public && github.ref != 'refs/heads/dev'
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID || vars.APP_STORE_CONNECT_ISSUER_ID }}
@@ -181,7 +174,11 @@ jobs:
         run: |
           security delete-keychain build.keychain 2>/dev/null || true
           rm -rf ~/.appstoreconnect
+      - name: 恢复无密钥数据源模板
+        if: always() && steps.checkout.outcome == 'success'
+        run: git restore --worktree -- assets/sources/hongguo.js
       - name: 上传 tvOS 安装包
+        if: inputs.publish_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')
         uses: actions/upload-artifact@v4
         with:
           name: tvos-packages
@@ -192,7 +189,7 @@ jobs:
   release-tvos:
     name: Apple tvOS 产物自动发布至 GitHub Release
     needs: [tvos]
-    if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.tvos.result == 'success'
+    if: always() && !cancelled() && inputs.publish_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.tvos.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

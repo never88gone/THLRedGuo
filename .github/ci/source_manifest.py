@@ -51,7 +51,7 @@ def verify_bytes(data, manifest, expected):
     return metadata
 
 
-def verify_flutter_source(data, expected=None):
+def verify_flutter_source(data, expected=None, *, template_only=False):
     expected = SOURCE.read_bytes() if expected is None else expected
     if data != expected:
         raise ValueError('Packaged Flutter source does not match the prepared official source')
@@ -62,7 +62,10 @@ def verify_flutter_source(data, expected=None):
     if len(configurations) != 1:
         raise ValueError('Packaged Flutter source configuration is missing or invalid')
     values = dict(zip(TOKENS, (value.decode('ascii') for value in configurations[0])))
-    if any(token.encode() in data for token in TOKENS.values()):
+    if template_only:
+        if values != TOKENS or any(data.count(token.encode()) != 1 for token in TOKENS.values()):
+            raise ValueError('Desktop packages require an unsigned source template')
+    elif any(token.encode() in data for token in TOKENS.values()):
         if not (is_ci() and os.environ.get('GITHUB_EVENT_NAME') == 'pull_request' and values == TOKENS):
             raise ValueError('Packaged Flutter source still contains signing placeholders')
     else:
@@ -75,20 +78,20 @@ def verify_flutter_source(data, expected=None):
     return metadata
 
 
-def verify_flutter_archive(path, source_path):
+def verify_flutter_archive(path, source_path, *, template_only=False):
     prefix = source_path.rsplit('/', 1)[0] + '/'
     with ZipFile(path) as archive:
         scripts = [name for name in archive.namelist() if name.startswith(prefix) and name.endswith('.js')]
         if scripts != [source_path]:
             raise ValueError('Flutter package must contain only the official source script')
-        return verify_flutter_source(archive.read(source_path))
+        return verify_flutter_source(archive.read(source_path), template_only=template_only)
 
 
 def verify_flutter_directory(directory):
     scripts = sorted(path.relative_to(directory).as_posix() for path in directory.rglob('*.js') if path.is_file())
     if scripts != ['hongguo.js']:
         raise ValueError('Flutter bundle must contain only the official source script')
-    return verify_flutter_source((directory / 'hongguo.js').read_bytes())
+    return verify_flutter_source((directory / 'hongguo.js').read_bytes(), template_only=True)
 
 
 def inspect_ipa(path, require_manifest=True):
@@ -164,7 +167,7 @@ def verify_clean_appstore(bundle=None, ipa=None, expected_bundle_id='com.never88
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['write', 'verify', 'verify-clean'])
+    parser.add_argument('action', choices=['write', 'verify', 'verify-ios', 'verify-clean'])
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--ipa', type=Path)
     parser.add_argument('--bundle-id', default=None)
@@ -180,6 +183,14 @@ def main():
         expected_id = args.bundle_id or 'com.never88gone.thlredhaw'
         info = verify_clean_appstore(bundle=args.bundle, ipa=args.ipa, expected_bundle_id=expected_id)
         print('Clean App Store package verified:', info.get('CFBundleIdentifier'), info.get('CFBundleShortVersionString'))
+        return
+    if args.action == 'verify-ios':
+        if not args.ipa:
+            parser.error('verify-ios requires --ipa')
+        data, _, info = inspect_ipa(args.ipa)
+        if info.get('CFBundleSupportedPlatforms') != ['iPhoneOS']:
+            raise ValueError('Expected an iOS application')
+        verify_flutter_source(data)
         return
     if args.ipa:
         data, manifest, info = inspect_ipa(args.ipa)

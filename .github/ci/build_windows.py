@@ -6,7 +6,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from prepare_official_source import prepared_official_source
+from source_manifest import SOURCE, verify_flutter_source
 from build_mirrors import china_mirror_environment, mirrored_pub_lockfile
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
@@ -30,10 +30,8 @@ def main():
     environment = os.environ.copy()
     environment['TZ'] = 'Asia/Shanghai'
     flutter = 'flutter' if os.name == 'nt' else (shutil.which('flutter') or 'flutter')
-    with (
-        prepared_official_source(root),
-        china_mirror_environment(environment, options.cn_mirrors, gradle=False) as env,
-    ):
+    verify_flutter_source(SOURCE.read_bytes(), template_only=True)
+    with china_mirror_environment(environment, options.cn_mirrors, gradle=False) as env:
         sync_project_version(root, "1.0.0", build_number=beijing_build)
         with mirrored_pub_lockfile(root, env):
             run_command([flutter, 'pub', 'get'], cwd=root, env=env, check=True)

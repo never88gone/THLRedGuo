@@ -18,8 +18,7 @@ from pathlib import Path
 
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
-from prepare_official_source import prepared_official_source
-from source_manifest import verify_flutter_directory
+from source_manifest import SOURCE, verify_flutter_directory, verify_flutter_source
 
 root = Path(__file__).resolve().parents[2]
 
@@ -342,9 +341,9 @@ def main():
         raise SystemExit("请先确保 Flutter 与 Xcode 命令行工具已正确安装并加入 PATH。")
 
     beijing_build = get_beijing_build_number()
-    with prepared_official_source(root):
-        sync_project_version(root, "1.0.0", build_number=beijing_build)
-        build(options, variant, flutter, xcodebuild, beijing_build)
+    verify_flutter_source(SOURCE.read_bytes(), template_only=True)
+    sync_project_version(root, "1.0.0", build_number=beijing_build)
+    build(options, variant, flutter, xcodebuild, beijing_build)
 
 
 def build(options, variant, flutter, xcodebuild, beijing_build):

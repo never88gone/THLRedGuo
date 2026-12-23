@@ -13,7 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import source_manifest as manifest
-from prepare_official_source import TOKENS, prepare_source
+from prepare_official_source import TOKENS, prepare_source, restore_template
 
 
 class PackagedSourceTests(unittest.TestCase):
@@ -46,6 +46,12 @@ class PackagedSourceTests(unittest.TestCase):
             if extra:
                 archive.writestr(extra, b'synthetic unexpected source')
         return path
+
+    def test_checked_in_source_has_only_placeholders(self):
+        template = (Path(__file__).resolve().parents[2] / 'assets/sources/hongguo.js').read_text(encoding='utf-8')
+        self.assertTrue(restore_template(template) == template, 'Expected an unsigned source template')
+        for token in TOKENS.values():
+            self.assertEqual(template.count(token), 1)
 
     def test_prepared_bytes_match_and_report_only_metadata(self):
         result = manifest.verify_flutter_source(self.prepared)
@@ -95,7 +101,11 @@ class PackagedSourceTests(unittest.TestCase):
         directory = self.root / 'Example.app/Contents/Frameworks/App.framework/Resources/flutter_assets/assets/sources'
         directory.mkdir(parents=True)
         (directory / 'hongguo.js').write_bytes(self.prepared)
-        self.assertEqual(manifest.verify_flutter_directory(directory)['sha256'], manifest.digest(self.prepared))
+        with self.assertRaisesRegex(ValueError, 'unsigned'):
+            manifest.verify_flutter_directory(directory)
+        self.source.write_bytes(self.template)
+        (directory / 'hongguo.js').write_bytes(self.template)
+        self.assertEqual(manifest.verify_flutter_directory(directory)['sha256'], manifest.digest(self.template))
         (directory / 'unexpected.js').write_bytes(b'synthetic')
         with self.assertRaises(ValueError):
             manifest.verify_flutter_directory(directory)
@@ -121,6 +131,9 @@ class PackagedSourceTests(unittest.TestCase):
                 archive.writestr('lib/arm64-v8a/' + name, b'synthetic')
             archive.writestr('assets/flutter_assets/assets/sources/hongguo.js', self.prepared)
         for platform in ['android', 'windows']:
+            if platform == 'windows':
+                self.source.write_bytes(self.template)
+                (bundle / 'data/flutter_assets/assets/sources/hongguo.js').write_bytes(self.template)
             args = ['--abi', 'arm64-v8a'] if platform == 'android' else []
             command = [sys.executable, str(tools / 'package_release.py'), '--platform', platform, *args]
             result = subprocess.run(command, cwd=self.root, capture_output=True)
@@ -134,7 +147,7 @@ class PackagedSourceTests(unittest.TestCase):
                     self.assertIn('THLRedLook/THLRedLook.exe', names)
                     self.assertIn('THLRedLook/vcruntime140_1.dll', names)
                     self.assertTrue(all(n.startswith('THLRedLook/') for n in names))
-            self.source.write_bytes(self.template)
+            self.source.write_bytes(self.prepared if platform == 'windows' else self.template)
             result = subprocess.run(command, cwd=self.root, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.source.write_bytes(self.prepared)
@@ -166,6 +179,13 @@ class PackagedSourceTests(unittest.TestCase):
         self.assertEqual(info['CFBundleSupportedPlatforms'], ['iPhoneOS'])
         self.assertEqual(manifest.verify_flutter_source(data)['sha256'], manifest.digest(self.prepared))
 
+        with patch.object(sys, 'argv', ['source_manifest.py', 'verify-ios', '--ipa', str(ios_ipa)]):
+            manifest.main()
+            self.source.write_bytes(self.template)
+            with self.assertRaises(ValueError):
+                manifest.main()
+            self.source.write_bytes(self.prepared)
+
         tvos_ipa = self.root / 'tvos.ipa'
         tv_meta = json.dumps({'id': 'hongguo', 'sha256': manifest.digest(self.prepared)}).encode()
         with ZipFile(tvos_ipa, 'w') as archive:
@@ -181,6 +201,9 @@ class PackagedSourceTests(unittest.TestCase):
             archive.writestr('Payload/THLRedLook.app/hongguo.js', self.prepared)
             archive.writestr(f'Payload/THLRedLook.app/{manifest.MANIFEST}', tv_meta)
 
+        with patch.object(sys, 'argv', ['source_manifest.py', 'verify-ios', '--ipa', str(tvos_ipa)]):
+            with self.assertRaises(ValueError):
+                manifest.main()
         tv_data, tv_manifest_bytes, tv_info = manifest.inspect_ipa(tvos_ipa)
         self.assertEqual(tv_info['CFBundleSupportedPlatforms'], ['AppleTVOS'])
         self.assertEqual(manifest.verify_bytes(tv_data, tv_manifest_bytes, self.prepared)['id'], 'hongguo')
