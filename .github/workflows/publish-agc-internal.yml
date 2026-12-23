@@ -68,7 +68,6 @@ jobs:
           fi
       - name: 构建带 Release 签名的 HarmonyOS .app 包
         env:
-          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
           HARMONYOS_SIGNING_CONFIG: ${{ secrets.HARMONYOS_SIGNING_CONFIG }}
           HARMONYOS_KEYSTORE_BASE64: ${{ secrets.HARMONYOS_KEYSTORE_BASE64 }}
           HARMONYOS_KEYSTORE_PASSWORD: ${{ secrets.HARMONYOS_KEYSTORE_PASSWORD }}

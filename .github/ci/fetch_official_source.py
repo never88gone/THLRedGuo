@@ -7,8 +7,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from prepare_official_source import SOURCE, TOKENS, restore_template
-
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / 'assets/sources/hongguo.js'
+TOKENS = {
+    'id': '__THL_HONGGUO_SIGNING_ID_BASE64__',
+    'material': '__THL_HONGGUO_SIGNING_MATERIAL_BASE64__',
+}
 
 PIN = Path(__file__).with_name('official-source.sha256')
 MAX_SIZE = 2 * 1024 * 1024
@@ -23,10 +27,21 @@ def check_template(data, checksum):
     if not re.fullmatch('[0-9a-f]{64}', checksum) or hashlib.sha256(data).hexdigest() != checksum:
         raise ValueError('Source integrity check failed')
     template = data.decode('utf-8')
+    declaration = 'const builtInConfiguration={id:"' + TOKENS['id'] + '",material:"' + TOKENS['material'] + '"};'
     if (not re.search(r'id:\s*"hongguo"', template[:2000])
-            or restore_template(template) != template
+            or declaration not in template or template.count("const builtInConfiguration") != 1
             or any(template.count(value) != 1 for value in TOKENS.values())):
         raise ValueError('Expected the unsigned official template')
+
+
+def verify_pinned(data):
+    check_template(data, PIN.read_text(encoding='ascii').strip())
+
+
+def harmony_module(data):
+    if b'export default spider;' in data:
+        return data
+    return data.rstrip() + b'\n\nexport { spider };\nexport default spider;\n'
 
 
 def download(url, checksum):

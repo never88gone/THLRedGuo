@@ -61,7 +61,5 @@ flutter:
   assets:
     - assets/video_enhancement/
     - assets/branding/
-    - path: assets/sources/hongguo.js
-      transformers:
-        - package: tool/prepare_local_debug_source.dart
+    - assets/sources/hongguo.js
     - release.md

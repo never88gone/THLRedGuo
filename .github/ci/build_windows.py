@@ -30,7 +30,7 @@ def main():
     environment = os.environ.copy()
     environment['TZ'] = 'Asia/Shanghai'
     flutter = 'flutter' if os.name == 'nt' else (shutil.which('flutter') or 'flutter')
-    verify_flutter_source(SOURCE.read_bytes(), template_only=True)
+    verify_flutter_source(SOURCE.read_bytes())
     with china_mirror_environment(environment, options.cn_mirrors, gradle=False) as env:
         sync_project_version(root, "1.0.0", build_number=beijing_build)
         with mirrored_pub_lockfile(root, env):

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / '.github' / 'ci'))
 
 from app_build import BuildVariant, add_variant_argument, get_beijing_build_number
-from prepare_official_source import load_configuration, prepare_source
+from fetch_official_source import harmony_module, verify_pinned
 
 
 def get_app_bundle_name(root: Path, override_bundle_id: str = '') -> str:
@@ -56,22 +56,12 @@ def sync_official_js(root: Path):
     target_rawfile = root / 'harmonyos' / 'entry' / 'src' / 'main' / 'resources' / 'rawfile' / 'sources' / 'hongguo.js'
     target_ets = root / 'harmonyos' / 'entry' / 'src' / 'main' / 'ets' / 'core' / 'js' / 'sources' / 'hongguo.js'
 
-    raw_text = source_template.read_text(encoding='utf-8')
-    try:
-        config = load_configuration(root)
-        prepared = prepare_source(raw_text, config)
-        print("[INFO] 成功从本地/环境注入官方数据源真实签名", flush=True)
-    except Exception as e:
-        print(f"[WARN] 无法注入官方签名配置 ({e})，使用模板源码构建", flush=True)
-        prepared = raw_text
-
+    data = source_template.read_bytes()
+    verify_pinned(data)
     target_rawfile.parent.mkdir(parents=True, exist_ok=True)
-    target_rawfile.write_text(prepared, encoding='utf-8', newline='\n')
+    target_rawfile.write_bytes(data)
     target_ets.parent.mkdir(parents=True, exist_ok=True)
-    ets_content = prepared
-    if 'export default spider;' not in ets_content:
-        ets_content = ets_content.rstrip() + '\n\nexport { spider };\nexport default spider;\n'
-    target_ets.write_text(ets_content, encoding='utf-8', newline='\n')
+    target_ets.write_bytes(harmony_module(data))
     print("[INFO] 已同步 hongguo.js 至 rawfile 与 ets 目录", flush=True)
 
 

@@ -341,7 +341,7 @@ def main():
         raise SystemExit("请先确保 Flutter 与 Xcode 命令行工具已正确安装并加入 PATH。")
 
     beijing_build = get_beijing_build_number()
-    verify_flutter_source(SOURCE.read_bytes(), template_only=True)
+    verify_flutter_source(SOURCE.read_bytes())
     sync_project_version(root, "1.0.0", build_number=beijing_build)
     build(options, variant, flutter, xcodebuild, beijing_build)
 

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import fetch_official_source as fetch
-from prepare_official_source import TOKENS
+from fetch_official_source import TOKENS
 from source_manifest import digest
 
 
@@ -61,3 +61,31 @@ class FetchTests(unittest.TestCase):
                 archive.writestr('Payload/App.app/hongguo.js', data)
             with self.assertRaises(ValueError):
                 verify_package(package, digest(data))
+
+    def test_rejects_decoy_placeholders_even_with_updated_checksum(self):
+        for data in [self.template.replace(TOKENS['material'].encode(), b'synthetic') + TOKENS['material'].encode(),
+                     self.template + b'const builtInConfiguration={};']:
+            with self.assertRaises(ValueError):
+                fetch.check_template(data, digest(data))
+
+    def test_harmony_app_verifies_nested_module(self):
+        from check_release_source import verify_package
+        from zipfile import ZipFile
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'release.app'
+            module = Path(directory) / 'entry.hap'
+            for data in [self.template, self.template + b'changed']:
+                with ZipFile(module, 'w') as archive:
+                    archive.writestr('resources/rawfile/sources/hongguo.js', data)
+                with ZipFile(package, 'w') as archive:
+                    archive.write(module, 'entry.hap')
+                if data == self.template:
+                    verify_package(package, digest(self.template))
+                else:
+                    with self.assertRaises(ValueError):
+                        verify_package(package, digest(self.template))
+
+    def test_workflows_do_not_request_source_signing_material(self):
+        for workflow in (fetch.ROOT / '.github/workflows').glob('*.yml'):
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn('HONGGUO_SIGNING_CONFIG', workflow.read_text(encoding='utf-8'))

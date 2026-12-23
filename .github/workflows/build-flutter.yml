@@ -36,7 +36,7 @@ on:
           - macos-26
           - macos-26-intel
       target_platform:
-        description: '选择需要打包的平台（默认全部 Flutter 平台）'
+        description: '选择平台，verify-all 仅限 dev 全平台验证，禁止上传和发布'
         required: true
         default: 'all'
         type: choice
@@ -46,6 +46,7 @@ on:
           - windows
           - desktop
           - source-check
+          - verify-all
           - macos
           - ios
       publish_public:
@@ -67,7 +68,7 @@ env:
 jobs:
   source-check:
     name: 校验 Cloudflare 数据源
-    if: inputs.target_platform == 'source-check'
+    if: inputs.target_platform == 'source-check' || (inputs.target_platform == 'verify-all' && github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -93,7 +94,7 @@ jobs:
   android:
     name: Android 平台自动化打包
     if: >-
-      inputs.target_platform == 'android' ||
+      (inputs.target_platform == 'verify-all' && github.ref == 'refs/heads/dev') || inputs.target_platform == 'android' ||
       ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -107,10 +108,6 @@ jobs:
         env:
           HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
         run: python .github/ci/fetch_official_source.py fetch
-      - name: 注入官方 JS 固定签名配置
-        env:
-          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
-        run: python .github/ci/prepare_official_source.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -189,7 +186,7 @@ jobs:
   windows:
     name: Windows 平台自动化打包
     if: >-
-      inputs.target_platform == 'windows' || inputs.target_platform == 'desktop' ||
+      (inputs.target_platform == 'verify-all' && github.ref == 'refs/heads/dev') || inputs.target_platform == 'windows' || inputs.target_platform == 'desktop' ||
       ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: windows-latest
     timeout-minutes: 45
@@ -263,7 +260,9 @@ jobs:
 
   ios:
     name: iOS 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'ios'
+    if: >-
+      (inputs.target_platform == 'verify-all' && github.ref == 'refs/heads/dev') ||
+      inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'ios'
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
@@ -280,10 +279,6 @@ jobs:
         env:
           HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
         run: python .github/ci/fetch_official_source.py fetch
-      - name: 注入官方 JS 固定签名配置
-        env:
-          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
-        run: python .github/ci/prepare_official_source.py
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -350,7 +345,7 @@ jobs:
       - name: 阻止发布含签名参数的数据源
         run: python .github/ci/check_release_source.py ios
       - name: 上传 iOS 至 App Store Connect (TestFlight)
-        if: inputs.upload_testflight || ((github.event_name == 'push' || inputs.publish_public) && github.ref != 'refs/heads/dev')
+        if: (inputs.upload_testflight && inputs.target_platform != 'verify-all') || ((github.event_name == 'push' || inputs.publish_public) && github.ref != 'refs/heads/dev')
         env:
           HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID || vars.APP_STORE_CONNECT_KEY_ID }}
@@ -425,7 +420,7 @@ jobs:
   macos:
     name: macOS 平台自动化打包
     if: >-
-      inputs.target_platform == 'macos' || inputs.target_platform == 'desktop' ||
+      (inputs.target_platform == 'verify-all' && github.ref == 'refs/heads/dev') || inputs.target_platform == 'macos' || inputs.target_platform == 'desktop' ||
       ((inputs.target_platform == null || inputs.target_platform == 'all') && github.ref != 'refs/heads/dev')
     runs-on: ${{ inputs.macos_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60

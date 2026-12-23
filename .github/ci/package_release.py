@@ -86,7 +86,7 @@ else:
                 if relative in ('zhenguojian.exe', 'THLRedLook.exe', 'hongguojian.exe'):
                     relative = variant.slug + '.exe'
                 archive.write(source, f'{package_root}/{relative}')
-    verify_flutter_archive(target, f'{package_root}/data/flutter_assets/assets/sources/hongguo.js', template_only=True)
+    verify_flutter_archive(target, f'{package_root}/data/flutter_assets/assets/sources/hongguo.js')
     artifacts.append(target)
 
 checksums = []
