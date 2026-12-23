@@ -2,6 +2,7 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct HomeSearchBarView {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop searchQuery: string = '';
   @Prop recentSearches: string[] = [];
   onSearchChange: (val: string) => void = () => {};
@@ -16,7 +17,7 @@ export struct HomeSearchBarView {
         Image($r('app.media.ic_search'))
           .width(18)
           .height(18)
-          .fillColor(AppColors.textSecondary)
+          .fillColor(this.themeVersion >= 0 ? AppColors.textSecondary : AppColors.textSecondary)
           .margin({ left: 12 })
 
         TextInput({ placeholder: '搜索短剧名称、主角或题材...', text: this.searchQuery })

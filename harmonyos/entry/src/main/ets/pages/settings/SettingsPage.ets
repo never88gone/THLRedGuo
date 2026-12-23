@@ -12,6 +12,13 @@ import {
   DISPLAY_MODE_TV,
   LayoutConfig
 } from '../../core/ui/LayoutConfig';
+import {
+  AppTheme,
+  THEME_DARK,
+  THEME_LIGHT,
+  THEME_SYSTEM,
+  THEME_BRAND
+} from '../../core/ui/AppTheme';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
 import {
@@ -32,6 +39,7 @@ import { SettingsAboutSection } from './components/SettingsAboutSection';
 @Entry
 @Component
 export struct SettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
 
@@ -106,15 +114,18 @@ export struct SettingsPage {
     promptAction.showActionMenu({
       title: '外观与色彩主题',
       buttons: [
+        { text: '浅色模式 (明亮清新)', color: AppColors.textPrimary },
         { text: '深色模式 (暗黑质感)', color: AppColors.textPrimary },
         { text: '跟随系统深浅色', color: AppColors.textPrimary },
-        { text: '红果品牌红主题', color: AppColors.textPrimary }
+        { text: '红果品牌红主题', color: AppColors.hongguoRed }
       ]
     }, (err, data) => {
       if (!err) {
-        const themes = ['深色模式', '跟随系统深浅色', '红果品牌红主题'];
-        this.updateTextPref('themeMode', themes[data.index]);
-        promptAction.showToast({ message: `主题已应用: ${themes[data.index]}` });
+        const themes = [THEME_LIGHT, THEME_DARK, THEME_SYSTEM, THEME_BRAND];
+        const chosen = themes[data.index] || THEME_DARK;
+        this.updateTextPref('themeMode', chosen);
+        AppTheme.apply(chosen, true);
+        promptAction.showToast({ message: `主题已应用: ${chosen}` });
       }
     });
   }
@@ -249,6 +260,6 @@ export struct SettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

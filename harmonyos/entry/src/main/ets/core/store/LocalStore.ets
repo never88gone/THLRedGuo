@@ -7,6 +7,7 @@ import { DownloadTask } from '../../models/Download';
 import { UserProfile } from '../../models/Account';
 import { PlaybackPreferences, DEFAULT_PLAYBACK_PREFERENCES, PlayerFillStyleType } from '../../models/Preferences';
 import { LayoutConfig } from '../ui/LayoutConfig';
+import { AppTheme } from '../ui/AppTheme';
 
 export interface WatchHistoryItem {
   dramaId: string;
@@ -99,6 +100,7 @@ export class LocalStore {
       this.prefStore = await preferences.getPreferences(ctx, Constants.PREF_STORE_NAME);
       await this.loadPreferencesInternal();
       LayoutConfig.syncAppStorageLayout(this.cachedPrefs.displayMode);
+      AppTheme.apply(this.cachedPrefs.themeMode);
     } catch (err) {
       hilog.error(0x0000, 'LocalStore', 'init error: %{public}s', JSON.stringify(err));
     }
@@ -152,6 +154,7 @@ export class LocalStore {
   public async savePlaybackPreferences(next: PlaybackPreferences): Promise<void> {
     this.cachedPrefs = LocalStore.clonePrefs(next);
     LayoutConfig.syncAppStorageLayout(this.cachedPrefs.displayMode);
+    AppTheme.apply(this.cachedPrefs.themeMode);
     this.prefsListeners.forEach((listener: PreferencesListener) => {
       listener(LocalStore.clonePrefs(this.cachedPrefs));
     });

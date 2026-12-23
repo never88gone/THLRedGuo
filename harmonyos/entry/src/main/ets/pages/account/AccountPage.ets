@@ -18,6 +18,7 @@ interface TabDef {
 export struct AccountPage {
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State user: UserProfile = {
     userId: '',
     nickname: '未登录用户',
@@ -529,7 +530,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(entry.coverUrl)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -582,7 +583,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(drama.coverUrl)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -664,7 +665,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(entry.coverUrl)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -715,7 +716,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(item.coverUrl)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -809,7 +810,7 @@ export struct AccountPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(row.cover)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusSm)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCardHover)
@@ -935,7 +936,7 @@ export struct AccountPage {
                 .padding({ left: 14, right: 14, top: 10, bottom: 10 })
                 .backgroundColor(AppColors.bgCard)
                 .borderRadius(10)
-                .border({ width: 0.8, color: AppColors.whiteAlpha10 })
+                .border({ width: 0.8, color: AppColors.divider })
                 .onClick(() => {
                   this.openAnchorDetail(anchor);
                 })
@@ -950,6 +951,6 @@ export struct AccountPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

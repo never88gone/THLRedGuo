@@ -3,12 +3,14 @@ import window from '@ohos.window';
 import hilog from '@ohos.hilog';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+import { Configuration } from '@ohos.app.ability.Configuration';
 import { LocalStore } from '../core/store/LocalStore';
 import { CatPawJsRuntime } from '../core/js/CatPawJsRuntime';
 import { AccountService } from '../core/account/AccountService';
 import { DownloadManager } from '../core/download/DownloadManager';
 import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
 import { LayoutConfig } from '../core/ui/LayoutConfig';
+import { AppTheme } from '../core/ui/AppTheme';
 import { AppColors } from '../common/AppColors';
 
 const TAG = 'EntryAbility';
@@ -18,6 +20,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'Ability onCreate');
     AppStorage.setOrCreate('isAppForeground', true);
+    AppTheme.setAbilityContext(this.context);
     this.bootstrapServices();
   }
 
@@ -33,11 +36,18 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, 'Ability onDestroy');
   }
 
+  onConfigurationUpdate(newConfig: Configuration): void {
+    const prefs = LocalStore.getInstance().getPlaybackPreferences();
+    AppTheme.onSystemConfigUpdate(newConfig.colorMode, prefs.themeMode);
+  }
+
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
     try {
       const windowClass = windowStage.getMainWindowSync();
       PrivacyLockService.getInstance().setMainWindow(windowClass);
+      AppTheme.setMainWindow(windowClass, this.context);
+      AppTheme.apply(LocalStore.getInstance().getPlaybackPreferences().themeMode, true);
       this.syncWindowMetrics(windowClass);
       try {
         windowClass.on('windowSizeChange', (size: window.Size) => {
@@ -47,14 +57,6 @@ export default class EntryAbility extends UIAbility {
       } catch (_) {}
       try {
         windowClass.setWindowLayoutFullScreen(true);
-      } catch (_) {}
-      try {
-        windowClass.setWindowSystemBarProperties({
-          statusBarColor: AppColors.transparent,
-          navigationBarColor: AppColors.transparent,
-          statusBarContentColor: AppColors.white,
-          navigationBarContentColor: AppColors.white
-        });
       } catch (_) {}
     } catch (_) {}
 

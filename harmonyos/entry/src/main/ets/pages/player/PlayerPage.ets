@@ -3,6 +3,7 @@ import promptAction from '@ohos.promptAction';
 import window from '@ohos.window';
 import common from '@ohos.app.ability.common';
 import hilog from '@ohos.hilog';
+import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { AppColors } from '../../common/AppColors';
 import { DramaDetail, DramaItem, SeasonInfo } from '../../models/Drama';
 import { PlaybackState, DanmakuItem, PlayResult } from '../../models/Episode';
@@ -10,6 +11,7 @@ import { CommentItem, CommentReplyItem } from '../../models/Comment';
 import { PlayerFillStyleType, PlaybackPreferences } from '../../models/Preferences';
 import { DownloadTask, DownloadStatus } from '../../models/Download';
 import { PlayerController } from '../../core/player/PlayerController';
+import { PlaybackPreloader } from '../../core/player/PlaybackPreloader';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
@@ -78,7 +80,11 @@ struct PlayerPage {
   @StorageProp('isAppForeground') @Watch('onForegroundChange') isAppForeground: boolean = true;
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State cloudProgressFailureToast: boolean = false;
+  @State verticalEpisodeSwipe: boolean = true;
+  @State isVerticalSwiping: boolean = false;
+  @State verticalSwipeOffsetY: number = 0;
   @State viewportWidthVp: number = 390;
   @State viewportHeightVp: number = 270;
 
@@ -97,6 +103,7 @@ struct PlayerPage {
   private isDisappeared: boolean = false;
   private warnedCloudProgressThisEpisode: boolean = false;
   private maximizedByFullscreen: boolean = false;
+  private wasMaximizedBeforeFullscreen: boolean = false;
   private retriedEpisodes: Set<number> = new Set();
   private danmakuRetries: Map<number, number> = new Map();
   private fullscreenGen: number = 0;
@@ -109,6 +116,7 @@ struct PlayerPage {
     this.danmakuAreaRatio = prefs.danmakuAreaRatio;
     this.backgroundAudioPref = prefs.backgroundAudio;
     this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
+    this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
     this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
     this.playerController.setAutoAdvance(prefs.autoAdvance);
   };
@@ -125,6 +133,7 @@ struct PlayerPage {
       this.fillStyle = prefs.fillStyle;
       this.backgroundAudioPref = prefs.backgroundAudio;
       this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
+      this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
       this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
       this.playerController.setAutoAdvance(prefs.autoAdvance);
       LocalStore.getInstance().addPreferencesListener(this.prefsListener);
@@ -222,19 +231,43 @@ struct PlayerPage {
       window.getLastWindow(ctx).then((win: window.Window) => {
         if (gen !== this.fullscreenGen) return;
         win.setWindowSystemBarEnable(fullscreen ? [] : ['status', 'navigation']).catch(() => {});
+        if (LayoutConfig.isTabletOrDesktopDevice(this.windowWidthVp)) {
+          try {
+            if (typeof win.setWindowDecorVisible === 'function') {
+              win.setWindowDecorVisible(!fullscreen);
+            }
+          } catch (_) {}
+          try {
+            if (typeof win.setTitleAndDockHoverShown === 'function') {
+              win.setTitleAndDockHoverShown(!fullscreen, !fullscreen);
+            }
+          } catch (_) {}
+        }
         try {
           if (typeof win.getWindowStatus === 'function') {
             const winStatus = win.getWindowStatus();
             if (fullscreen) {
-              if ((winStatus === window.WindowStatusType.FLOATING ||
+              if (winStatus === window.WindowStatusType.MAXIMIZE) {
+                this.wasMaximizedBeforeFullscreen = true;
+                this.maximizedByFullscreen = false;
+                if (typeof win.maximize === 'function') {
+                  win.maximize(window.MaximizePresentation.ENTER_IMMERSIVE).catch(() => {});
+                }
+              } else if ((winStatus === window.WindowStatusType.FLOATING ||
                 winStatus === window.WindowStatusType.SPLIT_SCREEN) &&
                 typeof win.maximize === 'function') {
+                this.wasMaximizedBeforeFullscreen = false;
                 this.maximizedByFullscreen = true;
-                win.maximize().catch(() => {});
+                win.maximize(window.MaximizePresentation.ENTER_IMMERSIVE).catch(() => {});
               }
-            } else if (this.maximizedByFullscreen && typeof win.recover === 'function') {
-              this.maximizedByFullscreen = false;
-              win.recover().catch(() => {});
+            } else {
+              if (this.maximizedByFullscreen && typeof win.recover === 'function') {
+                this.maximizedByFullscreen = false;
+                win.recover().catch(() => {});
+              } else if (this.wasMaximizedBeforeFullscreen && typeof win.maximize === 'function') {
+                this.wasMaximizedBeforeFullscreen = false;
+                win.maximize(window.MaximizePresentation.EXIT_IMMERSIVE).catch(() => {});
+              }
             }
           }
         } catch (_) {}
@@ -464,11 +497,12 @@ struct PlayerPage {
         return;
       }
 
-      const playResult = await CoreEngine.getInstance().resolvePlayback(
+      const playResult = await PlaybackPreloader.getInstance().resolveOrGet(
+        this.dramaId,
+        epIndex,
         targetEp.flag ?? 'hongguo',
         targetEp.rawUrl,
         this.selectedQuality,
-        this.dramaId,
         avoidUrl
       );
       if (playResult && playResult.url) {
@@ -486,6 +520,7 @@ struct PlayerPage {
           seekPos,
           this.speed
         );
+        this.preloadNextEpisode(epIndex);
       } else {
         promptAction.showToast({ message: '视频源解析暂无直链，请稍后重试' });
         this.isBuffering = false;
@@ -494,6 +529,30 @@ struct PlayerPage {
       hilog.error(DOMAIN, TAG, 'startPlayback error: %{public}s', JSON.stringify(e));
       this.isBuffering = false;
     }
+  }
+
+  private preloadNextEpisode(currentEpIndex: number): void {
+    if (this.isOfflineMode || !this.detail || this.detail.episodes.length === 0) return;
+    const nextEp = this.detail.episodes.find(e => e.index === currentEpIndex + 1);
+    if (nextEp) {
+      PlaybackPreloader.getInstance().preloadEpisode(
+        this.dramaId,
+        nextEp.index,
+        nextEp.flag ?? 'hongguo',
+        nextEp.rawUrl,
+        this.selectedQuality
+      );
+    }
+  }
+
+  private seekByDelta(deltaMs: number): void {
+    const dur = this.duration > 0 ? this.duration : 0;
+    const target = dur > 0
+      ? Math.max(0, Math.min(dur, this.currentPosition + deltaMs))
+      : Math.max(0, this.currentPosition + deltaMs);
+    this.currentPosition = target;
+    this.playerController.seek(target);
+    this.resetControlsTimer();
   }
 
   private async retryAlternateStream(): Promise<void> {
@@ -800,6 +859,8 @@ struct PlayerPage {
         if (!this.isAudioOnly) {
           DanmakuOverlayView({
             isDanmakuEnabled: this.danmakuEnabled,
+            isPlaying: this.isPlaying,
+            speed: this.speed,
             currentPositionMs: this.currentPosition,
             items: this.danmakuItems,
             danmakuOpacity: this.danmakuOpacity,
@@ -850,9 +911,54 @@ struct PlayerPage {
                 })
                 .onActionCancel(() => {
                   this.isSeekDragging = false;
+                }),
+              PanGesture({ direction: PanDirection.Vertical, distance: 10 })
+                .onActionStart(() => {
+                  if (this.verticalEpisodeSwipe) {
+                    this.isVerticalSwiping = true;
+                    this.verticalSwipeOffsetY = 0;
+                  }
+                })
+                .onActionUpdate((event: GestureEvent) => {
+                  if (!this.isVerticalSwiping || !this.verticalEpisodeSwipe) return;
+                  this.verticalSwipeOffsetY = event.offsetY;
+                })
+                .onActionEnd(() => {
+                  if (!this.isVerticalSwiping) return;
+                  const deltaY = this.verticalSwipeOffsetY;
+                  this.isVerticalSwiping = false;
+                  this.verticalSwipeOffsetY = 0;
+                  if (deltaY <= -55) {
+                    this.playNextEpisode();
+                  } else if (deltaY >= 55) {
+                    this.playPreviousEpisode();
+                  }
+                })
+                .onActionCancel(() => {
+                  this.isVerticalSwiping = false;
+                  this.verticalSwipeOffsetY = 0;
                 })
             )
           )
+
+        if (this.isVerticalSwiping && Math.abs(this.verticalSwipeOffsetY) >= 24) {
+          Row({ space: 8 }) {
+            Text(
+              this.verticalSwipeOffsetY < 0
+                ? (Math.abs(this.verticalSwipeOffsetY) >= 55 ? '↑ 松手播放下一集' : '↑ 继续上滑切换下一集')
+                : (Math.abs(this.verticalSwipeOffsetY) >= 55 ? '↓ 松手播放上一集' : '↓ 继续下滑切换上一集')
+            )
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppColors.white)
+          }
+          .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+          .backgroundColor(AppColors.maskDark80)
+          .border({ width: 1, color: AppColors.whiteAlpha20 })
+          .borderRadius(18)
+          .zIndex(9)
+          .hitTestBehavior(HitTestMode.None)
+        }
 
         if (this.isSeekDragging) {
           Column({ space: 6 }) {
@@ -995,6 +1101,7 @@ struct PlayerPage {
               this.resetControlsTimer();
             },
             onSeek: (value: number) => {
+              this.currentPosition = value;
               this.playerController.seek(value);
               this.resetControlsTimer();
             },
@@ -1139,6 +1246,30 @@ struct PlayerPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
+    .focusable(true)
+    .defaultFocus(true)
+    .onKeyEvent((event: KeyEvent) => {
+      if (event.type !== KeyType.Down) {
+        return;
+      }
+      if (event.keyCode === KeyCode.KEYCODE_DPAD_UP || event.keyCode === KeyCode.KEYCODE_PAGE_UP) {
+        this.playPreviousEpisode();
+        this.resetControlsTimer();
+      } else if (event.keyCode === KeyCode.KEYCODE_DPAD_DOWN || event.keyCode === KeyCode.KEYCODE_PAGE_DOWN) {
+        this.playNextEpisode();
+        this.resetControlsTimer();
+      } else if (event.keyCode === KeyCode.KEYCODE_DPAD_LEFT) {
+        this.seekByDelta(-5000);
+      } else if (event.keyCode === KeyCode.KEYCODE_DPAD_RIGHT) {
+        this.seekByDelta(5000);
+      } else if (event.keyCode === KeyCode.KEYCODE_SPACE ||
+        event.keyCode === KeyCode.KEYCODE_ENTER ||
+        event.keyCode === KeyCode.KEYCODE_DPAD_CENTER) {
+        this.togglePlayPause();
+      } else if (event.keyCode === KeyCode.KEYCODE_ESCAPE && this.isFullscreen) {
+        this.isFullscreen = false;
+      }
+    })
   }
 }

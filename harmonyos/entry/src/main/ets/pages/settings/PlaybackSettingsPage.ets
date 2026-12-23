@@ -14,6 +14,7 @@ import {
 @Entry
 @Component
 struct PlaybackSettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
 
   aboutToAppear(): void {
@@ -421,6 +422,6 @@ struct PlaybackSettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

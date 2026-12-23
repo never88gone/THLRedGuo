@@ -3,6 +3,7 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct HomeAppBarView {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop isSearchVisible: boolean = false;
   onToggleSearch: () => void = () => {};
 
@@ -12,7 +13,7 @@ export struct HomeAppBarView {
         Image($r('app.media.ic_movie_filter'))
           .width(18)
           .height(18)
-          .fillColor(AppColors.hongguoRed)
+          .fillColor(this.themeVersion >= 0 ? AppColors.hongguoRed : AppColors.hongguoRed)
 
         Text('官方免费短剧')
           .fontSize(16)

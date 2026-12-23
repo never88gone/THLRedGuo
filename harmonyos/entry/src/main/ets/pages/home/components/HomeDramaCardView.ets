@@ -4,6 +4,7 @@ import { DramaItem } from '../../../models/Drama';
 
 @Component
 export struct HomeDramaCardView {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop drama: DramaItem = { id: '', title: '', coverUrl: '', remarks: '' };
   onDramaClick: (drama: DramaItem) => void = () => {};
 
@@ -12,10 +13,10 @@ export struct HomeDramaCardView {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Image(this.drama.coverUrl)
           .width('100%')
-          .aspectRatio(0.72)
+          .height('100%')
           .borderRadius(AppDimensions.radiusMd)
           .objectFit(ImageFit.Cover)
-          .backgroundColor(AppColors.bgCardHover)
+          .backgroundColor(this.themeVersion >= 0 ? AppColors.bgCardHover : AppColors.bgCardHover)
 
         if (this.drama.releaseStatus === 'upcoming') {
           Text('待上线')

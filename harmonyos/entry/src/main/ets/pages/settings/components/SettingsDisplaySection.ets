@@ -2,6 +2,7 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct SettingsDisplaySection {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop displayMode: string = '';
   @Prop themeMode: string = '';
   onShowDisplayModePicker: () => void = () => {};
@@ -11,7 +12,7 @@ export struct SettingsDisplaySection {
     Column({ space: 1 }) {
       Text('界面与显示')
         .fontSize(13)
-        .fontColor(AppColors.hongguoRed)
+        .fontColor(this.themeVersion >= 0 ? AppColors.hongguoRed : AppColors.hongguoRed)
         .fontWeight(FontWeight.Bold)
         .padding({ left: 4, bottom: 6 })
 
@@ -48,7 +49,7 @@ export struct SettingsDisplaySection {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppColors.textPrimary)
-          Text(`当前：${this.themeMode} · 深色模式与品牌色彩`)
+          Text(`当前：${this.themeMode} · 浅色 / 深色 / 跟随系统 / 品牌红`)
             .fontSize(12)
             .fontColor(AppColors.textSecondary)
         }

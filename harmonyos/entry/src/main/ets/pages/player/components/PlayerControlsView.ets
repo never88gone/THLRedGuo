@@ -23,6 +23,8 @@ export struct PlayerControlsView {
   @Prop speed: number = 1.0;
   @Prop currentPosition: number = 0;
   @Prop duration: number = 0;
+  @State isSliderInteracting: boolean = false;
+  @State sliderDraftMs: number = 0;
 
   onBack: () => void = () => {};
   onPrevious: () => void = () => {};
@@ -229,14 +231,14 @@ export struct PlayerControlsView {
         .padding({ left: 12, right: 12 })
 
         Row({ space: 8 }) {
-          Text(formatTime(this.currentPosition))
+          Text(formatTime(this.isSliderInteracting ? this.sliderDraftMs : this.currentPosition))
             .fontSize(11)
-            .fontColor(AppColors.textPrimary)
+            .fontColor(AppColors.white)
             .width(40)
             .textAlign(TextAlign.End)
 
           Slider({
-            value: this.currentPosition,
+            value: this.isSliderInteracting ? this.sliderDraftMs : this.currentPosition,
             min: 0,
             max: Math.max(1, this.duration),
             style: SliderStyle.OutSet
@@ -246,14 +248,19 @@ export struct PlayerControlsView {
             .selectedColor(AppColors.hongguoRed)
             .layoutWeight(1)
             .onChange((value: number, mode: SliderChangeMode) => {
-              if (mode === SliderChangeMode.End) {
+              if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+                this.isSliderInteracting = true;
+                this.sliderDraftMs = value;
+              } else if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.isSliderInteracting = false;
+                this.sliderDraftMs = value;
                 this.onSeek(value);
               }
             })
 
           Text(formatTime(this.duration))
             .fontSize(11)
-            .fontColor(AppColors.textSecondary)
+            .fontColor(AppColors.whiteAlpha70)
             .width(40)
         }
         .width('100%')
@@ -264,5 +271,6 @@ export struct PlayerControlsView {
     }
     .width('100%')
     .height('100%')
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 }

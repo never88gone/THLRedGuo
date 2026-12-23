@@ -3,22 +3,22 @@ export class AppColors {
   static readonly black: string = '#000000';
   static readonly transparent: string = '#00000000';
 
-  static readonly hongguoRed: string = '#F50F23';
-  static readonly hongguoRedLight: string = '#FF3647';
-  static readonly hongguoRedDark: string = '#E30B1E';
-  static readonly hongguoOrange: string = '#C9081A';
+  static hongguoRed: string = '#F50F23';
+  static hongguoRedLight: string = '#FF3647';
+  static hongguoRedDark: string = '#E30B1E';
+  static hongguoOrange: string = '#C9081A';
   static readonly hongguoGold: string = '#FFC028';
   static readonly hongguoAmber: string = '#FF9800';
   static readonly hongguoCyan: string = '#00E5FF';
 
-  static readonly bgDark: string = '#161619';
-  static readonly bgCard: string = '#1C1C21';
-  static readonly bgCardHover: string = '#24242A';
-  static readonly bgElevated: string = '#24242A';
-  static readonly bgDialog: string = '#1C1C21';
-  static readonly darkSurfaceHighest70: string = 'rgba(43, 43, 49, 0.70)';
-  static readonly bottomNavBg: string = '#F5131316';
-  static readonly bottomNavBorder: string = 'rgba(255, 255, 255, 0.12)';
+  static bgDark: string = '#161619';
+  static bgCard: string = '#1C1C21';
+  static bgCardHover: string = '#24242A';
+  static bgElevated: string = '#24242A';
+  static bgDialog: string = '#1C1C21';
+  static darkSurfaceHighest70: string = 'rgba(43, 43, 49, 0.70)';
+  static bottomNavBg: string = '#F5131316';
+  static bottomNavBorder: string = 'rgba(255, 255, 255, 0.12)';
   static readonly lightBackground: string = '#F4F4F5';
 
   static readonly maskDark35: string = 'rgba(0, 0, 0, 0.35)';
@@ -52,11 +52,11 @@ export class AppColors {
   static readonly hongguoRedAlpha20: string = 'rgba(245, 15, 35, 0.20)';
   static readonly goldAlpha15: string = 'rgba(255, 192, 40, 0.15)';
 
-  static readonly textPrimary: string = '#F5F5F7';
-  static readonly textSecondary: string = '#A1A1AA';
-  static readonly textSecondaryDark: string = '#A1A1AA';
-  static readonly textMuted: string = '#66FFFFFF';
-  static readonly textDisabled: string = '#33FFFFFF';
+  static textPrimary: string = '#F5F5F7';
+  static textSecondary: string = '#A1A1AA';
+  static textSecondaryDark: string = '#A1A1AA';
+  static textMuted: string = '#66FFFFFF';
+  static textDisabled: string = '#33FFFFFF';
 
   static readonly rankGold: string = '#F50F23';
   static readonly rankSilver: string = '#FFA000';
@@ -66,5 +66,5 @@ export class AppColors {
   static readonly warning: string = '#FFAB00';
   static readonly error: string = '#FF2438';
   static readonly info: string = '#2979FF';
-  static readonly divider: string = '#1FFFFFFF';
+  static divider: string = '#1FFFFFFF';
 }

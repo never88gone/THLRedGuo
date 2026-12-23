@@ -2,6 +2,7 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct SettingsAboutSection {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop appVersion: string = '';
   @Prop appBuild: string = '';
   onCheckUpdate: () => void = () => {};
@@ -16,7 +17,7 @@ export struct SettingsAboutSection {
     Column({ space: 1 }) {
       Text('关于与支持')
         .fontSize(13)
-        .fontColor(AppColors.hongguoRed)
+        .fontColor(this.themeVersion >= 0 ? AppColors.hongguoRed : AppColors.hongguoRed)
         .fontWeight(FontWeight.Bold)
         .padding({ left: 4, bottom: 6 })
 

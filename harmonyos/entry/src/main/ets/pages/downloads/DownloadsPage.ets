@@ -23,6 +23,7 @@ interface DramaDownloadGroup {
 @Entry
 @Component
 export struct DownloadsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State showBackButton: boolean = false;
   @State tasks: DownloadTask[] = [];
   @State selectedTab: number = 0;
@@ -571,7 +572,7 @@ export struct DownloadsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
 
     if (this.isExporting) {
       Column() {

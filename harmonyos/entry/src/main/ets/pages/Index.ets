@@ -2,6 +2,7 @@ import { AppColors } from '../common/AppColors';
 import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
 import { LocalStore } from '../core/store/LocalStore';
 import { LayoutConfig } from '../core/ui/LayoutConfig';
+import { AppTheme } from '../core/ui/AppTheme';
 import { HomePage } from './home/HomePage';
 import { VideoFeedPage } from './feed/VideoFeedPage';
 import { AccountPage } from './account/AccountPage';
@@ -17,6 +18,7 @@ struct Index {
   @StorageProp('hideInRecentsEnabled') hideInRecentsEnabled: boolean = false;
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State unlockPin: string = '';
   @State unlockError: string = '';
   private controller: TabsController = new TabsController();
@@ -26,12 +28,14 @@ struct Index {
     AppStorage.setOrCreate<boolean>('isIndexVisible', true);
     const prefs = LocalStore.getInstance().getPlaybackPreferences();
     LayoutConfig.syncAppStorageLayout(prefs.displayMode);
+    AppTheme.apply(prefs.themeMode);
   }
 
   onPageShow(): void {
     AppStorage.setOrCreate<boolean>('isIndexVisible', true);
     const prefs = LocalStore.getInstance().getPlaybackPreferences();
     LayoutConfig.syncAppStorageLayout(prefs.displayMode);
+    AppTheme.apply(prefs.themeMode);
   }
 
   onPageHide(): void {
@@ -165,8 +169,8 @@ struct Index {
           .width(this.effectiveLayoutMode === 'tv' ? 92 : 82)
           .height('100%')
           .alignItems(HorizontalAlign.Center)
-          .backgroundColor(AppColors.bottomNavBg)
-          .border({ width: { right: 0.8 }, color: AppColors.whiteAlpha10 })
+          .backgroundColor(this.themeVersion >= 0 ? AppColors.bottomNavBg : AppColors.bottomNavBg)
+          .border({ width: { right: 0.8 }, color: AppColors.bottomNavBorder })
         }
 
         Column() {
@@ -197,7 +201,7 @@ struct Index {
             .tabBar(this.TabBuilder('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings')))
           }
           .barHeight(this.isWideRail() ? 0 : 66)
-          .barBackgroundColor(AppColors.bottomNavBg)
+          .barBackgroundColor(this.themeVersion >= 0 ? AppColors.bottomNavBg : AppColors.bottomNavBg)
           .animationDuration(200)
           .onChange((index: number) => {
             this.currentIndex = index;
@@ -209,7 +213,7 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(AppColors.bgDark)
+      .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
       .onAreaChange((_oldVal: Area, newVal: Area) => {
         const w = Number(newVal.width || 0);
         const h = Number(newVal.height || 0);

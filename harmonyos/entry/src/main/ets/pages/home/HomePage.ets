@@ -20,6 +20,7 @@ const DOMAIN = 0x0000;
 export struct HomePage {
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State categories: CategoryItem[] = [];
   @State selectedCategoryIndex: number = 0;
   @State dramas: DramaItem[] = [];
@@ -321,6 +322,7 @@ export struct HomePage {
                 }
               })
             }
+            .width('100%')
           }, (item: DramaItem) => item.id)
 
           if (this.isLoadingMore) {
@@ -368,6 +370,6 @@ export struct HomePage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

@@ -413,6 +413,8 @@ export struct VideoFeedPage {
 
                   DanmakuOverlayView({
                     isDanmakuEnabled: this.danmakuEnabled,
+                    isPlaying: this.isPlaying,
+                    speed: 1.0,
                     currentPositionMs: this.progressMs,
                     items: this.danmakuItems,
                     danmakuOpacity: this.danmakuOpacity,

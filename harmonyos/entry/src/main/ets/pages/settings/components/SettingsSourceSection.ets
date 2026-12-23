@@ -2,6 +2,7 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct SettingsSourceSection {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   onShowSourceSwitcher: () => void = () => {};
   onShowJsManagement: () => void = () => {};
   onRunDiagnostics: () => void = () => {};
@@ -10,7 +11,7 @@ export struct SettingsSourceSection {
     Column({ space: 1 }) {
       Text('数据源与插件')
         .fontSize(13)
-        .fontColor(AppColors.hongguoRed)
+        .fontColor(this.themeVersion >= 0 ? AppColors.hongguoRed : AppColors.hongguoRed)
         .fontWeight(FontWeight.Bold)
         .padding({ left: 4, bottom: 6 })
 

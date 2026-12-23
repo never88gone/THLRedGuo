@@ -39,6 +39,7 @@ struct DramaDetailPage {
   @State downloadStatusMap: Record<string, number> = {};
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
 
   private isWideMode(): boolean {
     return this.windowWidthVp >= 600 && LayoutConfig.isWideViewport(this.effectiveLayoutMode, this.windowWidthVp);
@@ -375,14 +376,15 @@ struct DramaDetailPage {
         .justifyContent(FlexAlign.Center)
       } else if (this.detail) {
         Scroll() {
-          Column({ space: 16 }) {
-            Row({ space: 14 }) {
-              Image(this.detail.coverUrl || this.initialCoverUrl)
-                .width(this.isWideMode() ? 140 : 110)
-                .aspectRatio(0.72)
-                .borderRadius(AppDimensions.radiusMd)
-                .objectFit(ImageFit.Cover)
-                .backgroundColor(AppColors.bgCard)
+          Column() {
+            Column({ space: 16 }) {
+              Row({ space: 14 }) {
+                Image(this.detail.coverUrl || this.initialCoverUrl)
+                  .width(this.isWideMode() ? 140 : 110)
+                  .height(this.isWideMode() ? 194 : 152)
+                  .borderRadius(AppDimensions.radiusMd)
+                  .objectFit(ImageFit.Cover)
+                  .backgroundColor(AppColors.bgCard)
 
               Column({ space: 6 }) {
                 Text(this.detail.title || this.dramaTitle)
@@ -643,8 +645,12 @@ struct DramaDetailPage {
               .width('100%')
             }
           }
-          .padding(AppDimensions.paddingLg)
+          .width('100%')
           .constraintSize({ maxWidth: 1120 })
+          .padding(AppDimensions.paddingLg)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
         }
         .align(Alignment.TopStart)
         .layoutWeight(1)
@@ -700,6 +706,6 @@ struct DramaDetailPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

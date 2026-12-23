@@ -11,6 +11,7 @@ import { LayoutConfig } from '../../core/ui/LayoutConfig';
 export struct SearchPage {
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State searchText: string = '';
   @State searchResults: DramaItem[] = [];
   @State suggestions: string[] = [];
@@ -236,7 +237,7 @@ export struct SearchPage {
                   Stack({ alignContent: Alignment.BottomEnd }) {
                     Image(drama.coverUrl)
                       .width('100%')
-                      .aspectRatio(0.72)
+                      .height('100%')
                       .borderRadius(AppDimensions.radiusMd)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCard)
@@ -244,7 +245,7 @@ export struct SearchPage {
                     if (drama.remarks) {
                       Text(drama.remarks)
                         .fontSize(10)
-                        .fontColor(AppColors.textPrimary)
+                        .fontColor(AppColors.white)
                         .backgroundColor(AppColors.maskDark65)
                         .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                         .borderRadius(4)
@@ -266,6 +267,7 @@ export struct SearchPage {
                   this.openDramaDetail(drama);
                 })
               }
+              .width('100%')
             }, (drama: DramaItem) => drama.id)
 
             if (this.isLoadingMore) {
@@ -400,6 +402,6 @@ export struct SearchPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

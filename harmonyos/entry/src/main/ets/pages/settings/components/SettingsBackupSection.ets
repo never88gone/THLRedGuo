@@ -2,13 +2,14 @@ import { AppColors } from '../../../common/AppColors';
 
 @Component
 export struct SettingsBackupSection {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   onShowBackupDialog: () => void = () => {};
 
   build() {
     Column({ space: 1 }) {
       Text('数据与备份')
         .fontSize(13)
-        .fontColor(AppColors.hongguoRed)
+        .fontColor(this.themeVersion >= 0 ? AppColors.hongguoRed : AppColors.hongguoRed)
         .fontWeight(FontWeight.Bold)
         .padding({ left: 4, bottom: 6 })
 
