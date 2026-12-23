@@ -53,15 +53,14 @@ Uint8List _unwrapAsciiCipherBytes(Uint8List raw) {
   return raw;
 }
 
-String _mimeFromImageBytes(Uint8List bytes) => switch (detectImageExtension(
-  bytes,
-)) {
-  '.jpg' => 'image/jpeg',
-  '.png' => 'image/png',
-  '.gif' => 'image/gif',
-  '.webp' => 'image/webp',
-  _ => '',
-};
+String _mimeFromImageBytes(Uint8List bytes) =>
+    switch (detectImageExtension(bytes)) {
+      '.jpg' => 'image/jpeg',
+      '.png' => 'image/png',
+      '.gif' => 'image/gif',
+      '.webp' => 'image/webp',
+      _ => '',
+    };
 
 Future<({Uint8List bytes, String mimeType})> _decryptAesCbcPayload({
   required Uint8List raw,
@@ -234,10 +233,14 @@ class CatPawJsRuntime {
   final Map<int, Completer<dynamic>> _concurrentTasks = {};
   bool _concurrentPumpRunning = false;
   Completer<void>? _pumpWakeup;
+  Completer<void>? _evalWakeup;
+  final List<({int cancellation, void Function() run})> _pendingJsCallbacks =
+      [];
   bool _ready = false;
   bool _localProfileUnavailable = false;
   bool _supportsSigningCache = false;
   bool _isDisposed = false;
+  bool _cleanedUp = false;
   final Set<Completer<void>> _requestAborts = {};
   int _activeRequests = 0;
   int _activeEvals = 0;
@@ -274,7 +277,73 @@ class CatPawJsRuntime {
   bool get isDisposed => _isDisposed;
   bool get localProfileUnavailable => _localProfileUnavailable;
   bool get hasPendingWork =>
-      _activeRequests > 0 || _activeEvals > 0 || _concurrentTasks.isNotEmpty;
+      _activeRequests > 0 ||
+      _activeEvals > 0 ||
+      _concurrentTasks.isNotEmpty ||
+      _concurrentPumpRunning;
+
+  JsEvalResult _safeEvaluate(String code) {
+    final runtime = _runtime;
+    if (_isDisposed || runtime == null) {
+      return JsEvalResult('ERROR: runtime disposed', null, isError: true);
+    }
+    return runtime.evaluate(code);
+  }
+
+  void _safeExecutePendingJob() {
+    final runtime = _runtime;
+    if (_isDisposed || runtime == null) return;
+    runtime.executePendingJob();
+  }
+
+  void _dispatchResolvePayload(
+    String payloadFn,
+    String legacyFn,
+    Object? id,
+    Map<String, dynamic> resp,
+  ) {
+    final runtime = _runtime;
+    if (_isDisposed || runtime == null) return;
+    if (runtime is SafeJavascriptCoreRuntime) {
+      final encoded = jsonEncode({'id': id, 'resp': resp});
+      runtime.callGlobalWithJson(payloadFn, encoded);
+      return;
+    }
+    final safeJson = jsonEncode(
+      resp,
+    ).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+    runtime.evaluate('$legacyFn($id, $safeJson);');
+  }
+
+  void _enqueueJsCallback(int cancellation, void Function() action) {
+    if (_isDisposed || cancellation != _cancellation) return;
+    _pendingJsCallbacks.add((cancellation: cancellation, run: action));
+    _notifyEvalWakeup();
+    _notifyConcurrentPump();
+  }
+
+  void _flushPendingJsCallbacks(int cancellation) {
+    if (_pendingJsCallbacks.isEmpty) return;
+    final batch = List<({int cancellation, void Function() run})>.from(
+      _pendingJsCallbacks,
+    );
+    _pendingJsCallbacks.clear();
+    for (final entry in batch) {
+      if (_isDisposed || _runtime == null) break;
+      if (entry.cancellation != _cancellation ||
+          entry.cancellation != cancellation) {
+        continue;
+      }
+      entry.run();
+    }
+  }
+
+  void _notifyEvalWakeup() {
+    final wakeup = _evalWakeup;
+    if (wakeup != null && !wakeup.isCompleted) {
+      wakeup.complete();
+    }
+  }
 
   String _putBlob(Uint8List bytes) {
     final id = 'blob_${++_blobSeq}';
@@ -366,7 +435,8 @@ class CatPawJsRuntime {
       throw const HongguoAccountFailure('当前数据源不支持安全账号接入');
     }
     final runtime = _rt;
-    final expr = 'spider.accountParse(${jsonEncode(action)}, ${jsonEncode(body)})';
+    final expr =
+        'spider.accountParse(${jsonEncode(action)}, ${jsonEncode(body)})';
     final value = runtime is SafeJavascriptCoreRuntime
         ? runtime.evaluateObjectAsJson(expr)
         : runtime.evaluate('JSON.stringify($expr)');
@@ -478,6 +548,7 @@ try {
     _cancellation++;
     _cancelSignal.complete();
     _cancelSignal = Completer<void>();
+    _pendingJsCallbacks.clear();
     for (final completer in _concurrentTasks.values) {
       if (!completer.isCompleted) {
         completer.completeError(CatPawSourceFailure.playback('cancelled'));
@@ -485,23 +556,29 @@ try {
     }
     _concurrentTasks.clear();
     _blobs.clear();
-    _rt.evaluate(r'''
+    _safeEvaluate(r'''
 globalThis.__hongguoCancelled = true;
 Object.keys(globalThis.__fetchWaiters || {}).forEach(function(id) { __rejectFetch(id, 'CANCELLED'); });
 globalThis.__fetchPendingQueue = [];
 Object.keys(globalThis.__cryptoWaiters || {}).forEach(function(id) { __rejectCrypto(id, 'CANCELLED'); });
 globalThis.__cryptoPendingQueue = [];
 ''');
-    _rt.executePendingJob();
+    _safeExecutePendingJob();
     for (final abort in _requestAborts.toList()) {
       if (!abort.isCompleted) abort.complete();
     }
+    _notifyEvalWakeup();
     _notifyConcurrentPump();
   }
 
   void _cleanup() {
+    if (_cleanedUp) return;
+    _cleanedUp = true;
+    _pendingJsCallbacks.clear();
+    final runtime = _runtime;
+    _runtime = null;
     try {
-      _runtime?.dispose();
+      runtime?.dispose();
     } catch (_) {}
     if (_isOwnedClient) {
       _httpClient.close();
@@ -523,7 +600,7 @@ if (!JSON.parse) JSON.parse = function(s) { return {}; };
   var nativeParse = JSON.parse;
   JSON.parse = function(text, reviver) {
     if (typeof text === 'string' && /\d{15,}/.test(text)) {
-      var output = '';
+      var parts = [];
       var copied = 0;
       var quoted = false;
       var escaped = false;
@@ -545,12 +622,15 @@ if (!JSON.parse) JSON.parse = function(s) { return {}; };
         while (index < text.length && numberCharacters.indexOf(text[index]) >= 0) index++;
         var token = text.slice(start, index);
         if (/^-?[1-9]\d{14,}$/.test(token)) {
-          output += text.slice(copied, start) + '"' + token + '"';
+          parts.push(text.slice(copied, start), '"', token, '"');
           copied = index;
         }
         index--;
       }
-      if (copied > 0) text = output + text.slice(copied);
+      if (copied > 0) {
+        parts.push(text.slice(copied));
+        text = parts.join('');
+      }
     }
     return nativeParse(text, reviver);
   };
@@ -602,7 +682,9 @@ globalThis.__native_save_device = function(json) {
       final body = params['body']?.toString();
 
       final uri = Uri.parse(url);
-      final account = enableHongguoBindings ? HongguoAccountSession.shared : null;
+      final account = enableHongguoBindings
+          ? HongguoAccountSession.shared
+          : null;
       final accountBusiness =
           enableHongguoBindings &&
           _officialSource &&
@@ -1249,8 +1331,10 @@ globalThis.__native_save_device = function(json) {
         throw TimeoutException('数据请求超时，请检查网络或稍后重试', timeout);
       }
 
+      _flushPendingJsCallbacks(cancellation);
+
       // 1. 处理待发起的网络请求
-      final drainResult = _rt.evaluate('__drainFetches()');
+      final drainResult = _safeEvaluate('__drainFetches()');
       final drainStr = drainResult.stringResult;
       if (drainStr.isNotEmpty && drainStr != '[]' && drainStr != 'null') {
         try {
@@ -1264,19 +1348,21 @@ globalThis.__native_save_device = function(json) {
                 unawaited(
                   _executeFetch(req)
                       .then((resp) {
-                        if (!_isDisposed && cancellation == _cancellation) {
-                          final safeJson = jsonEncode(resp)
-                              .replaceAll('\u2028', '\\u2028')
-                              .replaceAll('\u2029', '\\u2029');
-                          _rt.evaluate('__resolveFetch($id, $safeJson);');
-                        }
+                        _enqueueJsCallback(cancellation, () {
+                          _dispatchResolvePayload(
+                            '__resolveFetchPayload',
+                            '__resolveFetch',
+                            id,
+                            resp,
+                          );
+                        });
                       })
                       .catchError((err) {
-                        if (!_isDisposed && cancellation == _cancellation) {
-                          _rt.evaluate(
+                        _enqueueJsCallback(cancellation, () {
+                          _safeEvaluate(
                             '__rejectFetch($id, ${jsonEncode(err.toString())});',
                           );
-                        }
+                        });
                       }),
                 );
               }
@@ -1286,7 +1372,7 @@ globalThis.__native_save_device = function(json) {
       }
 
       // 2. 检查主异步任务是否完成
-      final pollResult = _rt.evaluate('__pollEval($taskId)');
+      final pollResult = _safeEvaluate('__pollEval($taskId)');
       final pollStr = pollResult.stringResult;
       if (pollStr.isNotEmpty && pollStr != 'null') {
         try {
@@ -1299,8 +1385,14 @@ globalThis.__native_save_device = function(json) {
       }
 
       _syncSavedDevice();
-      _rt.executePendingJob();
-      await Future.delayed(const Duration(milliseconds: 10));
+      _safeExecutePendingJob();
+      final wakeup = Completer<void>();
+      _evalWakeup = wakeup;
+      await Future.any([
+        wakeup.future,
+        Future.delayed(const Duration(milliseconds: 10)),
+      ]);
+      if (identical(_evalWakeup, wakeup)) _evalWakeup = null;
       if (_isDisposed || cancellation != _cancellation) {
         throw CatPawSourceFailure.playback('cancelled');
       }
@@ -1392,55 +1484,62 @@ globalThis.__native_save_device = function(json) {
     if (_isDisposed) {
       throw CatPawSourceFailure.playback('cancelled');
     }
-    final input = params['input']?.toString() ?? '';
-    final keyStr = params['key']?.toString() ?? '';
-    final ivStr = params['iv']?.toString() ?? '';
-    final keyEnc = params['keyEncoding']?.toString() ?? 'utf8';
-    final ivEnc = params['ivEncoding']?.toString() ?? 'utf8';
-    final passthrough = params['passthroughPlainImage'] != false;
-    final unwrapAscii = params['unwrapAsciiEncoding'] != false;
-    final outputMode = params['output']?.toString() ?? 'blob';
+    _activeRequests++;
+    try {
+      final input = params['input']?.toString() ?? '';
+      final keyStr = params['key']?.toString() ?? '';
+      final ivStr = params['iv']?.toString() ?? '';
+      final keyEnc = params['keyEncoding']?.toString() ?? 'utf8';
+      final ivEnc = params['ivEncoding']?.toString() ?? 'utf8';
+      final passthrough = params['passthroughPlainImage'] != false;
+      final unwrapAscii = params['unwrapAsciiEncoding'] != false;
+      final outputMode = params['output']?.toString() ?? 'blob';
 
-    final raw =
-        takeBlob(input) ??
-        Uint8List.fromList(
-          base64.decode(input.replaceAll(RegExp(r'\s+'), '')),
-        );
-    final keyBytes = _decodeKeyParam(keyStr, keyEnc);
-    final ivBytes = _decodeKeyParam(ivStr, ivEnc);
+      final raw =
+          takeBlob(input) ??
+          Uint8List.fromList(
+            base64.decode(input.replaceAll(RegExp(r'\s+'), '')),
+          );
+      final keyBytes = _decodeKeyParam(keyStr, keyEnc);
+      final ivBytes = _decodeKeyParam(ivStr, ivEnc);
 
-    // 若运行在根 Isolate，则下沉至短生命周期后台 Isolate 避免阻塞 UI；若已处于后台 Worker Isolate，则就地异步计算。
-    final decoded = enableHongguoBindings
-        ? await Isolate.run(
-            () => _decryptAesCbcPayload(
+      final decoded = enableHongguoBindings
+          ? await Isolate.run(
+              () => _decryptAesCbcPayload(
+                raw: raw,
+                keyBytes: keyBytes,
+                ivBytes: ivBytes,
+                passthroughPlainImage: passthrough,
+                unwrapAsciiEncoding: unwrapAscii,
+              ),
+            )
+          : await _decryptAesCbcPayload(
               raw: raw,
               keyBytes: keyBytes,
               ivBytes: ivBytes,
               passthroughPlainImage: passthrough,
               unwrapAsciiEncoding: unwrapAscii,
-            ),
-          )
-        : await _decryptAesCbcPayload(
-            raw: raw,
-            keyBytes: keyBytes,
-            ivBytes: ivBytes,
-            passthroughPlainImage: passthrough,
-            unwrapAsciiEncoding: unwrapAscii,
-          );
+            );
 
-    if (_isDisposed) {
-      throw CatPawSourceFailure.playback('cancelled');
+      if (_isDisposed) {
+        throw CatPawSourceFailure.playback('cancelled');
+      }
+      if (outputMode == 'base64') {
+        return {
+          'data': base64Encode(decoded.bytes),
+          'mimeType': decoded.mimeType,
+        };
+      }
+      return {'blobId': _putBlob(decoded.bytes), 'mimeType': decoded.mimeType};
+    } finally {
+      _activeRequests--;
+      if (_isDisposed &&
+          _activeRequests == 0 &&
+          _drainCompleter != null &&
+          !_drainCompleter!.isCompleted) {
+        _drainCompleter!.complete();
+      }
     }
-    if (outputMode == 'base64') {
-      return {
-        'data': base64Encode(decoded.bytes),
-        'mimeType': decoded.mimeType,
-      };
-    }
-    return {
-      'blobId': _putBlob(decoded.bytes),
-      'mimeType': decoded.mimeType,
-    };
   }
 
   Future<dynamic> _evalConcurrent(
@@ -1484,7 +1583,9 @@ globalThis.__native_save_device = function(json) {
   }
 
   void _drainPendingAsyncChannels(int cancellation) {
-    final drainResult = _rt.evaluate('__drainFetches()');
+    _flushPendingJsCallbacks(cancellation);
+
+    final drainResult = _safeEvaluate('__drainFetches()');
     final drainStr = drainResult.stringResult;
     if (drainStr.isNotEmpty && drainStr != '[]' && drainStr != 'null') {
       try {
@@ -1497,21 +1598,21 @@ globalThis.__native_save_device = function(json) {
               unawaited(
                 _executeFetch(req)
                     .then((resp) {
-                      if (!_isDisposed && cancellation == _cancellation) {
-                        final safeJson = jsonEncode(resp)
-                            .replaceAll('\u2028', '\\u2028')
-                            .replaceAll('\u2029', '\\u2029');
-                        _rt.evaluate('__resolveFetch($id, $safeJson);');
-                        _notifyConcurrentPump();
-                      }
+                      _enqueueJsCallback(cancellation, () {
+                        _dispatchResolvePayload(
+                          '__resolveFetchPayload',
+                          '__resolveFetch',
+                          id,
+                          resp,
+                        );
+                      });
                     })
                     .catchError((err) {
-                      if (!_isDisposed && cancellation == _cancellation) {
-                        _rt.evaluate(
+                      _enqueueJsCallback(cancellation, () {
+                        _safeEvaluate(
                           '__rejectFetch($id, ${jsonEncode(err.toString())});',
                         );
-                        _notifyConcurrentPump();
-                      }
+                      });
                     }),
               );
             }
@@ -1520,7 +1621,7 @@ globalThis.__native_save_device = function(json) {
       } catch (_) {}
     }
 
-    final cryptoDrain = _rt.evaluate('__drainCryptos()');
+    final cryptoDrain = _safeEvaluate('__drainCryptos()');
     final cryptoStr = cryptoDrain.stringResult;
     if (cryptoStr.isNotEmpty && cryptoStr != '[]' && cryptoStr != 'null') {
       try {
@@ -1533,21 +1634,21 @@ globalThis.__native_save_device = function(json) {
               unawaited(
                 _executeCrypto(req)
                     .then((resp) {
-                      if (!_isDisposed && cancellation == _cancellation) {
-                        final safeJson = jsonEncode(resp)
-                            .replaceAll('\u2028', '\\u2028')
-                            .replaceAll('\u2029', '\\u2029');
-                        _rt.evaluate('__resolveCrypto($id, $safeJson);');
-                        _notifyConcurrentPump();
-                      }
+                      _enqueueJsCallback(cancellation, () {
+                        _dispatchResolvePayload(
+                          '__resolveCryptoPayload',
+                          '__resolveCrypto',
+                          id,
+                          resp,
+                        );
+                      });
                     })
                     .catchError((err) {
-                      if (!_isDisposed && cancellation == _cancellation) {
-                        _rt.evaluate(
+                      _enqueueJsCallback(cancellation, () {
+                        _safeEvaluate(
                           '__rejectCrypto($id, ${jsonEncode(err.toString())});',
                         );
-                        _notifyConcurrentPump();
-                      }
+                      });
                     }),
               );
             }
@@ -1558,6 +1659,7 @@ globalThis.__native_save_device = function(json) {
   }
 
   Future<void> _runConcurrentPump(int initialCancellation) async {
+    _activeEvals++;
     try {
       while (!_isDisposed &&
           _concurrentTasks.isNotEmpty &&
@@ -1566,7 +1668,7 @@ globalThis.__native_save_device = function(json) {
 
         final ids = _concurrentTasks.keys.toList();
         if (ids.isNotEmpty) {
-          final pollResult = _rt.evaluate(
+          final pollResult = _safeEvaluate(
             '__pollEvalBatch(${jsonEncode(ids)})',
           );
           final pollStr = pollResult.stringResult;
@@ -1591,7 +1693,7 @@ globalThis.__native_save_device = function(json) {
         }
 
         if (_concurrentTasks.isEmpty) break;
-        _rt.executePendingJob();
+        _safeExecutePendingJob();
         final wakeup = Completer<void>();
         _pumpWakeup = wakeup;
         await Future.any([
@@ -1603,6 +1705,13 @@ globalThis.__native_save_device = function(json) {
     } finally {
       _concurrentPumpRunning = false;
       _pumpWakeup = null;
+      _activeEvals--;
+      if (_isDisposed &&
+          _activeEvals == 0 &&
+          _evalDrainCompleter != null &&
+          !_evalDrainCompleter!.isCompleted) {
+        _evalDrainCompleter!.complete();
+      }
       if (_concurrentTasks.isNotEmpty && !_isDisposed) {
         _ensureConcurrentPump(_cancellation);
       }
@@ -1877,6 +1986,11 @@ globalThis.__resolveFetch = function(id, respObj) {
   }
 };
 
+globalThis.__resolveFetchPayload = function(payload) {
+  if (!payload) return;
+  __resolveFetch(payload.id, payload.resp);
+};
+
 globalThis.__rejectFetch = function(id, errMsg) {
   var waiter = globalThis.__fetchWaiters[id];
   if (waiter) {
@@ -1927,6 +2041,11 @@ globalThis.__resolveCrypto = function(id, respObj) {
     delete globalThis.__cryptoWaiters[id];
     waiter.resolve(respObj || {});
   }
+};
+
+globalThis.__resolveCryptoPayload = function(payload) {
+  if (!payload) return;
+  __resolveCrypto(payload.id, payload.resp);
 };
 
 globalThis.__rejectCrypto = function(id, errMsg) {

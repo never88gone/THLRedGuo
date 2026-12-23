@@ -701,8 +701,8 @@ class NativeRepository extends AppRepository {
           .dispatch(input)
           .timeout(
             Duration(
-              seconds: action == 'moveDownloads' ||
-                      action == 'switchDataDirectory'
+              seconds:
+                  action == 'moveDownloads' || action == 'switchDataDirectory'
                   ? 620
                   : action == 'danmaku'
                   ? 15
@@ -987,11 +987,16 @@ class NativeRepository extends AppRepository {
     return (result['jobs'] as List? ?? [])
         .whereType<Map>()
         .map((value) => DownloadJob.fromJson(Map<String, dynamic>.from(value)))
-        .where(
-          (job) =>
-              SourceSite.isAvailable(job.drama.source) &&
-              (access == null || access!.allowsSource(job.drama.source)),
-        )
+        .where((job) {
+          final isCompleted = job.state == 'completed';
+          final store = access;
+          if (isCompleted) {
+            return store == null ||
+                (!store.locked && store.profile.allows(job.drama.source));
+          }
+          return SourceSite.isAvailable(job.drama.source) &&
+              (store == null || store.allowsSource(job.drama.source));
+        })
         .toList();
   }
 

@@ -9,11 +9,15 @@ class OfflinePlayerTopBar extends StatelessWidget {
     required this.drama,
     required this.episodeNumber,
     required this.onBack,
+    this.onPictureInPicture,
+    this.pictureInPictureRequested = false,
   });
 
   final Drama drama;
   final int episodeNumber;
   final VoidCallback onBack;
+  final VoidCallback? onPictureInPicture;
+  final bool pictureInPictureRequested;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +73,27 @@ class OfflinePlayerTopBar extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onPictureInPicture != null)
+                  IconButton(
+                    key: const ValueKey('offline-player-pip'),
+                    tooltip: '画中画小窗',
+                    onPressed: pictureInPictureRequested
+                        ? null
+                        : onPictureInPicture,
+                    icon: pictureInPictureRequested
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.white,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.picture_in_picture_alt_rounded,
+                            color: AppColors.white,
+                          ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -80,10 +105,7 @@ class OfflinePlayerTopBar extends StatelessWidget {
                   ),
                   child: const Text(
                     '离线无网络',
-                    style: TextStyle(
-                      color: AppColors.white70,
-                      fontSize: 11,
-                    ),
+                    style: TextStyle(color: AppColors.white70, fontSize: 11),
                   ),
                 ),
                 const SizedBox(width: 8),

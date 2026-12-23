@@ -143,6 +143,23 @@ class HongguoGuestSession {
     });
   }
 
+  Future<void> clear() async {
+    value = null;
+    createdAt = null;
+    _loaded = true;
+    _loading = null;
+    _generation++;
+    final initializing = _initializing;
+    if (initializing != null) completeInitialization(initializing);
+    await _serialize(() async {
+      final prefs = await _preferences();
+      try {
+        await prefs?.remove(sessionKey);
+        await prefs?.remove(createdKey);
+      } catch (_) {}
+    });
+  }
+
   Future<void> get pendingWrites => _writes;
 
   void resetForTesting([String? session, DateTime? created]) {

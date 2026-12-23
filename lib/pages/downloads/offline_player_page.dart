@@ -15,9 +15,11 @@ import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/player/luna_exo_player.dart';
 import 'package:THLRedLook/core/player/mpv_lifecycle_guard.dart';
+import 'package:THLRedLook/core/player/pip_manager.dart';
 import 'package:THLRedLook/core/player/player_interactions.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/pages/player/player_pip_coordinator.dart';
 import 'package:THLRedLook/utils/media/video_output_size.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
@@ -26,7 +28,9 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/downloads/offline_episodes_sheet.dart';
 import 'package:THLRedLook/views/downloads/offline_player_bottom_bar.dart';
 import 'package:THLRedLook/views/downloads/offline_player_top_bar.dart';
+import 'package:THLRedLook/views/player/desktop_pip_overlay.dart';
 import 'package:THLRedLook/views/player/player_gesture_hud_overlay.dart';
+import 'package:THLRedLook/views/player/player_pip_placeholder_view.dart';
 import 'package:THLRedLook/views/player/player_speed_sheet_view.dart';
 import 'package:THLRedLook/views/player/player_swipe_stage_view.dart';
 
@@ -59,12 +63,19 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   final EncryptedPlayback _encryptedPlayback = EncryptedPlayback();
   final FocusNode _playerFocus = FocusNode();
   final GlobalKey _videoCaptureKey = GlobalKey();
+  final GlobalKey _videoPaneKey = GlobalKey();
   late int _currentIndex;
+  int _openedIndex = -1;
   int _loadTicket = 0;
   Player? _player;
   bool _ownsPlayer = false;
   VideoController? _video;
   PlayerInteractions? _interactions;
+  PlayerPipCoordinator? _pipCoordinator;
+  PlaybackPlan? _currentPlan;
+  bool _closed = false;
+  bool _playIntent = true;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<bool>? _playingSub;
@@ -100,6 +111,108 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           defaultTargetPlatform == TargetPlatform.linux);
 
   DownloadJob get _currentJob => widget.completedJobs[_currentIndex];
+
+  bool get _pictureInPictureVisible => _pipCoordinator?.isVisible ?? false;
+  bool get _pictureInPictureRequested => _pipCoordinator?.requested ?? false;
+  bool get _canUsePictureInPicture {
+    final coordinator = _pipCoordinator;
+    if (coordinator == null) return false;
+    return !AppLayout.isTelevision(context) && coordinator.canUse;
+  }
+
+  DramaDetail get _offlineDetail => DramaDetail(
+    widget.drama,
+    widget.completedJobs.map((j) => j.episode).toList(growable: false),
+  );
+
+  void _initPipCoordinator() {
+    final player = _player;
+    if (player == null) return;
+    _pipCoordinator = PlayerPipCoordinator(
+      getContext: () => context,
+      isMounted: () => mounted,
+      isClosed: () => _closed,
+      getDetail: () => _offlineDetail,
+      getCurrentIndex: () => _currentIndex,
+      setCurrentIndex: (idx) {
+        if (idx >= 0 && idx < widget.completedJobs.length) {
+          _currentIndex = idx;
+          _openedIndex = idx;
+          _saveWatchProgress(force: true);
+        }
+      },
+      getPlan: () => _currentPlan,
+      getPlayer: () => player,
+      getRequestedQuality: () => 0,
+      getSpeed: () => _speed,
+      getAspectRatio: () => _aspectRatio,
+      getVideoPaneKey: () => _videoPaneKey,
+      isFeed: false,
+      isLocalOnly: true,
+      getPlayIntent: () => _playIntent,
+      getIsLoading: () => _loading,
+      getError: () => _loadError,
+      getOpenedIndex: () => _openedIndex,
+      getLifecycleState: () => _lifecycleState,
+      getStore: () => widget.store,
+      getEncryptedPlayback: () => _encryptedPlayback,
+      onStatusChanged: () {
+        if (mounted && !_closed) setState(() {});
+      },
+      onEpisodeAdvanced: (_) {},
+      onPlay: (idx, {position = 0.0}) async {
+        if (idx >= 0 && idx < widget.completedJobs.length) {
+          _switchEpisode(idx, resumePositionSeconds: position);
+        }
+      },
+      onSeekTo: (target) async {
+        await player.seek(target);
+        _saveWatchProgress(force: true);
+      },
+      onDismissOverlays: () {
+        _interactions?.cancel();
+        if (!mounted || _closed) return;
+        ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+        if (_controlsVisible) {
+          setState(() => _controlsVisible = false);
+        }
+      },
+      onNotice: (msg) {
+        if (!mounted || _closed) return;
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(msg)));
+      },
+      onApplyLifecycleVisibility: ({pauseWhenHidden = true}) {
+        if (_closed || !mounted) return;
+        final visible =
+            _lifecycleState == AppLifecycleState.resumed ||
+            _lifecycleState == AppLifecycleState.inactive ||
+            _pictureInPictureVisible;
+        _foreground = visible;
+        _syncPlaybackWakeLock();
+        if (!visible &&
+            pauseWhenHidden &&
+            !_pictureInPictureVisible &&
+            !widget.store.playbackPreferences.backgroundAudio) {
+          unawaited(player.pause().catchError((Object _) {}));
+        }
+      },
+    );
+    _pipCoordinator!.configure();
+  }
+
+  Future<void> _enterPictureInPicture() async {
+    final coordinator = _pipCoordinator;
+    if (coordinator == null) return;
+    await coordinator.enterPictureInPicture();
+  }
+
+  Future<void> _restoreFromPictureInPicture() async {
+    final coordinator = _pipCoordinator;
+    if (coordinator == null) return;
+    await coordinator.restoreFromPictureInPicture();
+  }
 
   @override
   void initState() {
@@ -237,6 +350,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       _interactions!.episodeSwipeNotifier.addListener(
         _handleEpisodeSwipeChanged,
       );
+      _initPipCoordinator();
     } else {
       _loading = false;
     }
@@ -252,13 +366,35 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    if (state == AppLifecycleState.inactive) {
+      final bgAudio = widget.store.playbackPreferences.backgroundAudio;
+      if (!bgAudio &&
+          (_pipCoordinator?.shouldAutoEnter ?? false) &&
+          !_pictureInPictureVisible &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(_enterPictureInPicture());
+      }
+      return;
+    }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      _foreground = false;
+      _foreground = _pictureInPictureVisible;
       _syncPlaybackWakeLock();
       _saveWatchProgress(force: true);
       final bgAudio = widget.store.playbackPreferences.backgroundAudio;
       final playing = _player?.state.playing ?? false;
+      if (_pictureInPictureVisible) {
+        return;
+      }
+      if (!bgAudio && (_pipCoordinator?.shouldAutoEnter ?? false)) {
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          _pipCoordinator?.syncNativeConfig();
+          return;
+        }
+        unawaited(_enterPictureInPicture());
+        return;
+      }
       if (bgAudio && playing) {
         unawaited(
           BackgroundAudioService.instance.start(
@@ -280,6 +416,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       _foreground = true;
       unawaited(BackgroundAudioService.instance.stop());
       _syncPlaybackWakeLock();
+      _pipCoordinator?.syncNativeConfig();
       if (!_isDesktopHost && _isFullScreen) {
         _scheduleSystemUi(force: true);
       }
@@ -343,11 +480,12 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     );
   }
 
-  Future<void> _initPlayback() async {
+  Future<void> _initPlayback({double? resumePositionSeconds}) async {
     final player = _player;
     if (player == null) return;
     final ticket = ++_loadTicket;
     final job = _currentJob;
+    _playIntent = true;
     setState(() {
       if (!_hasOpenedOnce) {
         _loading = true;
@@ -410,12 +548,15 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
       final watched = widget.store.watched(widget.drama.id);
       final resumeMs =
-          (watched != null &&
-              watched.episode == job.episode.number &&
-              !watched.finished)
+          resumePositionSeconds != null && resumePositionSeconds > 0
+          ? (resumePositionSeconds * 1000).round()
+          : (watched != null &&
+                watched.episode == job.episode.number &&
+                !watched.finished)
           ? (watched.position * 1000).toInt()
           : 0;
 
+      _currentPlan = resolvedPlan;
       await player.open(
         Media(
           resolvedPlan.url,
@@ -450,12 +591,17 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       });
 
       if (mounted) {
+        _openedIndex = _currentIndex;
         setState(() {
           _loading = false;
           _switchingEpisode = false;
           _hasOpenedOnce = true;
         });
         _syncPlaybackWakeLock();
+        _pipCoordinator?.syncNativeConfig();
+        if (_pipCoordinator?.active == true) {
+          _pipCoordinator?.syncSession();
+        }
         if (BackgroundAudioService.instance.isRunning) {
           unawaited(
             BackgroundAudioService.instance.update(
@@ -594,7 +740,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
   }
 
-  void _switchEpisode(int index) {
+  void _switchEpisode(int index, {double? resumePositionSeconds}) {
     if (index < 0 || index >= widget.completedJobs.length) return;
     _saveWatchProgress(force: true);
     _prewarmedNextIndex = null;
@@ -602,7 +748,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       _currentIndex = index;
       _switchingEpisode = true;
     });
-    _initPlayback();
+    _initPlayback(resumePositionSeconds: resumePositionSeconds);
   }
 
   void _startHideControlsTimer() {
@@ -789,6 +935,17 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
 
   @override
   void dispose() {
+    final retainStream =
+        Platform.isIOS &&
+        _pictureInPictureVisible &&
+        _currentPlan != null &&
+        _encryptedPlayback.isStreamPlan(_currentPlan!);
+    if (retainStream) {
+      PipManager.instance.retainPlaybackResource(_encryptedPlayback.close);
+    }
+    _closed = true;
+    _pipCoordinator?.syncNativeConfig(force: true);
+    _pipCoordinator?.dispose();
     ScreenWakeController.instance.setPlaybackAwakeSync(this, false);
     unawaited(ScreenWakeController.instance.setPlaybackAwake(this, false));
     CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
@@ -802,7 +959,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     _positionSub?.cancel();
     _playingSub?.cancel();
     _videoParamsSub?.cancel();
-    unawaited(_encryptedPlayback.close());
+    if (!retainStream) {
+      unawaited(_encryptedPlayback.close());
+    }
     if (_isDesktopHost) {
       if (widget.videoBuilder == null) {
         windowManager.removeListener(this);
@@ -1047,6 +1206,10 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                 drama: widget.drama,
                 episodeNumber: _currentJob.episode.number,
                 onBack: () => Navigator.of(context).maybePop(),
+                onPictureInPicture: _canUsePictureInPicture
+                    ? () => unawaited(_enterPictureInPicture())
+                    : null,
+                pictureInPictureRequested: _pictureInPictureRequested,
               ),
               _buildBottomBar(context),
             ],
@@ -1111,19 +1274,23 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
             child: child,
           );
 
-    return CallbackShortcuts(
-      bindings: (_isDesktopHost && _isFullScreen)
-          ? {
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  unawaited(_toggleFullScreen()),
-            }
-          : const <ShortcutActivator, VoidCallback>{},
-      child: withKeys,
-    );
+    final bindings = <ShortcutActivator, VoidCallback>{
+      if (_isDesktopHost && _isFullScreen)
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            unawaited(_toggleFullScreen()),
+      if (_isDesktopHost && _canUsePictureInPicture)
+        const SingleActivator(LogicalKeyboardKey.keyP): () =>
+            unawaited(_enterPictureInPicture()),
+    };
+
+    return CallbackShortcuts(bindings: bindings, child: withKeys);
   }
 
   Widget _buildVideoScaffold(BuildContext context) {
     final player = _player!;
+    final pipVisible = _pictureInPictureVisible;
+    final pipTitle =
+        '${widget.drama.title} · 第 ${_currentJob.episode.number} 集 · 本地';
 
     return Scaffold(
       backgroundColor: AppColors.black,
@@ -1132,6 +1299,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         child: Stack(
           fit: StackFit.expand,
           children: [
+            Positioned.fill(
+              child: IgnorePointer(child: SizedBox.expand(key: _videoPaneKey)),
+            ),
             _wrapSwipeStage(
               videoCaptureKey: _videoCaptureKey,
               child: RepaintBoundary(
@@ -1205,30 +1375,47 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
                 ),
               ),
             ),
-            _buildControls(context),
-            StreamBuilder<bool>(
-              stream: player.stream.playing,
-              builder: (context, playingSnapshot) {
-                final isPlaying = playingSnapshot.data ?? player.state.playing;
-                if (!isPlaying &&
-                    !_controlsVisible &&
-                    !_loading &&
-                    _loadError == null) {
-                  return Center(
-                    child: IconButton(
-                      iconSize: 64,
-                      color: AppColors.white70,
-                      icon: const Icon(Icons.play_circle_fill_rounded),
-                      onPressed: () {
-                        player.play();
-                        _startHideControlsTimer();
-                      },
-                    ),
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
+            if (pipVisible && _isDesktopHost)
+              DesktopPipOverlay(
+                player: player,
+                title: pipTitle,
+                onRestore: _restoreFromPictureInPicture,
+                onBack: () => Navigator.of(context).maybePop(),
+                onTogglePlayback: () => unawaited(player.playOrPause()),
+              )
+            else if (pipVisible && defaultTargetPlatform == TargetPlatform.iOS)
+              PlayerPipPlaceholderView(
+                title: pipTitle,
+                onBack: () => Navigator.of(context).maybePop(),
+                onRestorePictureInPicture: _restoreFromPictureInPicture,
+              )
+            else if (!pipVisible) ...[
+              _buildControls(context),
+              StreamBuilder<bool>(
+                stream: player.stream.playing,
+                builder: (context, playingSnapshot) {
+                  final isPlaying =
+                      playingSnapshot.data ?? player.state.playing;
+                  if (!isPlaying &&
+                      !_controlsVisible &&
+                      !_loading &&
+                      _loadError == null) {
+                    return Center(
+                      child: IconButton(
+                        iconSize: 64,
+                        color: AppColors.white70,
+                        icon: const Icon(Icons.play_circle_fill_rounded),
+                        onPressed: () {
+                          player.play();
+                          _startHideControlsTimer();
+                        },
+                      ),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
+            ],
           ],
         ),
       ),

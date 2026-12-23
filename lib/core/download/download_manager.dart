@@ -19,6 +19,7 @@ class DownloadManager {
   String _directory = '';
   String get directory => _directory;
   File get _jobsFile => File(p.join(_directory, 'jobs.json'));
+  File get _jobsBackupFile => File(p.join(_directory, 'jobs.json.bak'));
 
   final Map<String, Map<String, dynamic>> _jobs = {};
   final Map<String, DownloadActiveTask> _activeTasks = {};
@@ -74,26 +75,229 @@ class DownloadManager {
 
   Future<void> _loadJobs() async {
     _jobs.clear();
-    if (!await _jobsFile.exists()) return;
+    var loaded = await _tryLoadJobsFromFile(_jobsFile);
+    if (!loaded) {
+      loaded = await _tryLoadJobsFromFile(_jobsBackupFile);
+      if (loaded && _jobs.isNotEmpty) {
+        unawaited(_saveJobs(flush: true));
+      }
+    }
+    final recovered = await _recoverOrphanMedia();
+    if (recovered) {
+      unawaited(_saveJobs(flush: true));
+    }
+  }
+
+  Future<bool> _tryLoadJobsFromFile(File file) async {
+    if (!await file.exists()) return false;
     try {
-      final content = await _jobsFile.readAsString();
-      if (content.trim().isEmpty) return;
+      final content = await file.readAsString();
+      if (content.trim().isEmpty) return false;
       final list = jsonDecode(content);
-      if (list is List) {
-        for (final item in list) {
-          if (item is Map) {
-            final map = Map<String, dynamic>.from(item);
-            final id = map['id']?.toString() ?? '';
-            if (id.isNotEmpty) {
-              if (map['state'] == 'downloading') {
-                map['state'] = 'queued';
-              }
-              _jobs[id] = map;
+      if (list is! List) return false;
+      for (final item in list) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final id = map['id']?.toString() ?? '';
+          if (id.isNotEmpty) {
+            if (map['state'] == 'downloading') {
+              map['state'] = 'queued';
             }
+            _jobs[id] = map;
           }
         }
       }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  File _metaFileFor(String cleanId, int index) =>
+      File(p.join(_directory, cleanId, 'ep_$index.meta.json'));
+
+  Future<Map<String, dynamic>?> _readSidecarMeta(
+    String cleanId,
+    int index,
+  ) async {
+    final metaFile = _metaFileFor(cleanId, index);
+    if (!await metaFile.exists()) return null;
+    try {
+      final decoded = jsonDecode(await metaFile.readAsString());
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
     } catch (_) {}
+    return null;
+  }
+
+  Future<void> _writeSidecarMeta(Map<String, dynamic> job) async {
+    try {
+      final drama = job['drama'] as Map? ?? {};
+      final dramaId = drama['id']?.toString() ?? 'drama';
+      final cleanId = _cleanDramaDir(dramaId);
+      final index = (job['index'] as num?)?.toInt() ?? 1;
+      final metaFile = _metaFileFor(cleanId, index);
+      await metaFile.parent.create(recursive: true);
+      final payload = <String, dynamic>{
+        'id': job['id'],
+        'drama': drama,
+        'chapter': job['chapter'] ?? const {},
+        'index': index,
+        'quality': job['quality'] ?? 0,
+        'actualQuality': job['actualQuality'] ?? job['quality'] ?? 0,
+        'created': job['created'] ?? DateTime.now().millisecondsSinceEpoch,
+        if (job['decryptionKey'] != null &&
+            job['decryptionKey'].toString().isNotEmpty)
+          'decryptionKey': job['decryptionKey'].toString(),
+      };
+      final tmp = File('${metaFile.path}.tmp');
+      await tmp.writeAsString(jsonEncode(payload), flush: true);
+      await tmp.rename(metaFile.path);
+    } catch (_) {}
+  }
+
+  Future<bool> _recoverOrphanMedia() async {
+    final rootDir = Directory(_directory);
+    if (!await rootDir.exists()) return false;
+    var changed = false;
+    final indexedKeys = <String, Map<String, dynamic>>{};
+    for (final job in _jobs.values) {
+      final drama = job['drama'] as Map? ?? {};
+      final cleanId = _cleanDramaDir(drama['id']?.toString() ?? 'drama');
+      final idx = (job['index'] as num?)?.toInt() ?? 1;
+      indexedKeys['$cleanId:$idx'] = job;
+    }
+
+    final epPattern = RegExp(r'^ep_(\d+)\.mp4$');
+    try {
+      await for (final sub in rootDir.list(followLinks: false)) {
+        if (sub is! Directory) continue;
+        final cleanId = p.basename(sub.path);
+        await for (final entry in sub.list(followLinks: false)) {
+          if (entry is! File) continue;
+          final match = epPattern.firstMatch(p.basename(entry.path));
+          if (match == null) continue;
+          final index = int.tryParse(match.group(1)!) ?? 0;
+          if (index <= 0) continue;
+          final length = await entry.length().catchError((Object _) => 0);
+          if (length <= 0) continue;
+
+          final existing = indexedKeys['$cleanId:$index'];
+          final sidecar = await _readSidecarMeta(cleanId, index);
+          final sidecarKey = sidecar?['decryptionKey']?.toString() ?? '';
+
+          if (existing != null) {
+            final currentKey = existing['decryptionKey']?.toString() ?? '';
+            if (currentKey.isEmpty && sidecarKey.isNotEmpty) {
+              existing['decryptionKey'] = sidecarKey;
+              changed = true;
+            }
+            if (currentKey.isNotEmpty && sidecar == null) {
+              unawaited(_writeSidecarMeta(existing));
+            }
+            continue;
+          }
+
+          final restoredDrama = sidecar?['drama'] is Map
+              ? Map<String, dynamic>.from(sidecar!['drama'] as Map)
+              : _inferDramaFromCleanDir(cleanId);
+          final dramaId = restoredDrama['id']?.toString() ?? cleanId;
+          final jobId = sidecar?['id']?.toString().isNotEmpty == true
+              ? sidecar!['id'].toString()
+              : '${dramaId}_$index';
+          final restoredChapter = sidecar?['chapter'] is Map
+              ? Map<String, dynamic>.from(sidecar!['chapter'] as Map)
+              : <String, dynamic>{
+                  'id': '${dramaId}_ep_$index',
+                  'title': '第 $index 集',
+                  'currentEpisode': index,
+                };
+          final restored = <String, dynamic>{
+            'id': jobId,
+            'drama': restoredDrama,
+            'chapter': restoredChapter,
+            'index': index,
+            'state': 'completed',
+            'bytes': length,
+            'total': length,
+            'progress': 1.0,
+            'quality': (sidecar?['quality'] as num?)?.toInt() ?? 0,
+            'actualQuality': (sidecar?['actualQuality'] as num?)?.toInt() ?? 0,
+            'error': '',
+            'created':
+                (sidecar?['created'] as num?)?.toInt() ??
+                DateTime.now().millisecondsSinceEpoch,
+            'revision': 1,
+            'archived': false,
+            if (sidecarKey.isNotEmpty) 'decryptionKey': sidecarKey,
+          };
+          _jobs[jobId] = restored;
+          indexedKeys['$cleanId:$index'] = restored;
+          changed = true;
+        }
+      }
+    } catch (_) {}
+    return changed;
+  }
+
+  Map<String, dynamic> _inferDramaFromCleanDir(String cleanId) {
+    final idx = cleanId.indexOf('_');
+    final source = idx > 0 ? cleanId.substring(0, idx) : 'hongguo';
+    final sourceId = idx > 0 ? cleanId.substring(idx + 1) : cleanId;
+    final dramaId = idx > 0 ? '$source:$sourceId' : cleanId;
+    return {
+      'id': dramaId,
+      'source': source,
+      'sourceId': sourceId,
+      'title': '已恢复本地剧集 ($sourceId)',
+      'cover': '',
+    };
+  }
+
+  static Future<bool> isEncryptedMp4File(File file) async {
+    try {
+      final length = await file.length();
+      if (length < 64) return false;
+      final raf = await file.open();
+      try {
+        const chunkSize = 256 * 1024;
+        final headLen = length < chunkSize ? length : chunkSize;
+        final head = await raf.read(headLen);
+        if (_containsEncryptedMp4Markers(head)) return true;
+        if (length > chunkSize) {
+          final tailStart = length - chunkSize;
+          await raf.setPosition(tailStart);
+          final tail = await raf.read(chunkSize);
+          if (_containsEncryptedMp4Markers(tail)) return true;
+        }
+        return false;
+      } finally {
+        await raf.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _containsEncryptedMp4Markers(List<int> bytes) {
+    const markers = [
+      [0x65, 0x6e, 0x63, 0x76],
+      [0x65, 0x6e, 0x63, 0x61],
+      [0x73, 0x69, 0x6e, 0x66],
+      [0x73, 0x63, 0x68, 0x6d],
+    ];
+    for (final marker in markers) {
+      for (var i = 0; i <= bytes.length - 4; i++) {
+        if (bytes[i] == marker[0] &&
+            bytes[i + 1] == marker[1] &&
+            bytes[i + 2] == marker[2] &&
+            bytes[i + 3] == marker[3]) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   Future<void> _saveJobs({bool flush = true}) async {
@@ -151,30 +355,57 @@ class DownloadManager {
           await mp4File.exists() && await mp4File.length() > 0;
 
       final existing = _jobs[jobId];
+      var purgedEncryptedOrphan = false;
       if (existsCompleted) {
-        if (existing == null || existing['state'] != 'completed') {
-          _jobs[jobId] = {
-            'id': jobId,
-            'drama': drama,
-            'chapter': chapter,
-            'index': index,
-            'state': 'completed',
-            'bytes': await mp4File.length(),
-            'total': await mp4File.length(),
-            'progress': 1.0,
-            'quality': quality,
-            'actualQuality': quality,
-            'error': '',
-            'created':
-                existing?['created'] ?? DateTime.now().millisecondsSinceEpoch,
-            'revision': ((existing?['revision'] as num?)?.toInt() ?? 0) + 1,
-            'archived': existing?['archived'] ?? false,
-          };
+        var resolvedKey = existing?['decryptionKey']?.toString() ?? '';
+        if (resolvedKey.isEmpty) {
+          final sidecar = await _readSidecarMeta(cleanId, index);
+          resolvedKey = sidecar?['decryptionKey']?.toString() ?? '';
         }
-        continue;
+        final encryptedMissingKey =
+            resolvedKey.isEmpty && await isEncryptedMp4File(mp4File);
+        if (encryptedMissingKey) {
+          purgedEncryptedOrphan = true;
+          try {
+            await mp4File.delete();
+          } catch (_) {}
+          try {
+            final sidecarFile = _metaFileFor(cleanId, index);
+            if (await sidecarFile.exists()) {
+              await sidecarFile.delete();
+            }
+          } catch (_) {}
+        } else {
+          if (existing == null ||
+              existing['state'] != 'completed' ||
+              (resolvedKey.isNotEmpty &&
+                  (existing['decryptionKey']?.toString().isEmpty ?? true))) {
+            final restoredJob = <String, dynamic>{
+              'id': jobId,
+              'drama': drama,
+              'chapter': chapter,
+              'index': index,
+              'state': 'completed',
+              'bytes': await mp4File.length(),
+              'total': await mp4File.length(),
+              'progress': 1.0,
+              'quality': quality,
+              'actualQuality': existing?['actualQuality'] ?? quality,
+              'error': '',
+              'created':
+                  existing?['created'] ?? DateTime.now().millisecondsSinceEpoch,
+              'revision': ((existing?['revision'] as num?)?.toInt() ?? 0) + 1,
+              'archived': existing?['archived'] ?? false,
+              if (resolvedKey.isNotEmpty) 'decryptionKey': resolvedKey,
+            };
+            _jobs[jobId] = restoredJob;
+            unawaited(_writeSidecarMeta(restoredJob));
+          }
+          continue;
+        }
       }
 
-      if (existing != null) {
+      if (existing != null && !purgedEncryptedOrphan) {
         final existingState = existing['state']?.toString() ?? '';
         if (existingState == 'completed' ||
             existingState == 'queued' ||
@@ -262,6 +493,9 @@ class DownloadManager {
         resolvePlayback: _resolvePlayback,
         onSave: () => _saveJobs(flush: job['state'] != 'downloading'),
       );
+      if (job['state'] == 'completed') {
+        await _writeSidecarMeta(job);
+      }
     } catch (e) {
       if (!activeTask.isCancelled) {
         job['state'] = 'failed';
@@ -353,6 +587,7 @@ class DownloadManager {
       final cleanId = _cleanDramaDir(dramaId);
       final index = job['index'] ?? 1;
       final mp4File = File(p.join(_directory, cleanId, 'ep_$index.mp4'));
+      final metaFile = _metaFileFor(cleanId, (index as num).toInt());
       final partFile = File(p.join(_directory, cleanId, 'ep_$index.mp4.part'));
       final partsDir = Directory(
         p.join(_directory, cleanId, 'ep_${index}_parts'),
@@ -360,9 +595,15 @@ class DownloadManager {
       final hlsDir = Directory(p.join(_directory, cleanId, 'ep_${index}_hls'));
       try {
         if (await mp4File.exists()) await mp4File.delete();
+        if (await metaFile.exists()) await metaFile.delete();
         if (await partFile.exists()) await partFile.delete();
         if (await partsDir.exists()) await partsDir.delete(recursive: true);
         if (await hlsDir.exists()) await hlsDir.delete(recursive: true);
+        final dramaDir = Directory(p.join(_directory, cleanId));
+        if (await dramaDir.exists() &&
+            await dramaDir.list(followLinks: false).isEmpty) {
+          await dramaDir.delete();
+        }
       } catch (_) {}
     }
   }
@@ -421,14 +662,21 @@ class DownloadManager {
     if (await file.exists() && await file.length() > 0) {
       final jobId = '${dramaId}_$index';
       final job = _jobs[jobId];
+      var decryptionKey = job?['decryptionKey']?.toString() ?? '';
+      if (decryptionKey.isEmpty) {
+        final sidecar = await _readSidecarMeta(cleanId, index);
+        decryptionKey = sidecar?['decryptionKey']?.toString() ?? '';
+        if (decryptionKey.isNotEmpty && job != null) {
+          job['decryptionKey'] = decryptionKey;
+          unawaited(_saveJobs(flush: false));
+        }
+      }
       return {
         'url': file.uri.toString(),
         'local': true,
         'mimeType': 'video/mp4',
         'mediaBytes': await file.length(),
-        if (job?['decryptionKey'] != null &&
-            (job!['decryptionKey'] as String).isNotEmpty)
-          'decryptionKey': job['decryptionKey'],
+        if (decryptionKey.isNotEmpty) 'decryptionKey': decryptionKey,
       };
     }
 
@@ -448,7 +696,12 @@ class DownloadManager {
       if (entity is! File) continue;
       final name = p.basename(entity.path);
       if (p.equals(entity.parent.path, rootDir.path) &&
-          (name == 'jobs.json' || name == 'jobs.json.tmp')) {
+          (name == 'jobs.json' ||
+              name == 'jobs.json.tmp' ||
+              name == 'jobs.json.bak')) {
+        continue;
+      }
+      if (name.endsWith('.meta.json') || name.endsWith('.meta.json.tmp')) {
         continue;
       }
       final length = await entity.length();
@@ -510,11 +763,31 @@ void _persistJobsSnapshot(
   final content = jsonEncode(snapshot);
   final tmpFile = File(p.join(directory, 'jobs.json.tmp'));
   final jobsFile = File(p.join(directory, 'jobs.json'));
-  tmpFile.writeAsStringSync(content, flush: flush);
+  final backupFile = File(p.join(directory, 'jobs.json.bak'));
   if (jobsFile.existsSync()) {
-    jobsFile.deleteSync();
+    try {
+      final prev = jobsFile.readAsStringSync();
+      if (prev.trim().isNotEmpty) {
+        final bakTmp = File(p.join(directory, 'jobs.json.bak.tmp'));
+        bakTmp.writeAsStringSync(prev, flush: false);
+        try {
+          bakTmp.renameSync(backupFile.path);
+        } catch (_) {
+          if (backupFile.existsSync()) backupFile.deleteSync();
+          bakTmp.renameSync(backupFile.path);
+        }
+      }
+    } catch (_) {}
   }
-  tmpFile.renameSync(jobsFile.path);
+  tmpFile.writeAsStringSync(content, flush: flush);
+  try {
+    tmpFile.renameSync(jobsFile.path);
+  } catch (_) {
+    if (jobsFile.existsSync()) {
+      jobsFile.deleteSync();
+    }
+    tmpFile.renameSync(jobsFile.path);
+  }
 }
 
 /// 代理共享底层连接池的轻量客户端，单任务取消时仅标记关闭本身而不破坏公共连接池

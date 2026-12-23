@@ -9,6 +9,7 @@ import 'package:THLRedLook/core/diagnostics/diagnostic_log_exporter.dart';
 import 'package:THLRedLook/core/diagnostics/network_egress_lookup.dart';
 import 'package:THLRedLook/core/diagnostics/source_diagnostic_runner.dart';
 import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
+import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/diagnostics/diagnostic_entry_card.dart';
@@ -28,6 +29,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
   String version = '版本信息读取中';
   late final Future<void> _metadata;
   bool _exporting = false;
+  bool _resettingGuest = false;
   String sourceHash = '--------';
 
   @override
@@ -61,6 +63,21 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _resetGuestSession() async {
+    if (_resettingGuest || runner.running) return;
+    setState(() => _resettingGuest = true);
+    try {
+      await HongguoGuestSession.shared.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已重置游客设备会话（追剧、历史与下载已保留），请重试播放或检测')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _resettingGuest = false);
+    }
   }
 
   Future<void> _copy() async {
@@ -275,6 +292,14 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                     label: Text(_exporting ? '导出中…' : '导出日志'),
                   ),
                   TextButton.icon(
+                    key: const ValueKey('source-diagnostics-reset-guest'),
+                    onPressed: (runner.running || _resettingGuest)
+                        ? null
+                        : _resetGuestSession,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(_resettingGuest ? '重置中…' : '重置游客会话'),
+                  ),
+                  TextButton.icon(
                     onPressed: runner.running ? null : recorder.clear,
                     icon: const Icon(Icons.delete_sweep_rounded, size: 18),
                     label: const Text('清空诊断记录'),
@@ -375,7 +400,9 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                     DiagnosticStatPill(
                       label: '异常',
                       value: '${failures.length}',
-                      color: failures.isNotEmpty ? colors.error : colors.outline,
+                      color: failures.isNotEmpty
+                          ? colors.error
+                          : colors.outline,
                     ),
                   ],
                 ),
@@ -388,8 +415,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                   padding: EdgeInsets.symmetric(vertical: 36),
                   child: Center(child: Text('暂无记录，请先复现问题或开始检测。')),
                 ),
-              for (final entry in entries)
-                DiagnosticEntryCard(entry: entry),
+              for (final entry in entries) DiagnosticEntryCard(entry: entry),
             ],
           );
         },

@@ -111,17 +111,119 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     return _evaluateInternal(js, sourceUrl: sourceUrl, asJson: true);
   }
 
+  JsEvalResult callGlobalWithJson(String fnName, String jsonPayload) {
+    if (_isDisposed) {
+      return JsEvalResult('ERROR: runtime disposed', nullptr, isError: true);
+    }
+    final nameC = fnName.toNativeUtf8();
+    final nameJs = jSStringCreateWithUTF8CString(nameC);
+    final payloadC = jsonPayload.toNativeUtf8();
+    final payloadJs = jSStringCreateWithUTF8CString(payloadC);
+    final exceptionPtr = calloc<Pointer>()..value = nullptr;
+    final argsPtr = calloc<Pointer>(1);
+    Pointer fnVal = nullptr;
+    Pointer payloadVal = nullptr;
+
+    _evalDepth++;
+    try {
+      fnVal = jSObjectGetProperty(
+        _globalContext,
+        _globalObject,
+        nameJs,
+        exceptionPtr,
+      );
+      if (exceptionPtr.value != nullptr ||
+          fnVal == nullptr ||
+          jSValueIsObject(_globalContext, fnVal) != 1) {
+        return JsEvalResult(
+          'ERROR: missing global function $fnName',
+          nullptr,
+          isError: true,
+        );
+      }
+      jSValueProtect(_globalContext, fnVal);
+      final fnObj = jSValueToObject(_globalContext, fnVal, exceptionPtr);
+      if (exceptionPtr.value != nullptr || fnObj == nullptr) {
+        return JsEvalResult(
+          'ERROR: invalid global function $fnName',
+          nullptr,
+          isError: true,
+        );
+      }
+      payloadVal = jSValueMakeFromJSONString(_globalContext, payloadJs);
+      if (payloadVal == nullptr) {
+        return JsEvalResult(
+          'ERROR: invalid json payload for $fnName',
+          nullptr,
+          isError: true,
+        );
+      }
+      jSValueProtect(_globalContext, payloadVal);
+      argsPtr[0] = payloadVal;
+      final resultPtr = jSObjectCallAsFunction(
+        _globalContext,
+        fnObj,
+        _globalObject,
+        1,
+        argsPtr,
+        exceptionPtr,
+      );
+      final exceptionRef = exceptionPtr.value;
+      if (exceptionRef != nullptr) {
+        jSValueProtect(_globalContext, exceptionRef);
+        try {
+          if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
+            final exObj = jSValueToObject(
+              _globalContext,
+              exceptionRef,
+              nullptr,
+            );
+            final message = _readObjectStringProperty(exObj, 'message');
+            return JsEvalResult('ERROR: $message', exceptionRef, isError: true);
+          }
+          return JsEvalResult(
+            'ERROR: ${_getJsValue(exceptionRef)}',
+            exceptionRef,
+            isError: true,
+          );
+        } finally {
+          jSValueUnprotect(_globalContext, exceptionRef);
+        }
+      }
+      if (resultPtr == nullptr) {
+        return JsEvalResult('null', nullptr);
+      }
+      jSValueProtect(_globalContext, resultPtr);
+      try {
+        return JsEvalResult(_getJsValue(resultPtr), resultPtr);
+      } finally {
+        jSValueUnprotect(_globalContext, resultPtr);
+      }
+    } finally {
+      if (payloadVal != nullptr) {
+        jSValueUnprotect(_globalContext, payloadVal);
+      }
+      if (fnVal != nullptr) {
+        jSValueUnprotect(_globalContext, fnVal);
+      }
+      _evalDepth--;
+      jSStringRelease(nameJs);
+      jSStringRelease(payloadJs);
+      calloc.free(nameC);
+      calloc.free(payloadC);
+      calloc.free(argsPtr);
+      calloc.free(exceptionPtr);
+      _releaseNativeContextIfPending();
+    }
+  }
+
   JsEvalResult _evaluateInternal(
     String js, {
     String? sourceUrl,
     required bool asJson,
   }) {
     if (_isDisposed) {
-      return JsEvalResult(
-        'ERROR: runtime disposed',
-        nullptr,
-        isError: true,
-      );
+      return JsEvalResult('ERROR: runtime disposed', nullptr, isError: true);
     }
 
     final scriptCString = js.toNativeUtf8();
@@ -148,7 +250,11 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         jSValueProtect(_globalContext, exceptionRef);
         try {
           if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
-            final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
+            final exObj = jSValueToObject(
+              _globalContext,
+              exceptionRef,
+              nullptr,
+            );
             final message = _readObjectStringProperty(exObj, 'message');
             final stack = _readObjectStringProperty(exObj, 'stack');
             return JsEvalResult(
@@ -353,16 +459,17 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
   Pointer<NativeType> _constructPromiseFor(Future future) {
     if (_isDisposed) return nullptr;
     final id = ++_promiseSequence;
-    final scriptCString = (
-      'var __JSC_promise_result$id = {};'
-      'new Promise(function(resolve, reject) { '
-      '__JSC_promise_result$id.resolve = resolve; '
-      '__JSC_promise_result$id.reject = reject; '
-      '});'
-    ).toNativeUtf8();
+    final scriptCString =
+        ('var __JSC_promise_result$id = {};'
+                'new Promise(function(resolve, reject) { '
+                '__JSC_promise_result$id.resolve = resolve; '
+                '__JSC_promise_result$id.reject = reject; '
+                '});')
+            .toNativeUtf8();
     final scriptJs = jSStringCreateWithUTF8CString(scriptCString);
 
     Pointer<NativeType> jsValueRef = nullptr;
+    _evalDepth++;
     try {
       jsValueRef = jSEvaluateScript(
         _globalContext,
@@ -373,38 +480,38 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         nullptr,
       );
     } finally {
+      _evalDepth--;
       jSStringRelease(scriptJs);
       calloc.free(scriptCString);
+      _releaseNativeContextIfPending();
     }
 
-    future.then((value) {
-      if (_isDisposed) return;
-      final encoded = json.encode(value);
-      evaluate(
-        'if (typeof __JSC_promise_result$id === "object" && __JSC_promise_result$id) { '
-        '__JSC_promise_result$id.resolve($encoded); '
-        'delete __JSC_promise_result$id; }',
-      );
-    }).catchError((Object error) {
-      if (_isDisposed) return;
-      final encodedError = json.encode(error.toString());
-      evaluate(
-        'if (typeof __JSC_promise_result$id === "object" && __JSC_promise_result$id) { '
-        '__JSC_promise_result$id.reject($encodedError); '
-        'delete __JSC_promise_result$id; }',
-      );
-    });
+    future
+        .then((value) {
+          if (_isDisposed) return;
+          final encoded = json.encode(value);
+          evaluate(
+            'if (typeof __JSC_promise_result$id === "object" && __JSC_promise_result$id) { '
+            '__JSC_promise_result$id.resolve($encoded); '
+            'delete __JSC_promise_result$id; }',
+          );
+        })
+        .catchError((Object error) {
+          if (_isDisposed) return;
+          final encodedError = json.encode(error.toString());
+          evaluate(
+            'if (typeof __JSC_promise_result$id === "object" && __JSC_promise_result$id) { '
+            '__JSC_promise_result$id.reject($encodedError); '
+            'delete __JSC_promise_result$id; }',
+          );
+        });
     return jsValueRef;
   }
 
   @override
   JsEvalResult callFunction(Pointer<NativeType>? fn, Pointer<NativeType>? obj) {
     if (_isDisposed || fn == nullptr) {
-      return JsEvalResult(
-        'ERROR: runtime disposed',
-        nullptr,
-        isError: true,
-      );
+      return JsEvalResult('ERROR: runtime disposed', nullptr, isError: true);
     }
     final fnObj = jSValueToObject(_globalContext, fn!, nullptr);
     if (fnObj == nullptr) {
@@ -431,7 +538,11 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
         jSValueProtect(_globalContext, exceptionRef);
         try {
           if (jSValueIsObject(_globalContext, exceptionRef) == 1) {
-            final exObj = jSValueToObject(_globalContext, exceptionRef, nullptr);
+            final exObj = jSValueToObject(
+              _globalContext,
+              exceptionRef,
+              nullptr,
+            );
             final message = _readObjectStringProperty(exObj, 'message');
             throw Exception('ERROR: $message');
           }
@@ -523,9 +634,14 @@ class SafeJavascriptCoreRuntime extends JavascriptRuntime {
     final nameC = name.toNativeUtf8();
     final nameJs = jSStringCreateWithUTF8CString(nameC);
     try {
-      final propPtr =
-          jSObjectGetProperty(_globalContext, objPtr, nameJs, nullptr);
-      return propPtr != nullptr && jSValueIsObject(_globalContext, propPtr) == 1;
+      final propPtr = jSObjectGetProperty(
+        _globalContext,
+        objPtr,
+        nameJs,
+        nullptr,
+      );
+      return propPtr != nullptr &&
+          jSValueIsObject(_globalContext, propPtr) == 1;
     } finally {
       jSStringRelease(nameJs);
       calloc.free(nameC);

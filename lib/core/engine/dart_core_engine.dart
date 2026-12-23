@@ -14,6 +14,7 @@ import 'package:THLRedLook/core/js/js_source_models.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/core/download/download_manager.dart';
+import 'package:THLRedLook/core/download/download_storage_migrator.dart';
 import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/utils/settings/resource_settings.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
@@ -77,11 +78,92 @@ class DartCoreEngine {
           if (WindowsPortableStorage.instance.isActivated) {
             return WindowsPortableStorage.instance.resolvePath(configured);
           }
+          if (Platform.isIOS) {
+            final relocated = await _relocateIosSandboxPath(configured);
+            if (relocated != null) {
+              if (relocated != configured) {
+                unawaited(
+                  configFile
+                      .writeAsString(relocated, flush: true)
+                      .catchError((Object _) => configFile),
+                );
+              }
+              return relocated;
+            }
+          }
           return configured;
         }
       }
     } catch (_) {}
+    if (Platform.isIOS) {
+      return await _resolveIosPersistentDownloadsDirectory();
+    }
     return p.join(_baseDir, 'downloads');
+  }
+
+  Future<String?> _relocateIosSandboxPath(String savedPath) async {
+    if (await Directory(savedPath).exists()) return savedPath;
+    final match = RegExp(
+      r'^/var/mobile/Containers/Data/Application/[^/]+/(Documents|Library/Application Support|Library/Caches)(/.*)?$',
+    ).firstMatch(savedPath);
+    if (match == null) return null;
+    final anchor = match.group(1)!;
+    final tail = (match.group(2) ?? '').replaceFirst(RegExp(r'^/+'), '');
+    try {
+      final Directory base;
+      if (anchor == 'Documents') {
+        base = await getApplicationDocumentsDirectory();
+      } else if (anchor == 'Library/Application Support') {
+        base = await getApplicationSupportDirectory();
+      } else {
+        base = await getApplicationCacheDirectory();
+      }
+      final candidate = tail.isEmpty ? base.path : p.join(base.path, tail);
+      if (await Directory(candidate).exists()) {
+        return candidate;
+      }
+      return candidate;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> _resolveIosPersistentDownloadsDirectory() async {
+    final legacyDir = p.join(_baseDir, 'downloads');
+    try {
+      final support = await getApplicationSupportDirectory().timeout(
+        const Duration(seconds: 3),
+      );
+      final persistentDir = p.join(support.path, 'pure_core', 'downloads');
+      if (p.equals(p.normalize(legacyDir), p.normalize(persistentDir))) {
+        return persistentDir;
+      }
+      await Directory(persistentDir).create(recursive: true);
+      final legacy = Directory(legacyDir);
+      if (await legacy.exists()) {
+        final legacyHasFiles = await legacy
+            .list(recursive: false, followLinks: false)
+            .isEmpty
+            .then((empty) => !empty);
+        final persistentHasFiles = await Directory(persistentDir)
+            .list(recursive: false, followLinks: false)
+            .isEmpty
+            .then((empty) => !empty);
+        if (legacyHasFiles && !persistentHasFiles) {
+          try {
+            await DownloadStorageMigrator.moveDirectoryContents(
+              legacyDir,
+              persistentDir,
+            );
+          } catch (_) {
+            return legacyDir;
+          }
+        }
+      }
+      return persistentDir;
+    } catch (_) {
+      return legacyDir;
+    }
   }
 
   Future<String> _prepareMoveTargetDirectory(String requestedDir) async {
@@ -120,7 +202,7 @@ class DartCoreEngine {
     if (_baseDir.isEmpty) {
       try {
         final cache = await getApplicationCacheDirectory().timeout(
-          const Duration(milliseconds: 300),
+          const Duration(seconds: 3),
         );
         _baseDir = p.join(cache.path, 'pure_core');
       } catch (_) {
@@ -560,7 +642,11 @@ class DartCoreEngine {
         );
         return {'directory': actualDir};
       case 'switchDataDirectory':
-        return {'root': await _switchDataDirectory(input['directory'] as String? ?? '')};
+        return {
+          'root': await _switchDataDirectory(
+            input['directory'] as String? ?? '',
+          ),
+        };
       case 'localPlayback':
         await _ensureDirectories();
         final drama = Map<String, dynamic>.from(input['drama'] as Map? ?? {});
@@ -688,8 +774,8 @@ class DartCoreEngine {
       final metaBlock = rawMetaBlock != null
           ? _stripJsComments(rawMetaBlock)
           : cleanScript
-              .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
-              .replaceAll(RegExp(r'^\s*//[^\r\n]*', multiLine: true), ' ');
+                .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
+                .replaceAll(RegExp(r'^\s*//[^\r\n]*', multiLine: true), ' ');
 
       final id = _matchMetaStringField(metaBlock, 'id');
       final name = _matchMetaStringField(metaBlock, 'name');
@@ -706,7 +792,9 @@ class DartCoreEngine {
       ).firstMatch(metaBlock);
       if (featMatch != null) {
         final featsRaw = featMatch.group(1)!;
-        for (final f in RegExp(r'''["'`]([^"'`]+)["'`]''').allMatches(featsRaw)) {
+        for (final f in RegExp(
+          r'''["'`]([^"'`]+)["'`]''',
+        ).allMatches(featsRaw)) {
           final value = f.group(1)!.trim();
           if (value.isNotEmpty) features.add(value);
         }
@@ -1162,7 +1250,8 @@ class DartCoreEngine {
     final fullDrama = Map<String, dynamic>.from(drama);
     fullDrama['source'] = source;
     fullDrama['sourceId'] = sourceId;
-    fullDrama['id'] = dramaId.startsWith('$source:') && dramaId.length > source.length + 1
+    fullDrama['id'] =
+        dramaId.startsWith('$source:') && dramaId.length > source.length + 1
         ? dramaId
         : '$source:$sourceId';
 
