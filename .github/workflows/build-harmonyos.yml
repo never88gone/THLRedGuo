@@ -1,26 +1,21 @@
 name: Build HarmonyOS App (HAP)
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-  pull_request:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '允许在 main 或标签上公开安装包并发布 GitHub Release'
+        type: boolean
+        required: false
+        default: false
+      publish_agc:
+        description: '上传至华为 AGC 并提交内部分发'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: harmonyos-build-${{ github.workflow }}-${{ github.ref }}
@@ -37,6 +32,7 @@ jobs:
     steps:
       - name: 检出仓库代码
         uses: actions/checkout@v4
+        id: checkout
         with:
           fetch-depth: 0
 
@@ -93,8 +89,8 @@ jobs:
             python .github/ci/build_harmonyos.py --format hap
           fi
 
-      - name: 自动上传至华为 AGC 内部分发（仅内部/邀请测试）
-        if: github.event_name != 'pull_request'
+      - name: 上传至华为 AGC 内部分发（仅内部/邀请测试）
+        if: inputs.publish_agc
         env:
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
           AGC_CLIENT_ID: ${{ secrets.AGC_CLIENT_ID }}
@@ -114,7 +110,11 @@ jobs:
           fi
           python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
 
+      - name: 恢复无密钥数据源模板
+        if: always() && steps.checkout.outcome == 'success'
+        run: git restore --worktree -- harmonyos/entry/src/main/ets/core/js/sources/hongguo.js harmonyos/entry/src/main/resources/rawfile/sources/hongguo.js
       - name: 上传 HarmonyOS HAP 安装包构建产物
+        if: inputs.publish_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag')
         uses: actions/upload-artifact@v4
         with:
           name: harmonyos-hap-output
@@ -127,7 +127,7 @@ jobs:
   release-harmonyos:
     name: HarmonyOS HAP 产物自动发布至 GitHub Release
     needs: harmonyos
-    if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.harmonyos.result == 'success'
+    if: always() && !cancelled() && inputs.publish_release && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.harmonyos.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

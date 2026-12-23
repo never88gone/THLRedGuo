@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from app_build import BuildVariant, add_variant_argument
-from source_manifest import verify_flutter_archive
+from source_manifest import verify_flutter_archive, verify_flutter_directory
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
@@ -76,6 +76,7 @@ else:
     if missing:
         raise SystemExit('Windows 绿色包缺少文件：' + ', '.join(missing))
 
+    verify_flutter_directory(bundle / 'data/flutter_assets/assets/sources')
     package_root = variant.slug
     target = output / f'{variant.slug}-{version}-windows-x64.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -85,7 +86,7 @@ else:
                 if relative in ('zhenguojian.exe', 'THLRedLook.exe', 'hongguojian.exe'):
                     relative = variant.slug + '.exe'
                 archive.write(source, f'{package_root}/{relative}')
-    verify_flutter_archive(target, f'{package_root}/data/flutter_assets/assets/sources/hongguo.js')
+    verify_flutter_archive(target, f'{package_root}/data/flutter_assets/assets/sources/hongguo.js', template_only=True)
     artifacts.append(target)
 
 checksums = []

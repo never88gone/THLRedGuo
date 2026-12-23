@@ -12,7 +12,7 @@ on:
         description: '上传并绑定测试版本后自动提交内部分发'
         type: boolean
         required: true
-        default: true
+        default: false
       test_group_ids:
         description: '可选测试用户组 ID（英文逗号分隔）'
         type: string
@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        id: checkout
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -84,9 +85,6 @@ jobs:
           AGC_SUBMIT_TEST: ${{ inputs.submit_test && 'true' || 'false' }}
         run: |
           python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
-      - name: 归档本次发布的 .app 构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: harmonyos-agc-internal-app
-          path: dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
-          retention-days: 7
+      - name: 恢复无密钥数据源模板
+        if: always() && steps.checkout.outcome == 'success'
+        run: git restore --worktree -- harmonyos/entry/src/main/ets/core/js/sources/hongguo.js harmonyos/entry/src/main/resources/rawfile/sources/hongguo.js
