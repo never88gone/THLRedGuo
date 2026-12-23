@@ -342,7 +342,7 @@ class PlayerScreenState extends State<PlayerScreen>
                   !Platform.isIOS &&
                   preferences.decoderMode == PlaybackDecoderMode.hardware,
               hwdec: preferences.decoderMode == PlaybackDecoderMode.hardware
-                  ? 'auto-safe'
+                  ? (Platform.isWindows ? 'auto-copy-safe' : 'auto-safe')
                   : 'no',
             ),
           )
@@ -2896,7 +2896,7 @@ class PlayerScreenState extends State<PlayerScreen>
           await native.setProperty(
             'hwdec',
             nextPreferences.decoderMode == PlaybackDecoderMode.hardware
-                ? 'auto-safe'
+                ? 'auto-copy-safe'
                 : 'no',
           );
         }
