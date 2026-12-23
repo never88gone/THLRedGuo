@@ -498,6 +498,15 @@ public struct DramaDetailView: View {
                     }
                 }
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard request != nil else { return }
+            playingEpisodeIndex = nil
+            if let onDismiss = onDismiss {
+                onDismiss()
+            } else {
+                presentationMode.wrappedValue.dismiss()
+            }
+        }
         .onExitCommand {
             guard playingEpisodeIndex == nil, Date().timeIntervalSince(playerDismissedAt) > 0.5 else { return }
             if let onDismiss = onDismiss {

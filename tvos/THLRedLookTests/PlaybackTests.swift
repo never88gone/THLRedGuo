@@ -2526,3 +2526,105 @@ final class PlayerClockSettingsAndOverlayTests: XCTestCase {
         XCTAssertEqual(centerScreenBright, 0, "时钟不应出现在画面中央")
     }
 }
+
+@MainActor
+final class SourceResetPromptTests: XCTestCase {
+    func testSettingsNavigationCoordinatorSourceResetLifecycle() {
+        let coordinator = SettingsNavigationCoordinator()
+        XCTAssertNil(coordinator.latestRequest)
+
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
+        coordinator.openSourceReset()
+        let req = coordinator.latestRequest
+        XCTAssertNotNil(req)
+        XCTAssertEqual(req?.category, .sources)
+        XCTAssertEqual(req?.focusTarget, .resetOfficial)
+        XCTAssertFalse((req?.notice ?? "").isEmpty)
+
+        coordinator.consumeRequest(id: UUID())
+        XCTAssertNotNil(coordinator.latestRequest)
+
+        if let id = req?.id {
+            coordinator.consumeRequest(id: id)
+        }
+        XCTAssertNil(coordinator.latestRequest)
+        #else
+        coordinator.open(category: .sources)
+        let req = coordinator.latestRequest
+        XCTAssertEqual(req?.category, .sources)
+        XCTAssertNil(req?.focusTarget)
+        if let id = req?.id {
+            coordinator.consumeRequest(id: id)
+        }
+        XCTAssertNil(coordinator.latestRequest)
+        #endif
+    }
+
+    func testPlayerRecoveryCoordinatorPassesDiagnosticCodeOnExceeded() {
+        let coordinator = PlayerRecoveryCoordinator()
+        let drama = Drama(id: "d1", source: "hongguo", title: "测试剧", cover: "", episodes: 1)
+        let error = NSError(
+            domain: "CatPawOpen.Playback",
+            code: -2,
+            userInfo: [
+                NSLocalizedDescriptionKey: "接口返回空数据",
+                "diagnosticCode": "EMPTY_RESPONSE"
+            ]
+        )
+        coordinator.recoveryAttempts = 2
+
+        var capturedMessage: String?
+        var capturedCode: String?
+        coordinator.requestRecovery(
+            reason: error.localizedDescription,
+            code: "",
+            error: error,
+            drama: drama,
+            episodeIndex: 1,
+            currentTime: 0,
+            planURL: nil,
+            onRetry: { _, _ in },
+            onExceeded: { message, code in
+                capturedMessage = message
+                capturedCode = code
+            }
+        )
+
+        XCTAssertNotNil(capturedMessage)
+        XCTAssertEqual(capturedCode, "EMPTY_RESPONSE")
+    }
+
+    func testPlayerViewModelShouldPromptSourceResetOnlyForOfficialEmptyResponse() {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "hongguo", activeSourceId: "hongguo"))
+        #else
+        XCTAssertTrue(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "hongguo", activeSourceId: "hongguo"))
+        XCTAssertTrue(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "", activeSourceId: "hongguo"))
+        XCTAssertTrue(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "", activeSourceId: ""))
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "custom_src", activeSourceId: "hongguo"))
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: "EMPTY_RESPONSE", dramaSource: "", activeSourceId: "custom_src"))
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: "TIMEOUT", dramaSource: "hongguo", activeSourceId: "hongguo"))
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: nil, dramaSource: "hongguo", activeSourceId: "hongguo"))
+        #endif
+    }
+
+    func testPlayerViewModelEmptyResponseFlagAfterExceededRecovery() {
+        let suite = "THLRedLook.QA.ResetFlag." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LocalStore(defaults: defaults, cloudUpload: { _ in })
+
+        let officialDrama = Drama(id: "d_official", source: "hongguo", title: "官方剧", cover: "", episodes: 1)
+        let officialModel = PlayerViewModel(drama: officialDrama, allEpisodes: [], store: store)
+        defer { officialModel.onDisappear() }
+
+        let nonRetryable = NSError(
+            domain: "CatPawOpen.Playback",
+            code: -2,
+            userInfo: [NSLocalizedDescriptionKey: "配置不可用", "diagnosticCode": "LOCAL_PROFILE_MISSING"]
+        )
+        officialModel.requestRecovery(reason: nonRetryable.localizedDescription, error: nonRetryable)
+        XCTAssertEqual(officialModel.errorCode, "LOCAL_PROFILE_MISSING")
+        XCTAssertFalse(officialModel.shouldPromptSourceReset)
+    }
+}

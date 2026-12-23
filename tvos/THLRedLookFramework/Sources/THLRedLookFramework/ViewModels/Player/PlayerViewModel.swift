@@ -60,6 +60,29 @@ public final class PlayerViewModel: ObservableObject {
     @Published public var isLoading: Bool = true
     @Published public var isSeamlessTransitioning: Bool = false
     @Published public var errorMessage: String?
+    @Published public private(set) var errorCode: String?
+    public var shouldPromptSourceReset: Bool {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
+        return Self.shouldPromptSourceReset(
+            errorCode: errorCode,
+            dramaSource: drama.source,
+            activeSourceId: JSSourceService.shared.activeSourceId
+        )
+        #endif
+    }
+
+    static func shouldPromptSourceReset(errorCode: String?, dramaSource: String, activeSourceId: String) -> Bool {
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return false
+        #else
+        let sourceId = dramaSource.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let activeId = activeSourceId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isOfficialHongguo = sourceId == "hongguo" || (sourceId.isEmpty && (activeId.isEmpty || activeId == "hongguo"))
+        return errorCode == "EMPTY_RESPONSE" && isOfficialHongguo
+        #endif
+    }
     public var transitionEpoch: Int { visibilityCoordinator.transitionEpoch }
     public var toastMessage: String? { get { visibilityCoordinator.toastMessage } set { visibilityCoordinator.toastMessage = newValue } }
     @Published public var nextEpisodeCountdown: Int?
@@ -171,7 +194,7 @@ public final class PlayerViewModel: ObservableObject {
         currentEpisodeIndex = restored.episode
         if let p = restored.plan { plan = p; selectedQuality = p.quality }
         playIntent = true
-        isLoading = false; isSeamlessTransitioning = false; errorMessage = nil
+        isLoading = false; isSeamlessTransitioning = false; errorMessage = nil; errorCode = nil
         pipCoordinator.registerActiveAudioPlayer(restored.player)
         startPlaybackWithPlayer(restored.player, seekTo: 0, alreadyPrerolled: true)
         isPlaying = (restored.player.timeControlStatus == .playing)
@@ -272,7 +295,7 @@ public final class PlayerViewModel: ObservableObject {
         observerManager.release(); player?.pause(); player?.currentItem?.cancelPendingSeeks()
         seekCoordinator.cancel(); danmakuManager.reset()
         currentEpisodeIndex = episodeIndex; currentTime = max(0, seekTo); duration = 0
-        errorMessage = nil; plan = nil
+        errorMessage = nil; errorCode = nil; plan = nil
         if !recovering, let preloaded = prefetchCoordinator.consumePreloaded(
             for: episodeIndex,
             dramaId: drama.id,
@@ -334,7 +357,7 @@ public final class PlayerViewModel: ObservableObject {
         danmakuManager.reset(); seekCoordinator.cancel()
         self.drama = drama; self.allEpisodes = allEpisodes ?? []
         currentEpisodeIndex = initialEpisodeIndex; currentTime = max(0, initialPosition); duration = 0
-        errorMessage = nil; plan = nil; isPlaying = false; isBuffering = false; isLoading = true
+        errorMessage = nil; errorCode = nil; plan = nil; isPlaying = false; isBuffering = false; isLoading = true
         reachedEnd = false; playIntent = isSceneActive
         if let plan = preloadedPlan, plan.isReusable(), !self.allEpisodes.isEmpty,
            let cached = VideoCacheManager.shared.takePlayer(for: plan.url, namespace: "feed") {
@@ -354,8 +377,8 @@ public final class PlayerViewModel: ObservableObject {
                 guard let self, !self.closed, generation == self.playbackGeneration else { return }
                 await self.beginPlayback(episodeIndex: ep, seekTo: pos, recovering: true)
             },
-            onExceeded: { [weak self] msg in
-                self?.playIntent = false; self?.rawBuffering = false; self?.bufferingDebounceTask?.cancel(); self?.bufferingDebounceTask = nil; self?.observerManager.release(); self?.player?.pause(); self?.isPlaying = false; self?.isBuffering = false; self?.isLoading = false; self?.isSeamlessTransitioning = false; self?.visibilityCoordinator.cancelSeamlessTimeout(); self?.errorMessage = msg
+            onExceeded: { [weak self] msg, resolvedCode in
+                self?.playIntent = false; self?.rawBuffering = false; self?.bufferingDebounceTask?.cancel(); self?.bufferingDebounceTask = nil; self?.observerManager.release(); self?.player?.pause(); self?.isPlaying = false; self?.isBuffering = false; self?.isLoading = false; self?.isSeamlessTransitioning = false; self?.visibilityCoordinator.cancelSeamlessTimeout(); self?.errorCode = resolvedCode; self?.errorMessage = msg
             }
         )
     }
@@ -447,7 +470,7 @@ public final class PlayerViewModel: ObservableObject {
             },
             onReadyToPlay: { [weak self] dur, quality in
                 guard let self else { return }
-                self.errorMessage = nil; self.duration = dur
+                self.errorMessage = nil; self.errorCode = nil; self.duration = dur
                 if quality > 0 { self.selectedQuality = quality }
                 self.visibilityCoordinator.cancelSeamlessTimeout()
                 self.isLoading = false; self.isSeamlessTransitioning = false

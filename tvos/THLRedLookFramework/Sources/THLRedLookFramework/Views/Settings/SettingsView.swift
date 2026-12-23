@@ -15,6 +15,8 @@ public struct SettingsView: View {
 
     @EnvironmentObject private var jsService: JSSourceService
     @State private var showingSourceDiagnostics = false
+    @State private var sourceResetGuideNotice: String?
+    @State private var sourceResetFocusTrigger: Int = 0
 
     public init(
         initialCategory: SettingsCategory = .sources,
@@ -79,7 +81,12 @@ public struct SettingsView: View {
                     case .sources:
                         SettingsSourcesPanel(
                             showingSourceDiagnostics: $showingSourceDiagnostics,
-                            saveNotice: $saveNotice
+                            saveNotice: $saveNotice,
+                            resetGuideNotice: sourceResetGuideNotice,
+                            focusResetTrigger: sourceResetFocusTrigger,
+                            onResetGuideDismissed: {
+                                sourceResetGuideNotice = nil
+                            }
                         )
                     case .playback:
                         SettingsPlaybackControlPanel()
@@ -145,7 +152,15 @@ public struct SettingsView: View {
         .sheet(isPresented: $showingSourceDiagnostics) {
             SourceDiagnosticsSheetView()
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard let request else { return }
+            applyNavigationRequest(request)
+        }
         .onAppear {
+            if let request = SettingsNavigationCoordinator.shared.latestRequest {
+                applyNavigationRequest(request)
+                return
+            }
             let args = ProcessInfo.processInfo.arguments
             let testPage = ProcessInfo.processInfo.environment["TEST_PAGE"]
                 ?? (args.firstIndex(of: "-testPage").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil })
@@ -201,6 +216,15 @@ public struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func applyNavigationRequest(_ request: SettingsNavigationCoordinator.Request) {
+        selectedCategory = request.category
+        if request.focusTarget == .resetOfficial {
+            sourceResetGuideNotice = request.notice
+            sourceResetFocusTrigger += 1
+        }
+        SettingsNavigationCoordinator.shared.consumeRequest(id: request.id)
     }
 }
 

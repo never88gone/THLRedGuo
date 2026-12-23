@@ -436,6 +436,25 @@ public struct MainTabView: View {
             self.deepLinkEpisode = req.episode
             self.enterContentArea(for: .search)
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard let req = request else { return }
+            self.handoffDrama = nil
+            self.directPlayerDrama = nil
+            self.directDetailDrama = nil
+            self.pipRestoreDrama = nil
+            self.pipRestoreSession = nil
+            self.settingsInitialCategory = req.category
+            self.selectedTab = .settings
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                self.columnVisibility = .detailOnly
+            }
+            self.focusedNavTab = nil
+            DispatchQueue.main.async {
+                if let rootVC = Self.activeWindowRootViewController(), rootVC.presentedViewController != nil {
+                    rootVC.dismiss(animated: true)
+                }
+            }
+        }
         .background {
             TVGlobalPiPHostView()
                 .frame(width: 1, height: 1)

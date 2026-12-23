@@ -95,6 +95,10 @@ public struct AnchorDetailView: View {
         .task(id: HongguoAccountVault.shared.snapshot.revision) {
             if loadedRevision != HongguoAccountVault.shared.snapshot.revision { anchor = nil; await load() }
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard request != nil else { return }
+            selectedDrama = nil
+        }
         .onDisappear { generation += 1 }
         .onExitCommand {
             guard selectedDrama == nil, Date().timeIntervalSince(detailDismissedAt) > 0.5 else { return }

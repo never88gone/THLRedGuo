@@ -41,7 +41,7 @@ final class PlayerRecoveryCoordinator {
         currentTime: Double,
         planURL: String?,
         onRetry: @escaping (Int, Double) async -> Void,
-        onExceeded: @escaping (String) -> Void
+        onExceeded: @escaping (String, String) -> Void
     ) {
         guard recoveryTask == nil else { return }
         let errCode = recoveryCode(code, error: error)
@@ -50,7 +50,7 @@ final class PlayerRecoveryCoordinator {
         guard let delay = PlaybackRetryPolicy.delay(code: errCode, attempt: recoveryAttempts + 1) else {
             let message = "当前分集重试后仍无法播放，请稍后重试。\n" + reason
             recordRecovery(reason: reason, code: errCode, delay: nil, drama: drama, episodeIndex: episodeIndex, currentTime: currentTime, planURL: planURL)
-            onExceeded(message)
+            onExceeded(message, errCode)
             return
         }
 

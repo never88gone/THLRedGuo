@@ -81,6 +81,10 @@ public struct TVVideoFeedPlaybackView: View {
                 }
             }
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard request != nil else { return }
+            detailDrama = nil
+        }
         .onAppear {
             viewModel.preloadAround(index: viewModel.currentIndex)
         }

@@ -6,11 +6,15 @@ public struct SettingsSourcesPanel: View {
     @ObservedObject private var sourceDiagnostics = SourceDiagnostics.shared
     @Binding public var showingSourceDiagnostics: Bool
     @Binding public var saveNotice: String?
+    public var resetGuideNotice: String? = nil
+    public var focusResetTrigger: Int = 0
+    public var onResetGuideDismissed: (() -> Void)? = nil
 
     @State private var showingImportAlert = false
     @State private var showingClearAllAlert = false
     @State private var importURLString = ""
     @State private var isImporting = false
+    @State private var lastHandledResetTrigger = 0
 
     private enum SourcesFocus: Hashable {
         case diagnostics
@@ -23,10 +27,16 @@ public struct SettingsSourcesPanel: View {
 
     public init(
         showingSourceDiagnostics: Binding<Bool>,
-        saveNotice: Binding<String?>
+        saveNotice: Binding<String?>,
+        resetGuideNotice: String? = nil,
+        focusResetTrigger: Int = 0,
+        onResetGuideDismissed: (() -> Void)? = nil
     ) {
         self._showingSourceDiagnostics = showingSourceDiagnostics
         self._saveNotice = saveNotice
+        self.resetGuideNotice = resetGuideNotice
+        self.focusResetTrigger = focusResetTrigger
+        self.onResetGuideDismissed = onResetGuideDismissed
     }
 
     public var body: some View {
@@ -54,6 +64,32 @@ public struct SettingsSourcesPanel: View {
                     .accessibilityIdentifier("settings.sourceRuntime")
             }
 
+            #if !THL_APPSTORE_NO_BUILTIN_SOURCE
+            if let resetGuideNotice, !resetGuideNotice.isEmpty {
+                HStack(spacing: 16) {
+                    Image(systemName: "arrow.counterclockwise.circle.fill")
+                        .font(.system(size: 28))
+                        .foregroundColor(TVColors.orange)
+                    Text(resetGuideNotice)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(TVColors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(TVColors.sourcePanelItemBg)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(TVColors.orange, lineWidth: 2)
+                )
+                .accessibilityIdentifier("settings.resetSourceGuideBanner")
+            }
+            #endif
+
             // 顶部操作栏
             HStack(spacing: 20) {
                 TVButton(
@@ -71,9 +107,10 @@ public struct SettingsSourcesPanel: View {
                 TVButton(
                     title: "重置数据源与凭证",
                     icon: "arrow.counterclockwise.circle.fill",
-                    isProminent: false,
+                    isProminent: resetGuideNotice != nil,
                     isExternalFocused: focusedButton == .resetOfficial
                 ) {
+                    onResetGuideDismissed?()
                     Task {
                         isImporting = true
                         let success = await jsService.resetOfficialSourceAndSession()
@@ -242,6 +279,12 @@ public struct SettingsSourcesPanel: View {
                 }
             }
         )
+        .onAppear {
+            focusResetButtonIfNeeded()
+        }
+        .onChange(of: focusResetTrigger) { _, _ in
+            focusResetButtonIfNeeded()
+        }
         .alert("清空自定义数据源", isPresented: $showingClearAllAlert) {
             Button("取消", role: .cancel) {}
             Button("全部清空", role: .destructive) {
@@ -320,6 +363,21 @@ public struct SettingsSourcesPanel: View {
             .background(TVColors.darkPlaceholderBg)
             .cornerRadius(24)
         }
+    }
+
+    private func focusResetButtonIfNeeded() {
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
+        guard focusResetTrigger > 0, focusResetTrigger != lastHandledResetTrigger, resetGuideNotice != nil else { return }
+        lastHandledResetTrigger = focusResetTrigger
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            focusedButton = .resetOfficial
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if resetGuideNotice != nil && focusedButton == nil {
+                focusedButton = .resetOfficial
+            }
+        }
+        #endif
     }
 
     private func importPlugin() {

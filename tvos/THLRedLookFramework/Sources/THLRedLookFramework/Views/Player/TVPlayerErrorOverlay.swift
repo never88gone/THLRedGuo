@@ -4,9 +4,11 @@ struct TVPlayerErrorOverlay: View {
     let errorMessage: String
     let isFeedMode: Bool
     let canGoNextDrama: Bool
+    var showSourceResetAction: Bool = false
     let onBack: () -> Void
     let onRetry: () -> Void
     let onNextDrama: (() -> Void)?
+    var onOpenSourceReset: (() -> Void)? = nil
 
     @FocusState private var errorFocusTarget: PlayerErrorFocusTarget?
 
@@ -22,7 +24,37 @@ struct TVPlayerErrorOverlay: View {
                 .lineSpacing(6)
                 .padding(.horizontal, 24)
 
+            if showSourceResetAction {
+                Text("检测到旧会话或凭证异常，建议前往「设置 → 站源管理 → 重置数据源与凭证」重建官方连接后再重试。")
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(TVColors.yellow)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("player.errorResetHint")
+            }
+
             HStack(spacing: 24) {
+                if showSourceResetAction, let onOpenSourceReset {
+                    Button(action: onOpenSourceReset) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.counterclockwise.circle.fill")
+                            Text("去重置凭证")
+                        }
+                        .font(.system(size: 18, weight: .bold))
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(errorFocusTarget == .openSourceReset ? TVTheme.primaryHover : TVTheme.primary)
+                        )
+                        .foregroundColor(TVColors.white)
+                        .tvFocusBorder(isFocused: errorFocusTarget == .openSourceReset, cornerRadius: 14)
+                    }
+                    .buttonStyle(TVZeroHighlightButtonStyle())
+                    .focused($errorFocusTarget, equals: .openSourceReset)
+                    .accessibilityIdentifier("player.errorResetSource")
+                }
+
                 Button(action: onBack) {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.backward.circle.fill")
@@ -33,7 +65,11 @@ struct TVPlayerErrorOverlay: View {
                     .padding(.vertical, 14)
                     .background(
                         RoundedRectangle(cornerRadius: 14)
-                            .fill(errorFocusTarget == .backToEpisodes ? TVTheme.primaryHover : TVTheme.primary)
+                            .fill(
+                                showSourceResetAction
+                                    ? (errorFocusTarget == .backToEpisodes ? TVTheme.surfaceFocused : TVTheme.surfaceCard)
+                                    : (errorFocusTarget == .backToEpisodes ? TVTheme.primaryHover : TVTheme.primary)
+                            )
                     )
                     .foregroundColor(TVColors.white)
                     .tvFocusBorder(isFocused: errorFocusTarget == .backToEpisodes, cornerRadius: 14)
@@ -75,7 +111,7 @@ struct TVPlayerErrorOverlay: View {
         .shadow(color: TVColors.black.opacity(0.8), radius: 30)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                errorFocusTarget = .backToEpisodes
+                errorFocusTarget = showSourceResetAction ? .openSourceReset : .backToEpisodes
             }
         }
     }

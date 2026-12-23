@@ -28,6 +28,8 @@ public struct TVPlayerView: View {
     @State private var initialScrubPosition: Double = 0
     @State private var isScrubbing: Bool = false
     @State private var presentationToken = UUID()
+    @State private var showingSourceResetAlert = false
+    @State private var lastPromptedErrorKey: String?
 
     public init(
         drama: Drama,
@@ -89,11 +91,13 @@ public struct TVPlayerView: View {
                     errorMessage: err,
                     isFeedMode: feedActions != nil,
                     canGoNextDrama: feedActions?.canGoNext == true,
+                    showSourceResetAction: viewModel.shouldPromptSourceReset,
                     onBack: { handleExit() },
                     onRetry: {
                         Task { await viewModel.preparePlayback(episodeIndex: viewModel.currentEpisodeIndex, seekTo: viewModel.currentTime) }
                     },
-                    onNextDrama: { Task { _ = await nextFeedDrama() } }
+                    onNextDrama: { Task { _ = await nextFeedDrama() } },
+                    onOpenSourceReset: { navigateToSourceReset() }
                 )
             }
 
@@ -208,6 +212,30 @@ public struct TVPlayerView: View {
                 quickSeekHideWorkItem?.cancel()
                 showQuickSeekIndicator = false
             }
+        }
+        .onChange(of: viewModel.errorMessage) { _, err in
+            guard err != nil else {
+                lastPromptedErrorKey = nil
+                showingSourceResetAlert = false
+                return
+            }
+            promptSourceResetIfNeeded()
+        }
+        .onChange(of: viewModel.errorCode) { _, _ in
+            promptSourceResetIfNeeded()
+        }
+        .onChange(of: viewModel.shouldShowErrorOverlay) { _, shouldShow in
+            if shouldShow {
+                promptSourceResetIfNeeded()
+            }
+        }
+        .alert("播放接口返回空数据", isPresented: $showingSourceResetAlert) {
+            Button("前往重置") {
+                navigateToSourceReset()
+            }
+            Button("暂不", role: .cancel) {}
+        } message: {
+            Text("当前官方数据源会话可能已过期或异常，导致播放接口返回空数据。是否前往「设置 → 站源管理 → 重置数据源与凭证」重置后重试？")
         }
         .onReceive(pipCoordinator.$shouldRestoreFullScreen) { shouldRestore in
             guard shouldRestore, isPlayerPresented,
@@ -489,6 +517,25 @@ public struct TVPlayerView: View {
             viewModel.onDisappear()
             presentationMode.wrappedValue.dismiss()
         }
+    }
+
+    private func promptSourceResetIfNeeded() {
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
+        guard isPlayerPresented, viewModel.shouldShowErrorOverlay, viewModel.shouldPromptSourceReset else { return }
+        let key = "\(drama.id)_\(viewModel.currentEpisodeIndex)_\(viewModel.errorCode ?? "")"
+        guard lastPromptedErrorKey != key else { return }
+        lastPromptedErrorKey = key
+        showingSourceResetAlert = true
+        #endif
+    }
+
+    private func navigateToSourceReset() {
+        #if !THL_APPSTORE_NO_BUILTIN_SOURCE
+        showingSourceResetAlert = false
+        viewModel.onDisappear()
+        handleExit()
+        SettingsNavigationCoordinator.shared.openSourceReset()
+        #endif
     }
 
     private func handleWakeTouchTap() {

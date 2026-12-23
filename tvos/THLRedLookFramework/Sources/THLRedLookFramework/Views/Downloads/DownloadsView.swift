@@ -47,6 +47,10 @@ public struct DownloadsView: View {
                 initialPosition: 0
             )
         }
+        .onReceive(SettingsNavigationCoordinator.shared.$latestRequest) { request in
+            guard request != nil else { return }
+            playingPayload = nil
+        }
         .onExitCommand {
             if playingPayload == nil {
                 onRequestFocusTopNav?()
