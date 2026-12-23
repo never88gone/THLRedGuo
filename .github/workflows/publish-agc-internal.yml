@@ -36,10 +36,14 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-        id: checkout
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: 获取并校验官方数据源
+        id: source
+        env:
+          HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
+        run: python .github/ci/fetch_official_source.py fetch
       - uses: actions/setup-node@v4
         with:
           node-version: '18.x'
@@ -74,6 +78,8 @@ jobs:
           HARMONYOS_PROFILE_BASE64: ${{ secrets.HARMONYOS_PROFILE_BASE64 }}
         run: |
           python .github/ci/build_harmonyos.py --format app --build-mode release
+      - name: 阻止发布含签名参数的数据源
+        run: python .github/ci/check_release_source.py harmonyos
       - name: 上传 AGC 内部分发测试版本（仅邀请测试）
         env:
           AGC_APP_ID: ${{ secrets.AGC_APP_ID }}
@@ -85,6 +91,9 @@ jobs:
           AGC_SUBMIT_TEST: ${{ inputs.submit_test && 'true' || 'false' }}
         run: |
           python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
-      - name: 恢复无密钥数据源模板
-        if: always() && steps.checkout.outcome == 'success'
+      - name: 清理临时数据源
+        if: always() && steps.source.outcome == 'success'
+        run: python .github/ci/fetch_official_source.py clean
+      - name: 恢复 HarmonyOS 构建副本
+        if: always() && steps.source.outcome == 'success'
         run: git restore --worktree -- harmonyos/entry/src/main/ets/core/js/sources/hongguo.js harmonyos/entry/src/main/resources/rawfile/sources/hongguo.js
