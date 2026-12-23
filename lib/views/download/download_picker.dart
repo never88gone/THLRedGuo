@@ -9,6 +9,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/pages/downloads/downloads_page.dart';
 import 'package:THLRedLook/views/browser/episode_browser.dart';
+import 'package:THLRedLook/views/common/app_toast.dart';
 
 class DownloadSelection {
   const DownloadSelection(this.episodes, this.quality);
@@ -114,9 +115,9 @@ class _DownloadPickerState extends State<DownloadPicker> {
         .toList();
     if (choices.isEmpty) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('当前范围内的视频均已下载或已在队列中')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('当前范围内的视频均已下载或已在队列中')));
       return;
     }
     setState(() {
@@ -212,8 +213,9 @@ class _DownloadPickerState extends State<DownloadPicker> {
                   widget.embedded ? '下载选集' : widget.detail.drama.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Text(
@@ -253,9 +255,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
               TextButton(
                 onPressed: _submitting || selectableEmpty
                     ? null
-                    : () => _select(
-                        episodes.where((episode) => !episode.vip),
-                      ),
+                    : () => _select(episodes.where((episode) => !episode.vip)),
                 child: const Text('仅非 VIP'),
               ),
               const SizedBox(width: 4),
@@ -267,10 +267,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
                     ? null
                     : (value) => setState(() => _quality = value ?? 0),
                 items: [
-                  const DropdownMenuItem(
-                    value: 0,
-                    child: Text('自动 · 高清'),
-                  ),
+                  const DropdownMenuItem(value: 0, child: Text('自动 · 高清')),
                   for (final quality in [1080, 720, 480])
                     DropdownMenuItem(
                       value: quality,
@@ -282,9 +279,7 @@ class _DownloadPickerState extends State<DownloadPicker> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.embedded ? 10 : 18,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: widget.embedded ? 10 : 18),
           child: Text(
             '保存源站原始视频；指定画质不可用时自动使用可用版本。',
             style: TextStyle(
@@ -412,27 +407,34 @@ void showDownloadEnqueuedSnackBar(
   final messenger = ScaffoldMessenger.maybeOf(context);
   final navigator = Navigator.maybeOf(context);
   if (messenger == null) return;
-  messenger.clearSnackBars();
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(added == 0 ? '所选集数已在下载列表中' : '已加入 $added 集，已有任务自动跳过'),
+  final message = added == 0 ? '所选集数已在下载列表中' : '已加入 $added 集，已有任务自动跳过';
+  final action = navigator == null
+      ? null
+      : SnackBarAction(
+          label: '查看',
+          onPressed: () {
+            messenger.clearSnackBars();
+            navigator.push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    DownloadsScreen(repository: repository, store: store),
+              ),
+            );
+          },
+        );
+  if (added > 0) {
+    AppToast.success(
+      context,
+      message,
       duration: const Duration(seconds: 3),
-      behavior: SnackBarBehavior.floating,
-      persist: false,
-      action: navigator == null
-          ? null
-          : SnackBarAction(
-              label: '查看',
-              onPressed: () {
-                messenger.clearSnackBars();
-                navigator.push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        DownloadsScreen(repository: repository, store: store),
-                  ),
-                );
-              },
-            ),
-    ),
-  );
+      action: action,
+    );
+  } else {
+    AppToast.show(
+      context,
+      message,
+      duration: const Duration(seconds: 3),
+      action: action,
+    );
+  }
 }

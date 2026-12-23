@@ -8,13 +8,10 @@ import 'package:THLRedLook/core/sync/icloud_sync_service.dart';
 import 'package:THLRedLook/core/sync/webdav_client.dart';
 import 'package:THLRedLook/core/sync/webdav_sync_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/app_toast.dart';
 
 class WebDavSyncPage extends StatefulWidget {
-  const WebDavSyncPage({
-    super.key,
-    required this.store,
-    this.service,
-  });
+  const WebDavSyncPage({super.key, required this.store, this.service});
 
   final LocalStore store;
   final WebDavSyncService? service;
@@ -76,7 +73,9 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
       _passwordCtrl.text = config.password;
       _folderCtrl.text = config.remoteFolder;
       _fileCtrl.text = config.fileName;
-      _encryptionEnabled = _service.isEncryptionEnabled(widget.store.preferences);
+      _encryptionEnabled = _service.isEncryptionEnabled(
+        widget.store.preferences,
+      );
       _encPasswordCtrl.text = config.encryptionPassword;
       _loadingConfig = false;
     });
@@ -95,12 +94,11 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.hongguoRed : null,
-      ),
-    );
+    if (isError) {
+      AppToast.error(context, message);
+    } else {
+      AppToast.show(context, message);
+    }
   }
 
   Future<bool> _saveConfig({bool silentSuccess = false}) async {
@@ -436,7 +434,8 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                             ActionChip(
                               label: const Text('Alist / NAS 模板'),
                               onPressed: () {
-                                _serverCtrl.text = 'http://192.168.1.1:5244/dav';
+                                _serverCtrl.text =
+                                    'http://192.168.1.1:5244/dav';
                                 if (_folderCtrl.text.trim().isEmpty) {
                                   _folderCtrl.text = '/THLRedGuo';
                                 }

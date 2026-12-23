@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/update/app_update_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/app_toast.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 弹出更新对话框
-Future<void> showAppUpdateDialog(
-  BuildContext context,
-  AppUpdateInfo info,
-) =>
+Future<void> showAppUpdateDialog(BuildContext context, AppUpdateInfo info) =>
     showDialog<void>(
       context: context,
       builder: (_) => AppUpdateDialog(info: info),
@@ -22,40 +20,13 @@ Future<void> triggerCheckUpdate(
 }) async {
   if (!AppUpdateService.isSupportedPlatform) {
     if (!silentIfNoUpdate) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('iOS 与 tvOS 端通过 TestFlight 自动更新'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
+      AppToast.show(context, 'iOS 与 tvOS 端通过 TestFlight 自动更新');
     }
     return;
   }
 
   if (!silentIfNoUpdate) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: AppColors.white,
-              ),
-            ),
-            SizedBox(width: 12),
-            Text('正在检查新版本...'),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 4),
-      ),
-    );
+    AppToast.loading(context, '正在检查新版本...');
   }
 
   try {
@@ -66,25 +37,13 @@ Future<void> triggerCheckUpdate(
     if (info.hasUpdate) {
       await showAppUpdateDialog(context, info);
     } else if (!silentIfNoUpdate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('当前已是最新版本 (${info.displayCurrentVersion})'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      AppToast.success(context, '当前已是最新版本 (${info.displayCurrentVersion})');
     }
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (!silentIfNoUpdate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('检查更新失败，请检查网络或稍后重试'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 3),
-        ),
-      );
+      AppToast.error(context, '检查更新失败，请检查网络或稍后重试');
     }
   }
 }
@@ -143,11 +102,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
               color: AppColors.hongguoRed.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(
-              _platformIcon(),
-              color: AppColors.hongguoRed,
-              size: 28,
-            ),
+            child: Icon(_platformIcon(), color: AppColors.hongguoRed, size: 28),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -164,7 +119,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.hongguoRed,
                         borderRadius: BorderRadius.circular(6),
@@ -194,10 +152,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 420,
-          maxHeight: 460,
-        ),
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 460),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -220,7 +175,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.download_rounded, size: 16, color: AppColors.hongguoRed),
+                          const Icon(
+                            Icons.download_rounded,
+                            size: 16,
+                            color: AppColors.hongguoRed,
+                          ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -274,19 +233,26 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 4,
+                        horizontal: 2,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            _showOtherAssets ? '收起其他架构包' : '选择其他设备架构包 (${info.availableAssets.length})',
+                            _showOtherAssets
+                                ? '收起其他架构包'
+                                : '选择其他设备架构包 (${info.availableAssets.length})',
                             style: TextStyle(
                               fontSize: 12,
                               color: theme.colorScheme.primary,
                             ),
                           ),
                           Icon(
-                            _showOtherAssets ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            _showOtherAssets
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
                             size: 16,
                             color: theme.colorScheme.primary,
                           ),
@@ -298,17 +264,22 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 if (_showOtherAssets) ...[
                   const SizedBox(height: 6),
                   ...info.availableAssets.map((asset) {
-                    final isCur = asset.downloadUrl == _selectedAsset?.downloadUrl;
+                    final isCur =
+                        asset.downloadUrl == _selectedAsset?.downloadUrl;
                     return Container(
                       margin: const EdgeInsets.only(bottom: 6),
                       child: Material(
                         color: isCur
                             ? AppColors.hongguoRed.withValues(alpha: 0.08)
-                            : (isDark ? AppColors.darkCard : AppColors.greyLight),
+                            : (isDark
+                                  ? AppColors.darkCard
+                                  : AppColors.greyLight),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                           side: BorderSide(
-                            color: isCur ? AppColors.hongguoRed : AppColors.transparent,
+                            color: isCur
+                                ? AppColors.hongguoRed
+                                : AppColors.transparent,
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
@@ -318,7 +289,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             asset.name,
                             style: TextStyle(
                               fontSize: 12,
-                              fontWeight: isCur ? FontWeight.bold : FontWeight.normal,
+                              fontWeight: isCur
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
                             ),
                           ),
                           subtitle: Text(
@@ -326,7 +299,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             style: const TextStyle(fontSize: 11),
                           ),
                           trailing: isCur
-                              ? const Icon(Icons.check_circle_rounded, size: 16, color: AppColors.hongguoRed)
+                              ? const Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 16,
+                                  color: AppColors.hongguoRed,
+                                )
                               : null,
                           onTap: () {
                             setState(() {

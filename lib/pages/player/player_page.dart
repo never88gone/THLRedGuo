@@ -2861,17 +2861,7 @@ class PlayerScreenState extends State<PlayerScreen>
     Duration duration = const Duration(milliseconds: 800),
   }) {
     if (!mounted || _closed) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.clearSnackBars();
-    messenger.removeCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: duration,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    AppToast.show(context, message, duration: duration);
   }
 
   Future<void> _setPreferences(PlaybackPreferences preferences) async {

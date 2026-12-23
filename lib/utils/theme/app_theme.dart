@@ -37,18 +37,26 @@ abstract final class AppTheme {
 
   static ThemeData _theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final background = dark ? AppColors.darkBackground : AppColors.lightBackground;
+    final background = dark
+        ? AppColors.darkBackground
+        : AppColors.lightBackground;
     final surface = dark ? AppColors.darkSurface : AppColors.lightSurface;
     final accent = dark ? AppColors.hongguoRed : AppColors.hongguoRedDark;
     final scheme = ColorScheme(
       brightness: brightness,
       primary: accent,
       onPrimary: AppColors.white,
-      primaryContainer: dark ? AppColors.darkSurfaceHighest : AppColors.lightSurfaceHighest,
-      onPrimaryContainer: dark ? AppColors.hongguoRedLight : AppColors.hongguoRedDark,
+      primaryContainer: dark
+          ? AppColors.darkSurfaceHighest
+          : AppColors.lightSurfaceHighest,
+      onPrimaryContainer: dark
+          ? AppColors.hongguoRedLight
+          : AppColors.hongguoRedDark,
       secondary: AppColors.hongguoOrange,
       onSecondary: AppColors.white,
-      secondaryContainer: dark ? AppColors.darkSurfaceHigh : AppColors.lightSurfaceHigh,
+      secondaryContainer: dark
+          ? AppColors.darkSurfaceHigh
+          : AppColors.lightSurfaceHigh,
       onSecondaryContainer: dark ? AppColors.white : AppColors.textPrimaryLight,
       tertiary: AppColors.hongguoGold,
       onTertiary: AppColors.black,
@@ -56,14 +64,24 @@ abstract final class AppTheme {
       onError: AppColors.white,
       surface: surface,
       onSurface: dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-      onSurfaceVariant: dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+      onSurfaceVariant: dark
+          ? AppColors.textSecondaryDark
+          : AppColors.textSecondaryLight,
       outline: dark ? AppColors.darkBorder : AppColors.lightBorder,
-      outlineVariant: dark ? AppColors.darkBorderSubtle : AppColors.lightBorderSubtle,
+      outlineVariant: dark
+          ? AppColors.darkBorderSubtle
+          : AppColors.lightBorderSubtle,
       surfaceContainerLowest: dark ? AppColors.darkBackground : AppColors.white,
-      surfaceContainerLow: dark ? AppColors.darkSurface : AppColors.lightSurface,
+      surfaceContainerLow: dark
+          ? AppColors.darkSurface
+          : AppColors.lightSurface,
       surfaceContainer: dark ? AppColors.darkCard : AppColors.lightCard,
-      surfaceContainerHigh: dark ? AppColors.darkSurfaceHigh : AppColors.lightSurfaceHigh,
-      surfaceContainerHighest: dark ? AppColors.darkSurfaceHighest : AppColors.lightSurfaceHighest,
+      surfaceContainerHigh: dark
+          ? AppColors.darkSurfaceHigh
+          : AppColors.lightSurfaceHigh,
+      surfaceContainerHighest: dark
+          ? AppColors.darkSurfaceHighest
+          : AppColors.lightSurfaceHighest,
       surfaceTint: AppColors.transparent,
     );
 
@@ -97,21 +115,29 @@ abstract final class AppTheme {
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: surface,
         selectedItemColor: accent,
-        unselectedItemColor: dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+        unselectedItemColor: dark
+            ? AppColors.textSecondaryDark
+            : AppColors.textSecondaryLight,
         type: BottomNavigationBarType.fixed,
         elevation: 8,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainer,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25), width: 0.8),
+          borderSide: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.25),
+            width: 0.8,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
@@ -157,9 +183,33 @@ abstract final class AppTheme {
         clipBehavior: Clip.antiAlias,
       ),
       dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: dark
+            ? AppColors.toastBackgroundDark
+            : AppColors.toastBackgroundLight,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: dark
+                ? AppColors.toastBorderDark
+                : AppColors.toastBorderLight,
+            width: 1.0,
+          ),
         ),
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        contentTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+          height: 1.35,
+        ),
+        actionTextColor: accent,
+        disabledActionTextColor: scheme.onSurfaceVariant,
+        closeIconColor: scheme.onSurfaceVariant,
       ),
     );
   }

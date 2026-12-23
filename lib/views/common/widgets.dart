@@ -10,10 +10,12 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/remote/remote_widgets.dart';
 import 'package:THLRedLook/views/drama/drama_cover_view.dart';
+import 'app_toast.dart';
 
 export 'package:THLRedLook/views/drama/cached_cover_image.dart';
 export 'package:THLRedLook/views/drama/drama_backdrop.dart';
 export 'package:THLRedLook/views/drama/drama_cover_view.dart';
+export 'app_toast.dart';
 export 'mouse_horizontal_scroll.dart';
 
 Future<void> saveUserChange(
@@ -24,14 +26,9 @@ Future<void> saveUserChange(
     await action();
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is HongguoAccountFailure
-                ? error.message
-                : '未能保存，请检查存储空间和权限后重试。',
-          ),
-        ),
+      AppToast.error(
+        context,
+        error is HongguoAccountFailure ? error.message : '未能保存，请检查存储空间和权限后重试。',
       );
     }
   }

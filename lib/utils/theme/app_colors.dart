@@ -8,16 +8,22 @@ abstract final class AppColors {
   // ==========================================
   /// 品牌主色（纯正赤红）
   static const Color hongguoRed = Color(0xFFF50F23);
+
   /// 品牌高亮/悬停浅红
   static const Color hongguoRedLight = Color(0xFFFF3647);
+
   /// 品牌深色/按下态深红
   static const Color hongguoRedDark = Color(0xFFE30B1E);
+
   /// 品牌辅助暗赤红（渐变收口高光）
   static const Color hongguoOrange = Color(0xFFC9081A);
+
   /// 暖金皇冠/精选角标
   static const Color hongguoGold = Color(0xFFFFC028);
+
   /// 琥珀金高光
   static const Color hongguoAmber = Color(0xFFFF9800);
+
   /// 极光蓝辅助色
   static const Color hongguoCyan = Color(0xFF00E5FF);
 
@@ -47,18 +53,25 @@ abstract final class AppColors {
   // ==========================================
   /// 深色纯正中性黑曜石背景
   static const Color darkBackground = Color(0xFF0B0B0D);
+
   /// 深色主面板/导航底色（中性炭黑）
   static const Color darkSurface = Color(0xFF131316);
+
   /// 深色卡片/条目表面（中性石墨灰）
   static const Color darkCard = Color(0xFF1B1B1F);
+
   /// 深色悬浮/弹窗表面
   static const Color darkSurfaceHigh = Color(0xFF222227);
+
   /// 深色抬升表面
   static const Color darkSurfaceElevated = Color(0xFF222227);
+
   /// 深色高亮微卡片
   static const Color darkSurfaceHighest = Color(0xFF2B2B31);
+
   /// 深色描边与分隔线
   static const Color darkBorder = Color(0xFF2E2E34);
+
   /// 深色弱化边框
   static const Color darkBorderSubtle = Color(0xFF222226);
 
@@ -67,16 +80,22 @@ abstract final class AppColors {
   // ==========================================
   /// 浅色纯净月耀云银背景
   static const Color lightBackground = Color(0xFFF4F4F5);
+
   /// 浅色白底表面
   static const Color lightSurface = Color(0xFFFFFFFF);
+
   /// 浅色卡片
   static const Color lightCard = Color(0xFFFFFFFF);
+
   /// 浅色次级面板
   static const Color lightSurfaceHigh = Color(0xFFEAEAEF);
+
   /// 浅色高亮小部件
   static const Color lightSurfaceHighest = Color(0xFFE0E0E6);
+
   /// 浅色细边框
   static const Color lightBorder = Color(0xFFD4D4DB);
+
   /// 浅色弱化线条
   static const Color lightBorderSubtle = Color(0xFFE4E4EA);
 
@@ -85,20 +104,28 @@ abstract final class AppColors {
   // ==========================================
   /// 深色主标题
   static const Color textPrimaryDark = Color(0xFFF5F5F7);
+
   /// 深色次级说明
   static const Color textSecondaryDark = Color(0xFFA1A1AA);
+
   /// 深色占位符/弱化文本
   static const Color textTertiaryDark = Color(0xFF6B6B73);
+
   /// 默认主文本（深色环境纯白）
   static const Color textPrimary = textPrimaryDark;
+
   /// 默认次级文本
   static const Color textSecondary = textSecondaryDark;
+
   /// 默认弱化文本
   static const Color textTertiary = textTertiaryDark;
+
   /// 浅色主标题
   static const Color textPrimaryLight = Color(0xFF121215);
+
   /// 浅色次级说明
   static const Color textSecondaryLight = Color(0xFF52525B);
+
   /// 浅色弱化文本
   static const Color textTertiaryLight = Color(0xFF8B8B96);
 
@@ -107,52 +134,76 @@ abstract final class AppColors {
   // ==========================================
   /// 播放器环境黑场
   static const Color playerSceneDark = Color(0xFF07090E);
+
   /// 播放器容器底色
   static const Color playerSurface = Color(0xFF0D121C);
+
   /// 顶部微暗遮罩渐变起止
   static const Color playerMaskTop = Color(0xAA000000);
+
   /// 底部深黑遮罩渐变起止
   static const Color playerMaskBottom = Color(0xE6000000);
+
   /// 半透明控制层毛玻璃底色
   static const Color playerControlsOverlay = Color(0x5C000000);
+
   /// 顶部/底部半透明胶囊按钮底色
   static const Color playerPillButton = Color(0x4D000000);
+
   /// 播放器覆盖按钮背景色
   static const Color playerOverlayButton = playerPillButton;
+
   /// 播放器进度条底槽颜色
   static const Color playerProgressInactive = Color(0x3DFFFFFF);
+
   /// 播放器缓存进度颜色
   static const Color playerProgressBuffered = Color(0x66FFFFFF);
+
   /// 播放器激活高亮颜色（品牌赤红）
   static const Color playerProgressActive = Color(0xFFF50F23);
+
   /// 弹幕开关激活背景
   static const Color danmakuActiveBg = Color(0xFFF50F23);
+
   /// 播放器手势 HUD 卡片半透明背景
   static const Color playerGestureHudBackground = Color(0xCC000000);
+
   /// 播放器手势 HUD 卡片边框微光
   static const Color playerGestureHudBorder = Color(0x1FFFFFFF);
+
   /// 播放器手势 HUD 阴影色彩
   static const Color playerGestureHudShadow = Color(0x73000000);
+
   /// 播放器手势 HUD 进度条底槽颜色
   static const Color playerGestureHudTrack = Color(0x3DFFFFFF);
+
   /// 播放器手势 HUD 进度高亮色（琥珀金/活力橙）
   static const Color playerGestureHudHighlight = Color(0xFFFF9800);
+
   /// 播放器手势 HUD 次级说明文本
   static const Color playerGestureHudTextSecondary = Color(0xB3FFFFFF);
+
   /// 播放器中央主播放按钮毛玻璃深色背景
   static const Color playerCenterMainBg = Color(0x73000000);
+
   /// 播放器中央主播放按钮悬停/高光背景 (融入微弱暖红微光)
   static const Color playerCenterMainBgHover = Color(0x8A1A0B0E);
+
   /// 播放器中央主播放按钮高光微白边框
   static const Color playerCenterMainBorder = Color(0x40FFFFFF);
+
   /// 播放器中央主播放按钮悬停边框
   static const Color playerCenterMainBorderHover = Color(0x8CFFFFFF);
+
   /// 播放器中央切集按钮毛玻璃背景
   static const Color playerCenterSkipBg = Color(0x4D000000);
+
   /// 播放器中央切集按钮悬停背景
   static const Color playerCenterSkipBgHover = Color(0x6E000000);
+
   /// 播放器中央切集按钮边框
   static const Color playerCenterSkipBorder = Color(0x26FFFFFF);
+
   /// 播放器中央切集按钮悬停边框
   static const Color playerCenterSkipBorderHover = Color(0x66FFFFFF);
 
@@ -185,16 +236,22 @@ abstract final class AppColors {
   // ==========================================
   /// 选中的微高亮卡片背景 (品牌红 12% 透明)
   static const Color accentSubtle12 = Color(0x1FF50F23);
+
   /// 微弱品牌红背景 (品牌红 8% 透明)
   static const Color accentSubtle08 = Color(0x14F50F23);
+
   /// 边框微弱品牌红 (品牌红 40% 透明)
   static const Color accentBorder40 = Color(0x66F50F23);
+
   /// 滑块激活轨道弱红 (品牌红 35% 透明)
   static const Color accentTrack35 = Color(0x59F50F23);
+
   /// 成功态轻量浅绿背景 (成功绿 15% 透明)
   static const Color successSubtle15 = Color(0x2600C853);
+
   /// 深色微卡片半透底 (深色最高表面 70% 透明)
   static const Color darkSurfaceHighest70 = Color(0xB32B2B31);
+
   /// 轻量遮罩纯黑半透底 (纯黑 20% 透明)
   static const Color blackSubtle20 = Color(0x33000000);
 
@@ -279,6 +336,13 @@ abstract final class AppColors {
   static const Color shadowPrimaryGlow = Color(0x59F50F23);
   static const Color shadowSoftCard = Color(0x52000000);
   static const Color shadowPillGlow = Color(0x3DF50F23);
+  static const Color toastBackgroundDark = Color(0xFF241216);
+  static const Color toastBorderDark = Color(0x7AF50F23);
+  static const Color toastBackgroundLight = Color(0xFFFFF5F6);
+  static const Color toastBorderLight = Color(0x66E30B1E);
+  static const Color toastBadgeBgDark = Color(0x2BF50F23);
+  static const Color toastBadgeBgLight = Color(0x1AE30B1E);
+  static const Color toastErrorBackground = Color(0xFFC9081A);
 
   // ==========================================
   // 13. 辅助透明度工厂函数（杜绝业务层硬编码）
