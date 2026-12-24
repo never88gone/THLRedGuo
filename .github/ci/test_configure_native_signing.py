@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -126,6 +127,34 @@ class NativeSigningTests(unittest.TestCase):
                     signing.clean_template('flutter'),
                 )
         signing.verify_clean_targets('flutter', root=workspace)
+
+    def test_local_source_uses_local_script_hash_and_rejects_ci(self):
+        local_source = self.root / 'assets' / 'sources' / 'hongguo.js'
+        local_source.parent.mkdir(parents=True, exist_ok=True)
+        script_bytes = (b'const meta = { id: "hongguo" };\n' + b'x' * 1200)
+        local_source.write_bytes(script_bytes)
+        expected_hash = hashlib.sha256(script_bytes).hexdigest()
+        self.assertNotEqual(expected_hash, self.checksum)
+
+        with patch.dict(os.environ, {'HONGGUO_SIGNING_CONFIG': self.config_json}, clear=True):
+            self.assertTrue(
+                signing.inject_targets(
+                    'all', root=self.root, pin_file=self.pin, require=True, local_source=True
+                )
+            )
+            dart_text = signing.target_path('flutter', root=self.root).read_text(encoding='utf-8')
+            swift_text = signing.target_path('tvos', root=self.root).read_text(encoding='utf-8')
+            self.assertIn(f"pinnedSourceSha256 = '{expected_hash}'", dart_text)
+            self.assertIn(f'"{expected_hash}"', swift_text)
+
+        with patch.dict(os.environ, {'CI': 'true', 'HONGGUO_SIGNING_CONFIG': self.config_json}, clear=True):
+            with self.assertRaises(ValueError):
+                signing.inject_targets(
+                    'flutter', root=self.root, pin_file=self.pin, require=True, local_source=True
+                )
+
+        signing.restore_targets('all', root=self.root)
+        signing.verify_clean_targets('all', root=self.root)
 
 
 if __name__ == '__main__':
