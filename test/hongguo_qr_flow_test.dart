@@ -462,17 +462,35 @@ void main() {
             ],
           });
         }
-        expect(uri.path, '/reading/bookapi/multi-detail/v1/');
-        expect(uri.queryParameters['book_id'], '7688558312157088793');
+        if (uri.path == '/reading/bookapi/multi-detail/v1/') {
+          expect(uri.queryParameters['book_id'], '7688558312157088793');
+          return _Reply({
+            'code': 0,
+            'data': [
+              {
+                'book_id': '7688558312157088793',
+                'book_name': '合成剧详情',
+                'episode_cnt': 120,
+              },
+            ],
+          });
+        }
+        expect(uri.path, '/novel/player/multi_video_detail/v1/');
+        expect(
+          headers.value('synthetic-body'),
+          contains('7688558312157088793'),
+        );
         return _Reply({
           'code': 0,
-          'data': [
-            {
-              'book_id': '7688558312157088793',
-              'book_name': '合成剧详情',
-              'episode_cnt': 120,
+          'data': {
+            '7688558312157088793': {
+              'video_data': {
+                'series_id': '7688558312157088793',
+                'series_title': '合成剧详情',
+                'episode_cnt': 120,
+              },
             },
-          ],
+          },
         });
       }),
     );
@@ -717,7 +735,8 @@ void main() {
       },
       createHttpClient: (_) => _Client((uri, headers) {
         expect(headers.value('Cookie'), 'sessionid=synthetic-social');
-        if (uri.path == '/novel/player/video_detail/v1/') {
+        if (uri.path == '/novel/player/video_detail/v1/' ||
+            uri.path == '/novel/player/multi_video_detail/v1/') {
           final body = jsonDecode(headers.value('synthetic-body')!) as Map;
           expect(body['series_id'], drama.cleanSourceId);
           return _Reply({
@@ -1406,7 +1425,8 @@ void main() {
             },
           });
         }
-        if (uri.path.contains('/video_detail/')) {
+        if (uri.path.contains('/video_detail/') ||
+            uri.path.contains('/multi_video_detail/')) {
           final body = jsonDecode(headers.value('synthetic-body')!) as Map;
           if (body['series_id'] == '7688558312157099003') {
             return _Reply({
@@ -1439,81 +1459,85 @@ void main() {
     );
   });
 
-  test('LocalStore.refreshDrama 自动回补 HongguoAccountLibrary 中的追剧与历史占位记录', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final session = HongguoAccountSession();
-    await session.bindProfile('synthetic-library-sync');
-    final cookies = HongguoAccountCookies()
-      ..merge(Uri.parse('https://hongguoduanju.com/'), [
-        'sessionid=synthetic-library-sync; Path=/; Secure',
-      ]);
-    await session.accept(cookies, {
-      'id': '123',
-      'nickname': '测试',
-    }, expectedRevision: session.revision);
-    final service = HongguoAccountService(session: session);
-    final library = HongguoAccountLibrary(service: service);
-    addTearDown(() {
-      library.dispose();
-    });
-    final store = LocalStore(prefs, accountLibrary: library);
+  test(
+    'LocalStore.refreshDrama 自动回补 HongguoAccountLibrary 中的追剧与历史占位记录',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final session = HongguoAccountSession();
+      await session.bindProfile('synthetic-library-sync');
+      final cookies = HongguoAccountCookies()
+        ..merge(Uri.parse('https://hongguoduanju.com/'), [
+          'sessionid=synthetic-library-sync; Path=/; Secure',
+        ]);
+      await session.accept(cookies, {
+        'id': '123',
+        'nickname': '测试',
+      }, expectedRevision: session.revision);
+      final service = HongguoAccountService(session: session);
+      final library = HongguoAccountLibrary(service: service);
+      addTearDown(() {
+        library.dispose();
+      });
+      final store = LocalStore(prefs, accountLibrary: library);
 
-    await HttpOverrides.runZoned(
-      () async {
-        final initial = await library.load(false, refresh: true);
-        expect(initial.single.drama.title, '剧集7688558312157099009');
-        expect(initial.single.drama.episodes, 0);
-        expect(initial.single.drama.cover, isEmpty);
+      await HttpOverrides.runZoned(
+        () async {
+          final initial = await library.load(false, refresh: true);
+          expect(initial.single.drama.title, '剧集7688558312157099009');
+          expect(initial.single.drama.episodes, 0);
+          expect(initial.single.drama.cover, isEmpty);
 
-        const fresh = Drama(
-          id: 'hongguo:7688558312157099009',
-          source: 'hongguo',
-          sourceId: '7688558312157099009',
-          title: '详情回补完整剧名',
-          cover: 'https://example.test/fresh_cover.jpg',
-          episodes: 99,
-        );
-        await store.refreshDrama(fresh);
-
-        final updated = library.entries(false);
-        expect(updated.single.drama.title, '详情回补完整剧名');
-        expect(updated.single.drama.episodes, 99);
-        expect(updated.single.drama.cover, 'https://example.test/fresh_cover.jpg');
-
-        // 验证反向 merge 不会被占位名称退化覆盖
-        final kept = updated.single.drama.merge(
-          const Drama(
+          const fresh = Drama(
             id: 'hongguo:7688558312157099009',
             source: 'hongguo',
-            title: '剧集7688558312157099009',
-          ),
-        );
-        expect(kept.title, '详情回补完整剧名');
-      },
-      createHttpClient: (_) => _Client((uri, _) {
-        if (uri.path.contains('/bookshelf/')) {
-          return _Reply({
-            'code': 0,
-            'data': {
-              'video_shelf_info': [
-                {
-                  'series_id': '7688558312157099009',
-                  'book_type': 2,
-                  'collect_time': 1700000000,
-                },
-              ],
-            },
-          });
-        }
-        return _Reply({'code': 0, 'data': null});
-      }),
-    );
-  });
+            sourceId: '7688558312157099009',
+            title: '详情回补完整剧名',
+            cover: 'https://example.test/fresh_cover.jpg',
+            episodes: 99,
+          );
+          await store.refreshDrama(fresh);
 
-  testWidgets('CachedCoverImage 当无封面 URL 且未出错时显示安静占位而非重试海报按钮', (
-    tester,
-  ) async {
+          final updated = library.entries(false);
+          expect(updated.single.drama.title, '详情回补完整剧名');
+          expect(updated.single.drama.episodes, 99);
+          expect(
+            updated.single.drama.cover,
+            'https://example.test/fresh_cover.jpg',
+          );
+
+          // 验证反向 merge 不会被占位名称退化覆盖
+          final kept = updated.single.drama.merge(
+            const Drama(
+              id: 'hongguo:7688558312157099009',
+              source: 'hongguo',
+              title: '剧集7688558312157099009',
+            ),
+          );
+          expect(kept.title, '详情回补完整剧名');
+        },
+        createHttpClient: (_) => _Client((uri, _) {
+          if (uri.path.contains('/bookshelf/')) {
+            return _Reply({
+              'code': 0,
+              'data': {
+                'video_shelf_info': [
+                  {
+                    'series_id': '7688558312157099009',
+                    'book_type': 2,
+                    'collect_time': 1700000000,
+                  },
+                ],
+              },
+            });
+          }
+          return _Reply({'code': 0, 'data': null});
+        }),
+      );
+    },
+  );
+
+  testWidgets('CachedCoverImage 当无封面 URL 且未出错时显示安静占位而非重试海报按钮', (tester) async {
     final repo = _EmptyCoverRepo();
     await tester.pumpWidget(
       MaterialApp(

@@ -40,7 +40,9 @@ class SourceDiagnosticAnalyzer {
     }
     if (uri.host.endsWith('.fqnovel.com') || uri.host == 'reading.snssdk.com') {
       if (uri.path.contains('/video_detail/') ||
-          uri.path.contains('/multi_video_detail/')) {
+          uri.path.contains('/multi_video_detail/') ||
+          uri.path.contains('/directory/all_items/') ||
+          uri.path.contains('/multi-detail/')) {
         return '详情';
       }
       if (uri.path.contains('/video_model/') ||

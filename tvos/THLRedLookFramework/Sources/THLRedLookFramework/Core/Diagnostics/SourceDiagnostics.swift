@@ -144,7 +144,7 @@ public final class SourceDiagnostics: ObservableObject {
             }
         }
         if host.hasSuffix(".fqnovel.com") || host == "reading.snssdk.com" {
-            if url.path.contains("/video_detail/") || url.path.contains("/multi_video_detail/") { return "详情" }
+            if url.path.contains("/video_detail/") || url.path.contains("/multi_video_detail/") || url.path.contains("/directory/all_items/") || url.path.contains("/multi-detail/") { return "详情" }
             if url.path.contains("/video_model/") || url.path.contains("/multi_video_model/") { return "播放解析" }
             if url.path.hasPrefix("/novel/commentapi/comment/list/") { return "弹幕" }
         }

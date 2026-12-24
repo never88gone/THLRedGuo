@@ -51,8 +51,12 @@ final class PlaybackTests: XCTestCase {
 
     func testBatchVideoDiagnostics() throws {
         let detail = try XCTUnwrap(URL(string: "https://reading.snssdk.com/novel/player/multi_video_detail/v1/"))
+        let directory = try XCTUnwrap(URL(string: "https://reading.snssdk.com/reading/bookapi/directory/all_items/v"))
+        let multiDetail = try XCTUnwrap(URL(string: "https://reading.snssdk.com/reading/bookapi/multi-detail/v1/"))
         let playback = try XCTUnwrap(URL(string: "https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v"))
         XCTAssertEqual(SourceDiagnostics.stage(for: detail), "详情")
+        XCTAssertEqual(SourceDiagnostics.stage(for: directory), "详情")
+        XCTAssertEqual(SourceDiagnostics.stage(for: multiDetail), "详情")
         XCTAssertEqual(SourceDiagnostics.stage(for: playback), "播放解析")
     }
 

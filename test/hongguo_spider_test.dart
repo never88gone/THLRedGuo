@@ -235,10 +235,26 @@ void main() {
                       'cell_selector': {
                         'outer_row': {
                           'items': [
-                            {'selector_item_id': 'all', 'show_name': '全部', 'is_selected': true},
-                            {'selector_item_id': 'playlet', 'show_name': '真人剧', 'is_selected': false},
-                            {'selector_item_id': 'motion_comic', 'show_name': '漫剧', 'is_selected': false},
-                            {'selector_item_id': 'ai_playlet', 'show_name': 'AI剧', 'is_selected': false},
+                            {
+                              'selector_item_id': 'all',
+                              'show_name': '全部',
+                              'is_selected': true,
+                            },
+                            {
+                              'selector_item_id': 'playlet',
+                              'show_name': '真人剧',
+                              'is_selected': false,
+                            },
+                            {
+                              'selector_item_id': 'motion_comic',
+                              'show_name': '漫剧',
+                              'is_selected': false,
+                            },
+                            {
+                              'selector_item_id': 'ai_playlet',
+                              'show_name': 'AI剧',
+                              'is_selected': false,
+                            },
                           ],
                         },
                       },
@@ -301,10 +317,26 @@ void main() {
                         'cell_selector': {
                           'outer_row': {
                             'items': [
-                              {'selector_item_id': 'all', 'show_name': '全部', 'is_selected': true},
-                              {'selector_item_id': 'playlet', 'show_name': '真人剧', 'is_selected': false},
-                              {'selector_item_id': 'motion_comic', 'show_name': '漫剧', 'is_selected': false},
-                              {'selector_item_id': 'ai_playlet', 'show_name': 'AI剧', 'is_selected': false},
+                              {
+                                'selector_item_id': 'all',
+                                'show_name': '全部',
+                                'is_selected': true,
+                              },
+                              {
+                                'selector_item_id': 'playlet',
+                                'show_name': '真人剧',
+                                'is_selected': false,
+                              },
+                              {
+                                'selector_item_id': 'motion_comic',
+                                'show_name': '漫剧',
+                                'is_selected': false,
+                              },
+                              {
+                                'selector_item_id': 'ai_playlet',
+                                'show_name': 'AI剧',
+                                'is_selected': false,
+                              },
                             ],
                           },
                         },
@@ -368,7 +400,8 @@ void main() {
         if (request.url.path == '/service/2/device_register/') {
           return registration();
         }
-        if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+        if (request.url.path == '/novel/player/multi_video_detail/v1/' ||
+            request.url.path == '/reading/bookapi/directory/all_items/v') {
           return http.Response('', 200);
         }
         expect(request.url.path, '/novel/player/video_detail/v1/');
@@ -490,9 +523,340 @@ void main() {
       expect(paths, [
         '/novel/player/multi_video_detail/v1/',
         '/reading/bookapi/video_tab/multi_video_model/v',
+        '/reading/bookapi/video_tab/multi_video_model/v',
+        '/reading/bookapi/video_tab/multi_video_model/v',
+        '/reading/bookapi/video_tab/multi_video_model/v',
+        '/reading/bookapi/video_tab/multi_video_model/v',
         '/novel/player/multi_video_model/v1/',
         '/novel/player/video_model/v1/',
       ]);
+    });
+
+    test(
+      '5b. 空正文切换老签名 multi_video_detail 并缓存，全空降级 directory/all_items/v 且保留非空拒绝',
+      () async {
+        http.Response jsonReply(Object? body) => http.Response(
+          jsonEncode(body),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+        final firstCalls = <String?>[];
+        final cacheClient = MockClient((request) async {
+          if (request.url.path == '/service/2/device_register/') {
+            return registration();
+          }
+          if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+            final medusa = request.headers['x-medusa'];
+            firstCalls.add(medusa);
+            if (medusa == 'synthetic-signature') {
+              return http.Response('', 200);
+            }
+            expect(medusa, isNotNull);
+            expect(medusa, isNotEmpty);
+            final body = jsonDecode(request.body) as Map;
+            final seriesId = body['series_id'] as String;
+            return jsonReply({
+              'data': {
+                seriesId: {
+                  'video_data': {
+                    'series_id_str': seriesId,
+                    'series_title': seriesId == '7683364678067555301'
+                        ? '老签名恢复剧'
+                        : '缓存命中老签名剧',
+                    'episode_cnt': 1,
+                    'video_list': [
+                      {'vid': '${seriesId.substring(0, 17)}11'},
+                    ],
+                  },
+                },
+              },
+            });
+          }
+          return http.Response('', 404);
+        });
+        final cacheRuntime = CatPawJsRuntime(cacheClient);
+        addTearDown(cacheRuntime.dispose);
+        addTearDown(cacheClient.close);
+        await cacheRuntime.init(hongguoScript);
+
+        final detail1 = await cacheRuntime.detail('7683364678067555301');
+        final detail2 = await cacheRuntime.detail('7683364678067555302');
+        expect(detail1.vod['vod_name'], '老签名恢复剧');
+        expect(detail2.vod['vod_name'], '缓存命中老签名剧');
+        expect(firstCalls.length, 3);
+        expect(firstCalls[0], 'synthetic-signature');
+        expect(firstCalls[1], isNot('synthetic-signature'));
+        expect(firstCalls[2], isNot('synthetic-signature'));
+
+        final dirPaths = <String>[];
+        final dirClient = MockClient((request) async {
+          if (request.url.path == '/service/2/device_register/') {
+            return registration();
+          }
+          dirPaths.add(request.url.path);
+          if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+            return http.Response('', 200);
+          }
+          if (request.url.path == '/reading/bookapi/directory/all_items/v') {
+            expect(request.method, 'GET');
+            expect(
+              request.url.queryParameters['book_id'],
+              '7683364678067555303',
+            );
+            expect(request.url.queryParameters['book_type'], '2');
+            return jsonReply({
+              'code': 0,
+              'data': {
+                'book_info': {
+                  'book_id': '7683364678067555303',
+                  'book_name': '目录接口恢复剧',
+                  'thumb_url': 'https://p3.example.com/dir_cover.jpg',
+                  'abstract': '目录标准化简介',
+                  'serial_count': '2',
+                },
+                'item_data_list': [
+                  {'item_id': '7683364678067555331', 'title': '第1集'},
+                  {'item_id': '7683364678067555332', 'title': '第2集'},
+                ],
+              },
+            });
+          }
+          return http.Response('', 404);
+        });
+        final dirRuntime = CatPawJsRuntime(dirClient);
+        addTearDown(dirRuntime.dispose);
+        addTearDown(dirClient.close);
+        await dirRuntime.init(hongguoScript);
+
+        final dirDetail = await dirRuntime.detail('7683364678067555303');
+        expect(dirDetail.vod['vod_name'], '目录接口恢复剧');
+        expect(
+          dirDetail.vod['vod_pic'],
+          'https://p3.example.com/dir_cover.jpg',
+        );
+        expect(dirDetail.vod['vod_play_url'], contains('7683364678067555331'));
+        expect(dirDetail.vod['vod_play_url'], contains('7683364678067555332'));
+        expect(dirPaths, [
+          '/novel/player/multi_video_detail/v1/',
+          '/novel/player/multi_video_detail/v1/',
+          '/novel/player/multi_video_detail/v1/',
+          '/novel/player/multi_video_detail/v1/',
+          '/novel/player/multi_video_detail/v1/',
+          '/reading/bookapi/directory/all_items/v',
+        ]);
+
+        final rejectClient = MockClient((request) async {
+          if (request.url.path == '/service/2/device_register/') {
+            return registration();
+          }
+          if (request.url.path == '/novel/player/multi_video_detail/v1/' ||
+              request.url.path == '/reading/bookapi/directory/all_items/v') {
+            return http.Response('', 200);
+          }
+          if (request.url.path == '/novel/player/video_detail/v1/') {
+            return jsonReply({'Code': 110001, 'Message': '未知异常'});
+          }
+          return http.Response('', 404);
+        });
+        final rejectRuntime = CatPawJsRuntime(rejectClient);
+        addTearDown(rejectRuntime.dispose);
+        addTearDown(rejectClient.close);
+        await rejectRuntime.init(hongguoScript);
+
+        await expectLater(
+          rejectRuntime.detail('7683364678067555304'),
+          throwsA(isA<CatPawSourceFailure>()),
+        );
+
+        final singleRejectedPaths = <String>[];
+        final singleRejectClient = MockClient((request) async {
+          if (request.url.path == '/service/2/device_register/') {
+            return registration();
+          }
+          singleRejectedPaths.add('${request.url.host}${request.url.path}');
+          if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+            final body = jsonDecode(request.body) as Map;
+            final seriesId = body['series_id'] as String;
+            if (request.headers['x-medusa'] == 'synthetic-signature') {
+              return http.Response('', 200);
+            }
+            if (seriesId == '7683364678067555306') {
+              return jsonReply({'code': 101000, 'message': '数据异常'});
+            }
+            return jsonReply({
+              'data': {
+                seriesId: {
+                  'video_data': {
+                    'series_id_str': seriesId,
+                    'series_title': '主线正常剧',
+                    'episode_cnt': 1,
+                    'video_list': [
+                      {'vid': '7683364678067555391'},
+                    ],
+                  },
+                },
+              },
+            });
+          }
+          if (request.url.path == '/reading/bookapi/directory/all_items/v') {
+            return jsonReply({
+              'code': 0,
+              'data': {
+                'book_info': {
+                  'book_id': '7683364678067555306',
+                  'book_name': '单剧101000目录救回剧',
+                  'thumb_url': 'https://p3.example.com/sub_dir.jpg',
+                  'abstract': '待上线目录数据',
+                  'serial_count': '0',
+                },
+                'item_data_list': [],
+              },
+            });
+          }
+          return http.Response('', 404);
+        });
+        final singleRejectRuntime = CatPawJsRuntime(singleRejectClient);
+        addTearDown(singleRejectRuntime.dispose);
+        addTearDown(singleRejectClient.close);
+        await singleRejectRuntime.init(hongguoScript);
+
+        final normalFirst = await singleRejectRuntime.detail(
+          '7683364678067555305',
+        );
+        expect(normalFirst.vod['vod_name'], '主线正常剧');
+        final subFallback = await singleRejectRuntime.detail(
+          '7683364678067555306',
+        );
+        expect(subFallback.vod['vod_name'], '单剧101000目录救回剧');
+        expect(subFallback.vod['vod_release_status'], 'upcoming');
+        final normalAfter = await singleRejectRuntime.detail(
+          '7683364678067555307',
+        );
+        expect(normalAfter.vod['vod_name'], '主线正常剧');
+        expect(singleRejectedPaths, [
+          'reading.snssdk.com/novel/player/multi_video_detail/v1/',
+          'reading.snssdk.com/novel/player/multi_video_detail/v1/',
+          'reading.snssdk.com/novel/player/multi_video_detail/v1/',
+          'reading.snssdk.com/reading/bookapi/directory/all_items/v',
+          'reading.snssdk.com/novel/player/multi_video_detail/v1/',
+        ]);
+      },
+    );
+
+    test('6b. video_tab 取流优先移除 x-medusa 并跨域名重试，全空后才携带 x-medusa', () async {
+      const series = '7683364678067555400';
+      const video = '7683364678067555401';
+      http.Response jsonReply(Object? body) => http.Response(
+        jsonEncode(body),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+
+      http.Response detailResponse() => jsonReply({
+        'data': {
+          series: {
+            'video_data': {
+              'series_id_str': series,
+              'series_title': '取流头校验剧',
+              'content_type': 1,
+              'video_list': [
+                {'vid': video},
+              ],
+            },
+          },
+        },
+      });
+
+      http.Response modelResponse(String mediaUrl) => jsonReply({
+        'code': 0,
+        'data': {
+          'video_model_data': {
+            video: {
+              'video_model': jsonEncode({
+                'video_list': {
+                  'main': {
+                    'main_url': base64Encode(utf8.encode(mediaUrl)),
+                    'codec_type': 'h264',
+                    'definition': '1080p',
+                  },
+                },
+              }),
+            },
+          },
+        },
+      });
+
+      final directHeaders = <bool>[];
+      final directClient = MockClient((request) async {
+        if (request.url.host == 'fixture.qznovelvod.com') {
+          return http.Response('', 200, headers: {'content-type': 'video/mp4'});
+        }
+        if (request.url.path == '/service/2/device_register/') {
+          return registration();
+        }
+        if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+          return detailResponse();
+        }
+        if (request.url.path ==
+            '/reading/bookapi/video_tab/multi_video_model/v') {
+          directHeaders.add(request.headers.containsKey('x-medusa'));
+          return modelResponse('https://fixture.qznovelvod.com/no-medusa.mp4');
+        }
+        return http.Response('', 404);
+      });
+      final directRuntime = CatPawJsRuntime(directClient);
+      addTearDown(directRuntime.dispose);
+      addTearDown(directClient.close);
+      await directRuntime.init(hongguoScript);
+      await directRuntime.detail(series);
+      final directPlay = await directRuntime.play('', '${series}_$video');
+      expect(directHeaders, [false]);
+      expect(directPlay.errorCode, isEmpty);
+      expect(directPlay.url, 'https://fixture.qznovelvod.com/no-medusa.mp4');
+
+      final retryLog = <({String host, String? medusa})>[];
+      final retryClient = MockClient((request) async {
+        if (request.url.host == 'fixture.qznovelvod.com') {
+          return http.Response('', 200, headers: {'content-type': 'video/mp4'});
+        }
+        if (request.url.path == '/service/2/device_register/') {
+          return registration();
+        }
+        if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+          return detailResponse();
+        }
+        if (request.url.path ==
+            '/reading/bookapi/video_tab/multi_video_model/v') {
+          retryLog.add((
+            host: request.url.host,
+            medusa: request.headers['x-medusa'],
+          ));
+          if (retryLog.length <= 4) {
+            expect(request.headers.containsKey('x-medusa'), isFalse);
+            return http.Response('', 200);
+          }
+          expect(request.headers['x-medusa'], 'synthetic-signature');
+          return modelResponse(
+            'https://fixture.qznovelvod.com/with-medusa.mp4',
+          );
+        }
+        return http.Response('', 404);
+      });
+      final retryRuntime = CatPawJsRuntime(retryClient);
+      addTearDown(retryRuntime.dispose);
+      addTearDown(retryClient.close);
+      await retryRuntime.init(hongguoScript);
+      await retryRuntime.detail(series);
+      final retryPlay = await retryRuntime.play('', '${series}_$video');
+      expect(retryPlay.url, 'https://fixture.qznovelvod.com/with-medusa.mp4');
+      expect(retryLog.length, 5);
+      expect(retryLog.take(4).map((e) => e.host).toList(), [
+        'reading.snssdk.com',
+        'api5-normal-sinfonlineb.fqnovel.com',
+        'api5-normal-sinfonlinea.fqnovel.com',
+        'api5-normal.fqnovel.com',
+      ]);
+      expect(retryLog[4].medusa, 'synthetic-signature');
     });
     test('详情业务拒绝不会切换接口或重复请求', () async {
       var calls = 0;
@@ -533,10 +897,16 @@ void main() {
         }
         modelRequests++;
         expect(request.method, 'GET');
-        expect(request.url.path, '/reading/bookapi/video_tab/multi_video_model/v');
+        expect(
+          request.url.path,
+          '/reading/bookapi/video_tab/multi_video_model/v',
+        );
         expect(request.url.queryParameters['video_id'], '7345678901234568001');
         expect(request.url.queryParameters['video_platform'], '1024');
-        expect(request.url.queryParameters['need_all_video_definition'], 'true');
+        expect(
+          request.url.queryParameters['need_all_video_definition'],
+          'true',
+        );
         expect(request.body, isEmpty);
         final model = {
           'video_list': {
