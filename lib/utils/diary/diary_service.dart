@@ -192,9 +192,8 @@ class DiaryService {
                                 _DiagBadge(label: '引擎', value: diag.playerEngine),
                                 _DiagBadge(
                                   label: '解码',
-                                  value:
-                                      '${diag.decoderName} (${diag.isHardwareAccelerated ? "硬解生效" : "软解"})',
-                                  highlight: diag.isHardwareAccelerated,
+                                  value: diag.decoderSummary,
+                                  highlight: diag.isHardwareAccelerated == true,
                                 ),
                                 _DiagBadge(
                                   label: '画面',

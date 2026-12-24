@@ -165,39 +165,32 @@ class SourceDiagnosticRunner extends ChangeNotifier {
       }
 
       // 5. 播放流解析探针测试
-      if (detailResult != null && sampleVodId.isNotEmpty) {
-        final playUrl = detailResult.vod['vod_play_url']?.toString() ?? '';
-        // 尝试提取第一集的播放标识
-        final parts = playUrl.split('#');
-        if (parts.isNotEmpty) {
-          final firstEpisode = parts.first;
-          final segs = firstEpisode.split(r'$');
-          final episodeId = segs.length > 1 ? segs[1] : segs[0];
-          if (episodeId.isNotEmpty) {
-            currentStage = '播放流媒体解析探针';
-            stopwatch.reset();
-            stopwatch.start();
-            final playResult = await runtime.play('play', episodeId);
-            if (playResult.url.isEmpty) {
-              throw CatPawSourceFailure.playback(
-                playResult.errorCode.isEmpty
-                    ? 'NO_STREAM_URL'
-                    : playResult.errorCode,
-              );
-            }
-            successCount++;
-            recorder.add(
-              SourceDiagnosticEntry(
-                at: DateTime.now().toUtc(),
-                context: context,
-                stage: currentStage,
-                elapsedMs: stopwatch.elapsedMilliseconds,
-                count: 1,
-              ),
-            );
-          }
-        }
+      currentStage = '播放流媒体解析探针';
+      stopwatch.reset();
+      final playUrl = detailResult?.vod['vod_play_url']?.toString() ?? '';
+      final firstEpisode = playUrl.split(r'$$$').first.split('#').first.trim();
+      final episodeId = firstEpisode
+          .substring(firstEpisode.indexOf(r'$') + 1)
+          .trim();
+      if (sampleVodId.isEmpty || episodeId.isEmpty) {
+        throw CatPawSourceFailure.playback('MISSING_EPISODE');
       }
+      final playResult = await runtime.play('play', episodeId);
+      if (playResult.url.trim().isEmpty) {
+        throw CatPawSourceFailure.playback(
+          playResult.errorCode.isEmpty ? 'NO_STREAM_URL' : playResult.errorCode,
+        );
+      }
+      successCount++;
+      recorder.add(
+        SourceDiagnosticEntry(
+          at: DateTime.now().toUtc(),
+          context: context,
+          stage: currentStage,
+          elapsedMs: stopwatch.elapsedMilliseconds,
+          count: 1,
+        ),
+      );
 
       result = '检测完成：脚本、搜索${first.hasMore ? '、分页' : ''}、详情、播放解析通过';
     } catch (error) {

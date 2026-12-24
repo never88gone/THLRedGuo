@@ -180,6 +180,7 @@ class CatPawSourceFailure implements Exception {
       'EMPTY_RESPONSE' => '官方播放接口连接成功，但没有返回播放数据',
       'RESPONSE_NOT_UTF8' => '官方播放接口返回了无法解码的数据',
       'GUEST_REGISTRATION_FAILED' => '官方访客会话初始化失败，请重试',
+      'SOURCE_CONFIGURATION_MISSING' => '当前数据源缺少播放配置，请导出诊断报告',
       'LOCAL_PROFILE_REQUIRED' ||
       'LOCAL_PROFILE_INVALID' => '数据源签名配置不可用，请更新数据源后重试',
       'LOCAL_PROFILE_UNAVAILABLE' => '本机签名缓存暂不可访问，请稍后重试',
@@ -1045,6 +1046,14 @@ globalThis.__native_save_device = function(json) {
     );
   }
 
+  static String _playbackResultError(dynamic result) {
+    if (result is! Map) return 'NO_STREAM_URL';
+    final url = result['url'];
+    if (url is String && url.trim().isNotEmpty) return '';
+    final code = SourceDiagnostics.safeCode(result['error']);
+    return code.isEmpty ? 'NO_STREAM_URL' : code;
+  }
+
   Future<CatPawPlayResult> play(
     String flag,
     String id, {
@@ -1064,7 +1073,7 @@ globalThis.__native_save_device = function(json) {
       rethrow;
     }
     final map = (res is Map) ? res : {};
-    final url = map['url']?.toString() ?? '';
+    final url = map['url'] is String ? (map['url'] as String).trim() : '';
     final parse = (map['parse'] as num?)?.toInt() ?? 0;
     final contentKey =
         map['decryptionKey']?.toString().trim().toLowerCase() ?? '';
@@ -1091,7 +1100,7 @@ globalThis.__native_save_device = function(json) {
       mediaBytes: (map['mediaBytes'] as num?)?.toInt() ?? 0,
       expiresAt: (map['expiresAt'] as num?)?.toInt() ?? 0,
       danmakuId: map['danmakuId']?.toString() ?? '',
-      errorCode: map['error']?.toString() ?? '',
+      errorCode: _playbackResultError(map),
       quality: (map['quality'] as num?)?.toInt() ?? 0,
       qualities:
           (map['qualities'] is List ? map['qualities'] as List : const [])
@@ -1194,6 +1203,7 @@ globalThis.__native_save_device = function(json) {
     final stopwatch = Stopwatch()..start();
     var queueMs = 0;
     Object? failure;
+    dynamic result;
     Completer<void>? initializationOwner;
     final prevQueue = _evalQueue;
     final queueCompleter = Completer<void>();
@@ -1247,22 +1257,22 @@ globalThis.__native_save_device = function(json) {
           guestSessions.value == null) {
         initializationOwner = guestSessions.beginInitialization();
       }
-      final data = await _runEval(jsCode, timeout, stopwatch, cancellation);
+      result = await _runEval(jsCode, timeout, stopwatch, cancellation);
       if (_officialSource &&
           _activeAccountRevision != HongguoAccountSession.shared.revision) {
         throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
       }
       if (!recoverGuest || !_officialSource || !persistentDeviceSession) {
-        return data;
+        return result;
       }
-      if (!_emptyModelFailure(data)) return data;
+      if (!_emptyModelFailure(result)) return result;
       final session = _injectedDeviceSession;
       await guestSessions.refresh();
       if (cancellation != _cancellation || _isDisposed) {
         throw CatPawSourceFailure.playback('cancelled');
       }
       if (guestSessions.value == null || guestSessions.value == session) {
-        return data;
+        return result;
       }
       diagnostics.add(
         SourceDiagnosticEntry(
@@ -1272,7 +1282,8 @@ globalThis.__native_save_device = function(json) {
           sessionStatus: '载入其他请求已更新的游客会话，保留本地资料和搜索游标',
         ),
       );
-      return await _runEval(jsCode, timeout, stopwatch, cancellation);
+      result = await _runEval(jsCode, timeout, stopwatch, cancellation);
+      return result;
     } catch (error) {
       failure = error;
       rethrow;
@@ -1281,6 +1292,14 @@ globalThis.__native_save_device = function(json) {
         guestSessions.completeInitialization(initializationOwner);
       }
       if (operation.isNotEmpty) {
+        final reportedCode = switch (failure) {
+          CatPawSourceFailure error => SourceDiagnostics.safeCode(error.code),
+          null => operation == '播放取流' ? _playbackResultError(result) : '',
+          _ => SourceDiagnostics.networkCode(failure),
+        };
+        final code = failure != null && reportedCode.isEmpty
+            ? 'JS_EXECUTION'
+            : reportedCode;
         diagnostics.add(
           SourceDiagnosticEntry(
             at: DateTime.now().toUtc(),
@@ -1288,11 +1307,8 @@ globalThis.__native_save_device = function(json) {
             stage: '$operation（排队 ${queueMs}ms）',
             sessionStatus: operation == '播放取流' ? _guestStatus : '',
             elapsedMs: stopwatch.elapsedMilliseconds,
-            errorCode: failure is CatPawSourceFailure
-                ? failure.code
-                : failure == null
-                ? ''
-                : SourceDiagnostics.networkCode(failure),
+            errorCode: code,
+            advice: code.isEmpty ? '' : SourceDiagnostics.adviceForCode(code),
           ),
         );
       }

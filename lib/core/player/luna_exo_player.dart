@@ -1437,10 +1437,14 @@ class LunaExoPlayer implements Player {
     final isStream = native != null;
     final engine = isStream
         ? 'MediaKit (libmpv)'
-        : 'ExoPlayer (AndroidX Media3)';
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.android => 'ExoPlayer (AndroidX Media3)',
+            TargetPlatform.iOS || TargetPlatform.macOS => 'AVPlayer',
+            _ => 'video_player',
+          };
 
     String decoder = '未知';
-    bool hwActive = false;
+    bool? hwActive;
     int? w;
     int? h;
     double? fps;
@@ -1488,12 +1492,14 @@ class LunaExoPlayer implements Player {
     } else if (c != null && c.value.isInitialized) {
       w = c.value.size.width.toInt();
       h = c.value.size.height.toInt();
-      final resolved = resolveAndroidExoCodecDiagnostics(
-        await _queryAndroidMediaCodecDiagnostics(),
-        _decoderMode,
-      );
-      decoder = resolved.decoder;
-      hwActive = resolved.hwActive;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final resolved = resolveAndroidExoCodecDiagnostics(
+          await _queryAndroidMediaCodecDiagnostics(),
+          _decoderMode,
+        );
+        decoder = resolved.decoder;
+        hwActive = resolved.hwActive;
+      }
       if (c.value.buffered.isNotEmpty) {
         final last = c.value.buffered.last.end;
         final pos = c.value.position;

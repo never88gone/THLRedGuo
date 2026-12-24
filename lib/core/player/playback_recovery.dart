@@ -8,13 +8,18 @@ class PlaybackRecovery {
   int _attemptLimit = maxAttempts;
   bool _cacheAttempted = false;
   Duration _retryDelay = Duration.zero;
+  Duration? _previousPosition;
+  Duration _stableProgress = Duration.zero;
   int get attempts => _attempts;
   int get attemptLimit => _attemptLimit;
   bool get cacheAttempted => _cacheAttempted;
   Duration get retryDelay => _retryDelay;
 
   static int attemptLimitFor(String errorCode) {
-    if (errorCode.startsWith('LOCAL_PROFILE_')) return 0;
+    if (errorCode == 'SOURCE_CONFIGURATION_MISSING' ||
+        errorCode.startsWith('LOCAL_PROFILE_')) {
+      return 0;
+    }
     return const {'EMPTY_RESPONSE', 'RESPONSE_NOT_UTF8'}.contains(errorCode)
         ? 2
         : maxAttempts;
@@ -32,10 +37,36 @@ class PlaybackRecovery {
   }
 
   void reset() {
+    interruptProgress();
     _attempts = 0;
     _attemptLimit = maxAttempts;
     _cacheAttempted = false;
     _retryDelay = Duration.zero;
+  }
+
+  void interruptProgress() {
+    _previousPosition = null;
+    _stableProgress = Duration.zero;
+  }
+
+  bool recordPosition(Duration position, {required bool playing}) {
+    if (_attempts == 0) return false;
+    if (!playing) {
+      interruptProgress();
+      return false;
+    }
+    final previous = _previousPosition;
+    _previousPosition = position;
+    if (previous == null) return false;
+    final delta = position - previous;
+    if (delta <= Duration.zero || delta >= const Duration(seconds: 2)) {
+      _stableProgress = Duration.zero;
+      return false;
+    }
+    _stableProgress += delta;
+    if (_stableProgress < const Duration(seconds: 10)) return false;
+    reset();
+    return true;
   }
 
   PlaybackRecoveryAction next(
@@ -44,6 +75,7 @@ class PlaybackRecovery {
     bool decryptedStream = false,
     String errorCode = '',
   }) {
+    interruptProgress();
     _attemptLimit = attemptLimitFor(errorCode);
     if (_attempts >= _attemptLimit) {
       return PlaybackRecoveryAction.stop;

@@ -86,13 +86,16 @@ final class JSDramaParserService {
         successfulPlaybackResolves: Int,
         lastSuccessfulPlaybackAt: TimeInterval?
     ) -> NSError {
-        let trace = httpTrace.snapshot
+        let trace = PlaybackRetryPolicy.isConfigurationError(code) ? HttpTraceHolder().snapshot : httpTrace.snapshot
         let upstream = ["EMPTY_RESPONSE", "RESPONSE_NOT_UTF8"].contains(code) ? diagnostics.entries.last {
             $0.context == diagnosticContext && $0.errorCode == code && $0.stage == "播放解析"
         } : nil
         let category: DiagnosticCategory
         let description: String
-        if code.hasPrefix("LOCAL_PROFILE_") {
+        if code == "SOURCE_CONFIGURATION_MISSING" {
+            category = .configuration
+            description = "当前数据源缺少播放配置，请导出诊断报告并注明应用构建号"
+        } else if code.hasPrefix("LOCAL_PROFILE_") {
             category = .configuration
             description = code == "LOCAL_PROFILE_UNAVAILABLE" ? "本机签名缓存暂不可访问，请稍后重试" : "数据源签名配置不可用，请更新数据源后重试"
         } else if code == "MEDIA_URL_EXPIRED" {
@@ -113,7 +116,7 @@ final class JSDramaParserService {
         else if code == "EMPTY_RESPONSE" { category = .invalidResponse; description = "官方播放接口连接成功，但没有返回播放数据" }
         else if code == "RESPONSE_NOT_UTF8" { category = .invalidResponse; description = "官方播放接口返回了无法解码的数据" }
         else { category = .invalidResponse; description = "官方暂未返回可用的当前分集播放流" }
-        let detail = SourceDiagnostics.redact(message.isEmpty ? description : message)
+        let detail = SourceDiagnostics.redact(message.isEmpty || category == .configuration ? description : message)
         let created = httpTrace.guestSnapshot.createdAt
         let age = created > 0 ? String(max(0, Int(timeProvider() - created))) + "秒" : "未记录"
         let lastSuccess = lastSuccessfulPlaybackAt.map { String(max(0, Int(timeProvider() - $0))) + "秒前" } ?? "本次运行尚未成功"
@@ -121,7 +124,7 @@ final class JSDramaParserService {
         let defaultAdvice = ["EMPTY_RESPONSE", "RESPONSE_NOT_UTF8"].contains(code)
             ? "请在同一设备用原网络和手机热点作对照，注明实际地区及代理或分流设置，并导出报告；仅凭该响应无法确认地区限制。"
             : "请保留当前剧集与集数，并在设置的数据源诊断中扫码导出报告。"
-        let advice = code.hasPrefix("LOCAL_PROFILE_") ? description : ((upstream?.suggestion.isEmpty == false) ? upstream?.suggestion : defaultAdvice)!
+        let advice = category == .configuration ? description : ((upstream?.suggestion.isEmpty == false) ? upstream?.suggestion : defaultAdvice)!
         diagnostics.add(SourceDiagnosticEntry(context: diagnosticContext, stage: "播放取流 第\(episode)集", host: upstream?.host ?? URL(string: trace.url)?.host ?? "", url: upstream?.url ?? trace.url, method: upstream?.method ?? trace.method, logId: upstream?.logId ?? trace.logId, status: upstream?.status ?? trace.status, errorCode: code, category: category, errorDetail: detail, suggestion: advice, responseSnippet: upstream?.responseSnippet ?? trace.snippet, sessionStatus: sessionStatus, bodyBytes: upstream?.bodyBytes, contentType: upstream?.contentType ?? "", contentEncoding: upstream?.contentEncoding ?? "", declaredBodyBytes: upstream?.declaredBodyBytes))
         return NSError(domain: "CatPawOpen.Playback", code: -2, userInfo: [NSLocalizedDescriptionKey: detail + "（" + code + "）", "diagnosticCode": code, "diagnosticCategory": category.rawValue, "diagnosticAdvice": advice, "diagnosticSession": sessionStatus])
     }

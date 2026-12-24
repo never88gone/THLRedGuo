@@ -48,7 +48,7 @@ final class PlayerRecoveryCoordinator {
         stableRecoverySeconds = 0
 
         guard let delay = PlaybackRetryPolicy.delay(code: errCode, attempt: recoveryAttempts + 1) else {
-            let message = "当前分集重试后仍无法播放，请稍后重试。\n" + reason
+            let message = PlaybackRetryPolicy.isConfigurationError(errCode) ? reason : "当前分集重试后仍无法播放，请稍后重试。\n" + reason
             recordRecovery(reason: reason, code: errCode, delay: nil, drama: drama, episodeIndex: episodeIndex, currentTime: currentTime, planURL: planURL)
             onExceeded(message, errCode)
             return
@@ -94,7 +94,7 @@ final class PlayerRecoveryCoordinator {
             url: SourceDiagnostics.desensitizeUrl(targetURL),
             errorCode: code,
             errorDetail: SourceDiagnostics.redact(reason),
-            suggestion: delay == nil ? "自动恢复已达到上限，请扫码导出诊断报告。" : "正在保留进度自动恢复。",
+            suggestion: PlaybackRetryPolicy.isConfigurationError(code) ? "" : (delay == nil ? "自动恢复已达到上限，请扫码导出诊断报告。" : "正在保留进度自动恢复。"),
             sessionStatus: "剧=\(drama.sourceId)，进度=\(Int(currentTime))秒，恢复=\(recoveryAttempts)，延迟=\(waiting)，阶段=\(phase)"
         ))
     }

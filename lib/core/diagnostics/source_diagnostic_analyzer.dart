@@ -110,6 +110,16 @@ class SourceDiagnosticAnalyzer {
       final dynamic dyn = error;
       final c = (dyn.code as Object?)?.toString().trim() ?? '';
       final msg = (dyn.message as Object?)?.toString() ?? '';
+      if (c == 'SOURCE_CONFIGURATION_MISSING' ||
+          c.startsWith('LOCAL_PROFILE_')) {
+        return DiagnosticAnalysisResult(
+          category: 'CONFIGURATION',
+          title: '数据源配置不可用',
+          message: msg,
+          advice: adviceForCode(c),
+          code: c,
+        );
+      }
       if ([
         'SEARCH_TAB_MISSING',
         'INVALID_SEARCH_CURSOR',
@@ -268,8 +278,7 @@ class SourceDiagnosticAnalyzer {
         title: 'JS 脚本报错',
         message:
             'JS 脚本执行抛出异常: ${SourceDiagnosticRedactor.sanitizeErrorMessage(raw)}',
-        advice:
-            '数据源脚本运行报错，通常为脚本解析逻辑与当前数据不匹配或 JS 引擎兼容性问题，可复制报告反馈。',
+        advice: '数据源脚本运行报错，通常为脚本解析逻辑与当前数据不匹配或 JS 引擎兼容性问题，可复制报告反馈。',
         code: 'JS_EXECUTION',
       );
     }
@@ -460,6 +469,7 @@ class SourceDiagnosticAnalyzer {
       return '域名解析失败，请检查 DNS、去广告规则（如 AdGuard）或分流代理是否拦截，并用手机热点对照。';
     }
     return switch (code) {
+      'SOURCE_CONFIGURATION_MISSING' => '数据源缺少播放配置，请导出诊断报告并注明应用构建号。',
       'LOCAL_PROFILE_REQUIRED' ||
       'LOCAL_PROFILE_INVALID' => '请更新 JS 数据源后重试，持续失败时导出诊断报告。',
       'LOCAL_PROFILE_UNAVAILABLE' => '本机签名缓存暂不可访问，请稍后重试。',

@@ -2571,6 +2571,34 @@ final class SourceResetPromptTests: XCTestCase {
         #endif
     }
 
+    func testMissingSourceConfigurationDoesNotRetryOrPromptReset() {
+        let code = "SOURCE_CONFIGURATION_MISSING"
+        let diagnostics = SourceDiagnostics()
+        let failure = JSDramaParserService(diagnostics: diagnostics).playbackFailure(
+            code: code, message: "", episode: 1, httpTrace: HttpTraceHolder(),
+            successfulPlaybackResolves: 0, lastSuccessfulPlaybackAt: nil
+        )
+        XCTAssertEqual(diagnostics.entries.last?.category, .configuration)
+        XCTAssertTrue(failure.localizedDescription.contains("缺少播放配置"))
+        let coordinator = PlayerRecoveryCoordinator(diagnostics: diagnostics)
+        var stopped = false
+        coordinator.requestRecovery(
+            reason: failure.localizedDescription, error: failure,
+            drama: Drama(id: "d1", source: "hongguo", title: "测试剧", cover: "", episodes: 1),
+            episodeIndex: 1, currentTime: 0, planURL: nil,
+            onRetry: { _, _ in XCTFail("不应重试") },
+            onExceeded: { message, errorCode in
+                stopped = true
+                XCTAssertEqual(errorCode, code)
+                XCTAssertFalse(message.contains("重试后"))
+            }
+        )
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(coordinator.recoveryAttempts, 0)
+        XCTAssertFalse(PlayerViewModel.shouldPromptSourceReset(errorCode: code, dramaSource: "hongguo", activeSourceId: "hongguo"))
+        XCTAssertNotNil(PlaybackRetryPolicy.delay(code: "EMPTY_RESPONSE", attempt: 1))
+    }
+
     func testPlayerRecoveryCoordinatorPassesDiagnosticCodeOnExceeded() {
         let coordinator = PlayerRecoveryCoordinator()
         let drama = Drama(id: "d1", source: "hongguo", title: "测试剧", cover: "", episodes: 1)

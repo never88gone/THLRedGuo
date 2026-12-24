@@ -24,7 +24,7 @@ class PlaybackTechnicalDiagnostics {
 
   final String playerEngine;
   final String decoderName;
-  final bool isHardwareAccelerated;
+  final bool? isHardwareAccelerated;
   final int? videoWidth;
   final int? videoHeight;
   final double? fps;
@@ -57,20 +57,25 @@ class PlaybackTechnicalDiagnostics {
     return '$act (请求: $req)';
   }
 
+  String get decoderSummary => switch (isHardwareAccelerated) {
+    true => '$decoderName (硬解生效)',
+    false => '$decoderName (软解)',
+    null => '$decoderName (未报告解码方式)',
+  };
+
   String toDiaryLog() {
     final size = videoSizeText;
     final fpsStr = fps != null && fps! > 0 ? '${fps!.toStringAsFixed(1)}fps' : '未知';
-    final hw = isHardwareAccelerated ? '硬解生效' : '软解';
     final buf = '${(bufferDuration.inMilliseconds / 1000).toStringAsFixed(1)}s';
     final enc = isEncrypted ? '加密' : '明文';
-    return '[Diag] 后端=$playerEngine | 解码=$decoderName ($hw) | 画面=$size@$fpsStr | 掉帧=$droppedFrames | 缓冲=$buf(卡顿$bufferingEventsCount次) | 档位=[$qualityMatchSummary] | 流=$enc(host=${mediaHost ?? "未知"})';
+    return '[Diag] 后端=$playerEngine | 解码=$decoderSummary | 画面=$size@$fpsStr | 掉帧=$droppedFrames | 缓冲=$buf(卡顿$bufferingEventsCount次) | 档位=[$qualityMatchSummary] | 流=$enc(host=${mediaHost ?? "未知"})';
   }
 
   String toFormattedReport() {
     final buffer = StringBuffer();
     buffer.writeln('【播放实时技术指标与硬件诊断】');
     buffer.writeln('• 播放器引擎: $playerEngine');
-    buffer.writeln('• 解码器状态: $decoderName (${isHardwareAccelerated ? "硬件加速已生效" : "软件解码/兼容模式"})');
+    buffer.writeln('• 解码器状态: $decoderSummary');
     buffer.writeln('• 实际视频尺寸: $videoSizeText');
     buffer.writeln('• 画面帧率: ${fps != null && fps! > 0 ? "${fps!.toStringAsFixed(1)} fps" : "未知"}');
     buffer.writeln('• 呈现丢帧统计: $droppedFrames 帧');
