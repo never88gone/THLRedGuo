@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		12F647818F7F44998727220E /* OverseasSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D65F6E5782B4A27B4F2B7C1 /* OverseasSearchTests.swift */; };
 		3695C87EA4C4CF77BDD2955B /* THLRedLookApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C460BD1A62BD3DB24C05D37 /* THLRedLookApp.swift */; };
+		B20000012C00000100000001 /* HongguoNativeSigningConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000022C00000100000001 /* HongguoNativeSigningConfig.swift */; };
 		3B9F1C5ADE795910FBD0AD03 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6299EBC862612C3A90774337 /* Foundation.framework */; };
 		3EB52B87EAB6FA6FA6506647 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6299EBC862612C3A90774337 /* Foundation.framework */; };
 		3F654B7E4306B53376917E16 /* CENCDecoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ED37DCE4952B3E82C4DBD3 /* CENCDecoderTests.swift */; };
@@ -93,6 +94,7 @@
 		6D65F6E5782B4A27B4F2B7C1 /* OverseasSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverseasSearchTests.swift; sourceTree = "<group>"; };
 		6EC6BAD34A2FDFBAF713156B /* TVServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = TVServices.framework; path = Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS26.0.sdk/System/Library/Frameworks/TVServices.framework; sourceTree = DEVELOPER_DIR; };
 		7C460BD1A62BD3DB24C05D37 /* THLRedLookApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = THLRedLookApp.swift; sourceTree = "<group>"; };
+		B20000022C00000100000001 /* HongguoNativeSigningConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HongguoNativeSigningConfig.swift; sourceTree = "<group>"; };
 		829C7DD21D37004A6DBE8CF6 /* DesktopIconAndTopShelfUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesktopIconAndTopShelfUITests.swift; sourceTree = "<group>"; };
 		83ED37DCE4952B3E82C4DBD3 /* CENCDecoderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CENCDecoderTests.swift; sourceTree = "<group>"; };
 		8A05A2DA4811816BFC444CF4 /* ICloudSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ICloudSyncTests.swift; sourceTree = "<group>"; };
@@ -203,6 +205,7 @@
 			isa = PBXGroup;
 			children = (
 				7C460BD1A62BD3DB24C05D37 /* THLRedLookApp.swift */,
+				B20000022C00000100000001 /* HongguoNativeSigningConfig.swift */,
 				A5A97BF0F341BA2AF5B8CC75 /* PrivacyInfo.xcprivacy */,
 			);
 			name = App;
@@ -607,6 +610,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3695C87EA4C4CF77BDD2955B /* THLRedLookApp.swift in Sources */,
+				B20000012C00000100000001 /* HongguoNativeSigningConfig.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

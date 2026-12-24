@@ -68,6 +68,7 @@ jobs:
           fi
       - name: 构建带 Release 签名的 HarmonyOS .app 包
         env:
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
           HARMONYOS_SIGNING_CONFIG: ${{ secrets.HARMONYOS_SIGNING_CONFIG }}
           HARMONYOS_KEYSTORE_BASE64: ${{ secrets.HARMONYOS_KEYSTORE_BASE64 }}
           HARMONYOS_KEYSTORE_PASSWORD: ${{ secrets.HARMONYOS_KEYSTORE_PASSWORD }}
@@ -90,6 +91,11 @@ jobs:
           AGC_SUBMIT_TEST: ${{ inputs.submit_test && 'true' || 'false' }}
         run: |
           python .github/ci/publish_agc_internal.py --app-file dist/harmonyos/THLRedLook-1.0.0-harmonyos-release.app
+      - name: 清理临时原生签名配置
+        if: always()
+        run: |
+          python .github/ci/configure_native_signing.py restore --target harmonyos
+          python .github/ci/configure_native_signing.py verify-clean --target harmonyos
       - name: 清理临时数据源
         if: always() && steps.source.outcome == 'success'
         run: python .github/ci/fetch_official_source.py clean

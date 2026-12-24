@@ -7,6 +7,7 @@ import traceback
 from pathlib import Path
 
 from source_manifest import SOURCE, verify_flutter_source
+from configure_native_signing import prepared_native_signing
 from build_mirrors import china_mirror_environment, mirrored_pub_lockfile
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
@@ -31,13 +32,14 @@ def main():
     environment['TZ'] = 'Asia/Shanghai'
     flutter = 'flutter' if os.name == 'nt' else (shutil.which('flutter') or 'flutter')
     verify_flutter_source(SOURCE.read_bytes())
-    with china_mirror_environment(environment, options.cn_mirrors, gradle=False) as env:
-        sync_project_version(root, "1.0.0", build_number=beijing_build)
-        with mirrored_pub_lockfile(root, env):
-            run_command([flutter, 'pub', 'get'], cwd=root, env=env, check=True)
-            run_command([flutter, 'build', 'windows', '--release', '--no-pub', '--build-name=1.0.0', f'--build-number={beijing_build}', '-v', *variant.flutter_arguments], cwd=root, env=env, check=True)
-            run_command([sys.executable, str(root / '.github' / 'ci' / 'package_release.py'), '--platform', 'windows', *variant.arguments],
-                        cwd=root, env=env, check=True)
+    with prepared_native_signing('flutter', root=root):
+        with china_mirror_environment(environment, options.cn_mirrors, gradle=False) as env:
+            sync_project_version(root, "1.0.0", build_number=beijing_build)
+            with mirrored_pub_lockfile(root, env):
+                run_command([flutter, 'pub', 'get'], cwd=root, env=env, check=True)
+                run_command([flutter, 'build', 'windows', '--release', '--no-pub', '--build-name=1.0.0', f'--build-number={beijing_build}', '-v', *variant.flutter_arguments], cwd=root, env=env, check=True)
+                run_command([sys.executable, str(root / '.github' / 'ci' / 'package_release.py'), '--platform', 'windows', *variant.arguments],
+                            cwd=root, env=env, check=True)
 
 
 if __name__ == '__main__':

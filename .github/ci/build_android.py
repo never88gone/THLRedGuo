@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from fetch_official_source import SOURCE, verify_pinned
+from configure_native_signing import prepared_native_signing
 from build_mirrors import china_mirror_environment, mirrored_pub_lockfile
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
@@ -34,6 +35,7 @@ def main():
     abi_args = [item for abi in options.abi or [] for item in ['--abi', abi]]
     verify_pinned(SOURCE.read_bytes())
     with (
+        prepared_native_signing('flutter', root=root),
         china_mirror_environment(environment, options.cn_mirrors) as env,
         mirrored_pub_lockfile(root, env),
     ):

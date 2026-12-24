@@ -24,6 +24,7 @@ import {
   bridgeReload,
   getDiagnosticsLogs,
   setAccountSessionCookie,
+  setNativeSigningConfig,
   bridgeHome,
   bridgeCategory,
   bridgeSearch,
@@ -55,6 +56,7 @@ import {
   bridgeResolveCover,
   bridgeTakeBlob
 } from './HongGuoBridge';
+import { getNativeHongguoSigningConfig } from './HongguoNativeSigningConfig';
 
 const TAG = 'CatPawJsRuntime';
 const DOMAIN = 0x0000;
@@ -165,9 +167,17 @@ export class CatPawJsRuntime {
     return CatPawJsRuntime.instance;
   }
 
+  private syncNativeSigningConfig(): void {
+    const cfg = getNativeHongguoSigningConfig();
+    if (cfg !== null) {
+      setNativeSigningConfig(cfg.id, cfg.material);
+    }
+  }
+
   public async init(_context?: Context.UIAbilityContext): Promise<void> {
     if (this.isInitialized) return;
     try {
+      this.syncNativeSigningConfig();
       const ok = bridgeInit();
       if (ok) {
         this.isInitialized = true;
@@ -199,6 +209,7 @@ export class CatPawJsRuntime {
 
   public async reload(): Promise<boolean> {
     try {
+      this.syncNativeSigningConfig();
       const ok = bridgeReload();
       this.isInitialized = Boolean(ok);
       if (ok) {

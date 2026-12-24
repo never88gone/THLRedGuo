@@ -69,6 +69,23 @@ export function setAccountSessionCookie(active, cookieHeader) {
   globalThis.__hongguoCookieHeader = active && cookieHeader ? String(cookieHeader) : '';
 }
 
+export function setNativeSigningConfig(id, material) {
+  if (typeof id === 'string' && id && typeof material === 'string' && material) {
+    Object.defineProperty(globalThis, '__native_hongguo_signing_config', {
+      value: function () {
+        return { id: String(id), material: String(material) };
+      },
+      writable: false,
+      enumerable: false,
+      configurable: true
+    });
+  } else {
+    try {
+      delete globalThis.__native_hongguo_signing_config;
+    } catch (_) {}
+  }
+}
+
 export function isBridgeReady() {
   if (!isReady && spider) {
     bridgeInit();

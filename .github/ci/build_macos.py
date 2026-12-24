@@ -19,6 +19,7 @@ from pathlib import Path
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
 from source_manifest import SOURCE, verify_flutter_directory, verify_flutter_source
+from configure_native_signing import prepared_native_signing
 
 root = Path(__file__).resolve().parents[2]
 
@@ -342,8 +343,9 @@ def main():
 
     beijing_build = get_beijing_build_number()
     verify_flutter_source(SOURCE.read_bytes())
-    sync_project_version(root, "1.0.0", build_number=beijing_build)
-    build(options, variant, flutter, xcodebuild, beijing_build)
+    with prepared_native_signing('flutter', root=root):
+        sync_project_version(root, "1.0.0", build_number=beijing_build)
+        build(options, variant, flutter, xcodebuild, beijing_build)
 
 
 def build(options, variant, flutter, xcodebuild, beijing_build):

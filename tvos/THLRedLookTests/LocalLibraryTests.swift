@@ -145,6 +145,16 @@ final class LocalLibraryTests: XCTestCase {
 
 
     func testBuiltInSigningIgnoresLegacyConfigurationAcrossBridges() async throws {
+        let previousConfiguration = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(previousConfiguration) }
+        let syntheticId = Data(repeating: 0x11, count: 9).base64EncodedString()
+        let syntheticMaterial = Data(repeating: 0x22, count: 32).base64EncodedString()
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: [SourceDiagnostics.fingerprint(BuiltInHongguoJSContent)],
+                signingConfigProvider: { (id: syntheticId, material: syntheticMaterial) }
+            )
+        )
         let (defaults, name) = try storage()
         defer { defaults.removePersistentDomain(forName: name) }
         let guest = #"{"device_id":"7345678901234567100","iid":"7345678901234567200"}"#
@@ -196,6 +206,16 @@ final class LocalLibraryTests: XCTestCase {
     }
 
     func testBuiltInSigningIgnoresUnreadableLegacyCache() async throws {
+        let previousConfiguration = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(previousConfiguration) }
+        let syntheticId = Data(repeating: 0x11, count: 9).base64EncodedString()
+        let syntheticMaterial = Data(repeating: 0x22, count: 32).base64EncodedString()
+        THLRedLookSDK.configure(
+            THLRedLookConfiguration(
+                trustedHongguoScriptSHA256s: [SourceDiagnostics.fingerprint(BuiltInHongguoJSContent)],
+                signingConfigProvider: { (id: syntheticId, material: syntheticMaterial) }
+            )
+        )
         let (defaults, name) = try storage()
         defer { defaults.removePersistentDomain(forName: name) }
         let guest = #"{"device_id":"7345678901234567100","iid":"7345678901234567200"}"#
@@ -860,7 +880,10 @@ private final class LocalProfileDetailProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        guard request.url?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "novel/player/video_detail/v1",
+        let normalizedPath = request.url?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let isBatchDetail = normalizedPath == "novel/player/multi_video_detail/v1"
+        let isSingleDetail = normalizedPath == "novel/player/video_detail/v1"
+        guard (isBatchDetail || isSingleDetail),
               URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "device_id" })?.value == "7345678901234567100",
               let signature = request.value(forHTTPHeaderField: "x-medusa"), let data = Data(base64Encoded: signature), data.count >= 4,
               let time = UInt32(request.value(forHTTPHeaderField: "x-khronos") ?? "") else {
@@ -870,7 +893,11 @@ private final class LocalProfileDetailProtocol: URLProtocol {
         }
         let version = data.prefix(4).enumerated().reduce(UInt32(0), { $0 | UInt32($1.element) << (8 * $1.offset) }) ^ time
         Self.lock.withLock { Self.requests += 1; Self.versions.append(version) }
-        let body = Data(#"{"data":{"video_data":{"series_title":"合成剧集","episode_cnt":1,"video_list":[{"vid":"7345678901234568000"}]}}}"#.utf8)
+        let singleEntry = #"{"video_data":{"series_title":"合成剧集","episode_cnt":1,"video_list":[{"vid":"7345678901234568000"}]}}"#
+        let bodyText = isBatchDetail
+            ? #"{"code":0,"data":{"7345678901234567000":"# + singleEntry + #","7345678901234567001":"# + singleEntry + #"}}"#
+            : #"{"code":0,"data":"# + singleEntry + #"}"#
+        let body = Data(bodyText.utf8)
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)

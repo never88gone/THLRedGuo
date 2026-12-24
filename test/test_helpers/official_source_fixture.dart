@@ -2,6 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:THLRedLook/core/js/hongguo_signing_config.dart';
+
+void installSyntheticNativeSigningForTesting() {
+  HongguoSigningConfig.setOverrideForTesting(
+    id: base64Encode(List<int>.filled(9, 0x11)),
+    material: base64Encode(List<int>.filled(32, 0x22)),
+  );
+}
+
+void clearSyntheticNativeSigningForTesting() {
+  HongguoSigningConfig.setOverrideForTesting();
+}
 
 String syntheticOfficialSource() =>
     '${File('assets/sources/hongguo.js').readAsStringSync()}\n'
