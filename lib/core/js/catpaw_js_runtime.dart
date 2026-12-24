@@ -735,6 +735,8 @@ globalThis.__native_save_device = function(json) {
           {
             '/novel/player/video_detail/v1/',
             '/novel/player/multi_video_detail/v1/',
+            '/reading/bookapi/directory/all_items/v',
+            '/reading/bookapi/multi-detail/v1/',
             '/reading/bookapi/search/tab/v',
             '/reading/bookapi/bookmall/tab/v',
             '/reading/bookapi/bookmall/cell/change/v',

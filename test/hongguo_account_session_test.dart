@@ -213,7 +213,10 @@ void main() {
     );
     expect(encodedProfile['id'], '7688558312157099999');
     expect(encodedProfile['nickname'], '合成编码账号');
-    expect(encodedProfile['avatar'], 'https://p3-reading-sign.fqnovelpic.com/synthetic-avatar.heic');
+    expect(
+      encodedProfile['avatar'],
+      'https://p3-reading-sign.fqnovelpic.com/synthetic-avatar.heic',
+    );
     expect(
       () => runtime.accountParse('profile', '{"code":1,"data":{}}'),
       throwsA(isA<HongguoAccountFailure>()),
@@ -384,25 +387,39 @@ void main() {
       if (request.url.host != 'api5-normal.fqnovel.com') {
         return http.Response('', 200);
       }
+      final modelPayload = {
+        'video_list': {
+          'main': {
+            'main_url': base64Encode(utf8.encode(media)),
+            'codec_type': 'h264',
+            'definition': '1080p',
+            'vwidth': 1080,
+            'vheight': 1920,
+          },
+        },
+      };
+      if (request.method == 'GET') {
+        final videoId = request.url.queryParameters['video_id']!;
+        return http.Response(
+          jsonEncode({
+            'code': 0,
+            'data': {
+              'video_model_data': {
+                videoId: {'video_model': modelPayload},
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       final payload = jsonDecode(request.body) as Map;
       final videoId = payload['mixed_video_id_map']['1'][0] as String;
       return http.Response(
         jsonEncode({
           'code': 0,
           'data': {
-            videoId: {
-              'video_model': {
-                'video_list': {
-                  'main': {
-                    'main_url': base64Encode(utf8.encode(media)),
-                    'codec_type': 'h264',
-                    'definition': '1080p',
-                    'vwidth': 1080,
-                    'vheight': 1920,
-                  },
-                },
-              },
-            },
+            videoId: {'video_model': modelPayload},
           },
         }),
         200,
@@ -426,7 +443,7 @@ void main() {
     expect(hosts, [
       'reading.snssdk.com',
       'api5-normal-sinfonlineb.fqnovel.com',
-      'reading.snssdk.com',
+      'api5-normal-sinfonlinea.fqnovel.com',
       'api5-normal.fqnovel.com',
       'api5-normal.fqnovel.com',
     ]);
