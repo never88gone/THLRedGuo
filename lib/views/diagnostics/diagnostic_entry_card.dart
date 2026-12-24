@@ -5,10 +5,7 @@ import 'package:THLRedLook/utils/theme/app_colors.dart';
 
 /// 诊断记录明细展示卡片组件
 class DiagnosticEntryCard extends StatelessWidget {
-  const DiagnosticEntryCard({
-    super.key,
-    required this.entry,
-  });
+  const DiagnosticEntryCard({super.key, required this.entry});
 
   final SourceDiagnosticEntry entry;
 
@@ -61,30 +58,6 @@ class DiagnosticEntryCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (isFailed && entry.displayTitle.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.error.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: colors.error.withValues(alpha: 0.4),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Text(
-                      entry.displayTitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: colors.error,
-                      ),
-                    ),
-                  ),
                 if (entry.elapsedMs > 0)
                   Text(
                     '${entry.elapsedMs}ms',
@@ -96,6 +69,27 @@ class DiagnosticEntryCard extends StatelessWidget {
               ],
             ),
 
+            if (isFailed && entry.displayTitle.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.error.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: colors.error.withValues(alpha: 0.4),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  entry.displayTitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: colors.error,
+                  ),
+                ),
+              ),
             // 失败详情分析面板
             if (isFailed) ...[
               const SizedBox(height: 10),
@@ -170,6 +164,15 @@ class DiagnosticEntryCard extends StatelessWidget {
               ),
             ],
 
+            if (entry.sessionStatus.isNotEmpty &&
+                (entry.stage.startsWith('播放取流') ||
+                    entry.stage.startsWith('详情解析'))) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${entry.context} · ${entry.sessionStatus}',
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+              ),
+            ],
             if (entry.searchTabsSummary.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(

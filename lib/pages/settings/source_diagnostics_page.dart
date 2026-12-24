@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -53,14 +51,13 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
     }
 
     try {
-      final script = await kPresetJsSources
+      final asset = kPresetJsSources
           .firstWhere((s) => s.id == 'hongguo')
-          .loadScript();
+          .assetPath;
+      final bytes = await rootBundle.load(asset);
       if (mounted) {
         setState(() {
-          sourceHash = sha256
-              .convert(utf8.encode(script.trimRight()))
-              .toString();
+          sourceHash = sha256.convert(Uint8List.sublistView(bytes)).toString();
         });
       }
     } catch (_) {}
@@ -210,7 +207,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                             ),
                           ),
                           child: Text(
-                            'SHA256 ${sourceHash.length >= 8 ? sourceHash.substring(0, 8) : sourceHash}',
+                            '内置 SHA256 ${sourceHash.length >= 12 ? sourceHash.substring(0, 12) : sourceHash}',
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.hongguoRed,
@@ -222,7 +219,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '应用版本 $version · 保留最近 60 条脱敏记录。使用当前游客会话检查搜索、分页、详情与播放解析，保留收藏和历史。可导出日志文件或复制报告后手动反馈，不会自动上传。',
+                      '应用版本 $version · 保留最近 60 条脱敏记录。主动检测使用内置数据源和当前会话。排查播放问题时，请先复现，再导出报告。报告不会自动上传。',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

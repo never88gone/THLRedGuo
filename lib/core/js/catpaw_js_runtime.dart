@@ -226,6 +226,9 @@ class CatPawJsRuntime {
   DateTime? _injectedDeviceCreatedAt;
   bool _officialSource = false;
   bool _trustedAccountSource = false;
+  String _sourceStatus = '';
+  bool _accountActive = false;
+  int _guestRevision = -1;
   int _activeAccountRevision = 0;
   int _successfulPlaybackResolves = 0;
   DateTime? _lastSuccessfulPlayback;
@@ -279,8 +282,13 @@ class CatPawJsRuntime {
        guestSessions = guestSessions ?? HongguoGuestSession.shared;
 
   bool get isReady => _ready;
+  String get sourceStatus => _sourceStatus;
   bool get isDisposed => _isDisposed;
   bool get localProfileUnavailable => _localProfileUnavailable;
+  bool get _usesPersistentGuest =>
+      _trustedAccountSource &&
+      persistentDeviceSession &&
+      !HongguoAccountSession.shared.loggedIn;
   bool get hasPendingWork =>
       _activeRequests > 0 ||
       _activeEvals > 0 ||
@@ -365,6 +373,8 @@ class CatPawJsRuntime {
     if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
     _localProfileUnavailable = false;
     _supportsSigningCache = false;
+    _trustedAccountSource = false;
+    _sourceStatus = '';
     if (enableHongguoBindings && persistentDeviceSession) {
       await guestSessions.preload();
       if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
@@ -414,8 +424,15 @@ class CatPawJsRuntime {
         _trustedAccountSource =
             scriptHash == bundledHash &&
             (pinned.isEmpty || scriptHash == pinned);
+        final match = scriptHash != bundledHash
+            ? '与内置脚本不同'
+            : !_trustedAccountSource
+            ? '与发布指纹不同'
+            : '内置脚本一致';
+        _sourceStatus = '运行脚本 ${scriptHash.substring(0, 12)}（$match）';
       } catch (_) {
         _trustedAccountSource = false;
+        _sourceStatus = '内置脚本校验不可用';
       }
     }
     if (enableHongguoBindings &&
@@ -428,6 +445,17 @@ class CatPawJsRuntime {
       }
     }
     if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
+    if (_trustedAccountSource) {
+      final bridge = _rt.evaluate(
+        'typeof globalThis.__native_hongguo_signing_config === "function"',
+      );
+      final state = bridge.isError
+          ? '检查失败'
+          : bridge.stringResult == 'true'
+          ? '已注册'
+          : '未注册';
+      _sourceStatus += '；原生配置桥接$state';
+    }
     _ready = true;
   }
 
@@ -665,7 +693,6 @@ globalThis.console = {
     _rt.evaluate(_fetchShim);
     _rt.evaluate(_cryptoShim);
 
-    _syncDeviceSession();
     _rt.evaluate(r'''
 globalThis.__pendingSavedDevice = null;
 globalThis.__native_save_device = function(json) {
@@ -810,11 +837,7 @@ globalThis.__native_save_device = function(json) {
               sessionStatus: _guestStatus,
             )
           : null;
-      if (entry?.stage == '搜索') _lastSearchTrace = entry;
-      if (entry?.stage == '播放解析' &&
-          params['evaluation'] == _evaluationSequence) {
-        _modelResponses.add(entry!);
-      }
+      _trackResponse(entry, params['evaluation']);
       if (wantsBlob) {
         return {
           'status': resp.statusCode,
@@ -846,7 +869,7 @@ globalThis.__native_save_device = function(json) {
         timedOut: timedOut,
         method: (params['method']?.toString() ?? 'GET').toUpperCase(),
       );
-      if (entry?.stage == '搜索') _lastSearchTrace = entry;
+      _trackResponse(entry, params['evaluation']);
       // ignore: avoid_print
       print(
         '【FETCH ERROR】host=${Uri.tryParse(url)?.host}, type=${e.runtimeType}',
@@ -903,7 +926,7 @@ globalThis.__native_save_device = function(json) {
     final res = await _evalAsync(
       'typeof spider !== "undefined" && typeof spider.home === "function" ? spider.home($filter) : { class: [], filters: {} }',
       timeout: const Duration(seconds: 40),
-      operation: '详情解析',
+      operation: '首页分类',
     );
     final map = (res is Map) ? res : {};
     final classes = _toListOfMaps(map['class'] ?? map['classes'] ?? []);
@@ -947,6 +970,7 @@ globalThis.__native_save_device = function(json) {
     final res = await _evalAsync(
       'typeof spider !== "undefined" && typeof spider.detail === "function" ? spider.detail(${jsonEncode(id)}) : { vod_id: ${jsonEncode(id)} }',
       timeout: const Duration(seconds: 40),
+      operation: '详情解析',
     );
     final map = (res is Map) ? res : {};
     dynamic vod = map['vod'];
@@ -1219,18 +1243,7 @@ globalThis.__native_save_device = function(json) {
       if (cancellation != _cancellation || _isDisposed) {
         throw CatPawSourceFailure.playback('cancelled');
       }
-      while (_officialSource &&
-          persistentDeviceSession &&
-          guestSessions.initialization != null) {
-        await Future.any([guestSessions.initialization!, cancelled]);
-        if (cancellation != _cancellation || _isDisposed) {
-          throw CatPawSourceFailure.playback('cancelled');
-        }
-      }
-      if (cancellation != _cancellation || _isDisposed) {
-        throw CatPawSourceFailure.playback('cancelled');
-      }
-      if (_officialSource && persistentDeviceSession) {
+      if (_usesPersistentGuest) {
         if (await guestSessions.refresh()) {
           diagnostics.add(
             SourceDiagnosticEntry(
@@ -1245,8 +1258,7 @@ globalThis.__native_save_device = function(json) {
           throw CatPawSourceFailure.playback('cancelled');
         }
       }
-      while (_officialSource &&
-          persistentDeviceSession &&
+      while (_usesPersistentGuest &&
           guestSessions.value == null &&
           guestSessions.initialization != null) {
         await Future.any([guestSessions.initialization!, cancelled]);
@@ -1254,9 +1266,7 @@ globalThis.__native_save_device = function(json) {
           throw CatPawSourceFailure.playback('cancelled');
         }
       }
-      if (_officialSource &&
-          persistentDeviceSession &&
-          guestSessions.value == null) {
+      if (_usesPersistentGuest && guestSessions.value == null) {
         initializationOwner = guestSessions.beginInitialization();
       }
       result = await _runEval(jsCode, timeout, stopwatch, cancellation);
@@ -1264,13 +1274,15 @@ globalThis.__native_save_device = function(json) {
           _activeAccountRevision != HongguoAccountSession.shared.revision) {
         throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
       }
-      if (!recoverGuest || !_officialSource || !persistentDeviceSession) {
+      if (!recoverGuest || !_usesPersistentGuest) {
         return result;
       }
       if (!_emptyModelFailure(result)) return result;
       final session = _injectedDeviceSession;
       await guestSessions.refresh();
-      if (cancellation != _cancellation || _isDisposed) {
+      if (cancellation != _cancellation ||
+          _isDisposed ||
+          _activeAccountRevision != HongguoAccountSession.shared.revision) {
         throw CatPawSourceFailure.playback('cancelled');
       }
       if (guestSessions.value == null || guestSessions.value == session) {
@@ -1285,6 +1297,9 @@ globalThis.__native_save_device = function(json) {
         ),
       );
       result = await _runEval(jsCode, timeout, stopwatch, cancellation);
+      if (_activeAccountRevision != HongguoAccountSession.shared.revision) {
+        throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
+      }
       return result;
     } catch (error) {
       failure = error;
@@ -1296,6 +1311,7 @@ globalThis.__native_save_device = function(json) {
       if (operation.isNotEmpty) {
         final reportedCode = switch (failure) {
           CatPawSourceFailure error => SourceDiagnostics.safeCode(error.code),
+          HongguoAccountFailure error => SourceDiagnostics.safeCode(error.code),
           null => operation == '播放取流' ? _playbackResultError(result) : '',
           _ => SourceDiagnostics.networkCode(failure),
         };
@@ -1307,7 +1323,12 @@ globalThis.__native_save_device = function(json) {
             at: DateTime.now().toUtc(),
             context: diagnosticContext,
             stage: '$operation（排队 ${queueMs}ms）',
-            sessionStatus: operation == '播放取流' ? _guestStatus : '',
+            sessionStatus: operation == '播放取流' || operation == '详情解析'
+                ? [
+                    _sourceStatus,
+                    _guestStatus,
+                  ].where((s) => s.isNotEmpty).join('；')
+                : '',
             elapsedMs: stopwatch.elapsedMilliseconds,
             errorCode: code,
             advice: code.isEmpty ? '' : SourceDiagnostics.adviceForCode(code),
@@ -1336,9 +1357,10 @@ globalThis.__native_save_device = function(json) {
       throw CatPawSourceFailure.playback('cancelled');
     }
     _activeAccountRevision = HongguoAccountSession.shared.revision;
-    _rt.evaluate(
-      'globalThis.__hongguoAccountActive = ${_trustedAccountSource && HongguoAccountSession.shared.loggedIn};',
-    );
+    _accountActive =
+        _trustedAccountSource && HongguoAccountSession.shared.loggedIn;
+    _guestRevision = guestSessions.revision;
+    _rt.evaluate('globalThis.__hongguoAccountActive = $_accountActive;');
     final evaluation = ++_evaluationSequence;
     _modelResponses = [];
     _syncDeviceSession();
@@ -1754,7 +1776,9 @@ globalThis.__native_save_device = function(json) {
   }
 
   String get _guestStatus {
+    if (_accountActive) return '账号会话';
     if (!persistentDeviceSession) return '独立游客会话';
+    if (_injectedDeviceSession == null) return '未载入游客会话';
     final now = guestSessions.now();
     final created = _injectedDeviceCreatedAt;
     final age = created == null
@@ -1767,25 +1791,27 @@ globalThis.__native_save_device = function(json) {
     return '游客会话创建距今：$age；本环境成功取流：$_successfulPlaybackResolves次；最近成功：$success';
   }
 
+  void _trackResponse(SourceDiagnosticEntry? entry, Object? evaluation) {
+    if (entry == null) return;
+    if (entry.stage == '搜索') _lastSearchTrace = entry;
+    if (entry.stage == '播放解析' && evaluation == _evaluationSequence) {
+      _modelResponses.add(entry);
+    }
+  }
+
   bool _emptyModelFailure(dynamic data) =>
       data is Map &&
       data['error'] == 'EMPTY_RESPONSE' &&
-      _modelResponses.length == 4 &&
+      _modelResponses.isNotEmpty &&
       _modelResponses.every(
         (entry) => entry.status == 200 && entry.errorCode == 'EMPTY_RESPONSE',
       );
 
   void _syncDeviceSession() {
+    if (!_trustedAccountSource) return;
     final account = HongguoAccountSession.shared;
-    if (!persistentDeviceSession &&
-        !(_trustedAccountSource &&
-            account.loggedIn &&
-            account.deviceSession != null)) {
-      return;
-    }
-    final session = _trustedAccountSource && account.loggedIn
-        ? account.deviceSession ?? guestSessions.value
-        : guestSessions.value;
+    final guest = persistentDeviceSession ? guestSessions.value : null;
+    final session = _accountActive ? account.deviceSession ?? guest : guest;
     if (_injectedDeviceSession == session) {
       _injectedDeviceCreatedAt = guestSessions.createdAt;
       return;
@@ -1853,8 +1879,16 @@ globalThis.__native_save_device = function(json) {
       final val = check.stringResult;
       if (val.isNotEmpty && val != 'null' && val != 'undefined') {
         _rt.evaluate('globalThis.__pendingSavedDevice = null;');
-        if (!persistentDeviceSession || !HongguoGuestSession.valid(val)) return;
+        if (!_usesPersistentGuest ||
+            _accountActive ||
+            _activeAccountRevision != HongguoAccountSession.shared.revision ||
+            _guestRevision != guestSessions.revision ||
+            !HongguoGuestSession.valid(val)) {
+          return;
+        }
+        if (val == guestSessions.value) return;
         guestSessions.accept(val);
+        _guestRevision = guestSessions.revision;
         if (_injectedDeviceSession != val) {
           _successfulPlaybackResolves = 0;
           _lastSuccessfulPlayback = null;
@@ -2148,6 +2182,12 @@ class CatPawRuntimePool {
     _scripts[key] = script;
     final runtime = CatPawJsRuntime.configured(
       client: _httpClient,
+      diagnosticContext: switch (scope) {
+        'detail' => '剧集详情',
+        'playback' => '正式播放',
+        'preload' => '预加载',
+        _ => '日常使用',
+      },
       trustOfficialScriptForTesting: trustOfficialScriptForTesting,
     );
     final future = () async {

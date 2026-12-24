@@ -19,6 +19,7 @@ class HongguoGuestSession {
   Future<void> _writes = Future.value();
   Completer<void>? _initializing;
 
+  int get revision => _generation;
   Future<void>? get initialization => _initializing?.future;
 
   Completer<void> beginInitialization() => _initializing ??= Completer<void>();
@@ -51,10 +52,12 @@ class HongguoGuestSession {
     }
   }
 
-  DateTime? _date(int? milliseconds) =>
-      milliseconds == null || milliseconds <= 0
-      ? null
-      : DateTime.fromMillisecondsSinceEpoch(milliseconds);
+  DateTime? _date(Object? milliseconds) =>
+      milliseconds is int &&
+          milliseconds > 0 &&
+          milliseconds <= 8640000000000000
+      ? DateTime.fromMillisecondsSinceEpoch(milliseconds)
+      : null;
 
   Future<void> preload() async {
     if (_loaded) return;
@@ -64,9 +67,9 @@ class HongguoGuestSession {
       try {
         final prefs = await _preferences();
         if (_generation != generation) return;
-        final stored = prefs?.getString(sessionKey);
-        value = valid(stored) ? stored : null;
-        createdAt = _date(prefs?.getInt(createdKey));
+        final stored = prefs?.get(sessionKey);
+        value = stored is String && valid(stored) ? stored : null;
+        createdAt = value == null ? null : _date(prefs?.get(createdKey));
       } finally {
         _loaded = true;
         _loading = null;
@@ -120,9 +123,9 @@ class HongguoGuestSession {
         return false;
       }
       if (_generation != generation) return false;
-      final stored = prefs?.getString(sessionKey);
-      if (!valid(stored)) return false;
-      final storedCreated = _date(prefs?.getInt(createdKey));
+      final stored = prefs?.get(sessionKey);
+      if (stored is! String || !valid(stored)) return false;
+      final storedCreated = _date(prefs?.get(createdKey));
       final currentCreated = createdAt;
       if (stored == value) {
         if (storedCreated != null &&
@@ -131,9 +134,8 @@ class HongguoGuestSession {
         }
         return false;
       }
-      if (storedCreated != null &&
-          currentCreated != null &&
-          storedCreated.isBefore(currentCreated)) {
+      if (currentCreated != null &&
+          (storedCreated == null || !storedCreated.isAfter(currentCreated))) {
         return false;
       }
       value = stored;

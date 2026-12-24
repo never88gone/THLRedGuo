@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:THLRedLook/core/diagnostics/network_egress_lookup.dart';
 import 'package:THLRedLook/core/diagnostics/source_diagnostic_runner.dart';
@@ -11,6 +15,8 @@ import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
 import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
+import 'package:THLRedLook/views/diagnostics/diagnostic_entry_card.dart';
 import 'package:THLRedLook/core/player/playback_diagnostics.dart';
 import 'package:THLRedLook/core/player/playback_loader.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
@@ -59,6 +65,245 @@ class _RecoveryRepository extends AppRepository {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  group('数据源运行环境与游客隔离', () {
+    const old = '{"iid":"10000000001","device_id":"10000000002"}';
+    const newer = '{"iid":"10000000003","device_id":"10000000004"}';
+    const script = r"""
+var spider = {
+  meta: {id:'hongguo',name:'测试'},
+  home: async function(){return {};},
+  detail: async function(){
+    await fetch('https://synthetic.test/pending');
+    __native_save_device(JSON.stringify({iid:'10000000001',device_id:'10000000002'}));
+    return {vod_play_url:'第一集$example'};
+  },
+  play: async function(flag,id){
+    if(flag === 'batch'){
+      for(let i=0;i<Number(id);i++){
+        try { await fetch('https://synthetic.fqnovel.com/video_model/test'); } catch (_) {}
+      }
+    }
+    return {url:'',error:'EMPTY_RESPONSE'};
+  }
+};
+""";
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      rootBundle.evict('assets/sources/hongguo.js');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMessageHandler('flutter/assets', (data) async {
+        final key = utf8.decode(
+          data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        );
+        if (key != 'assets/sources/hongguo.js') return null;
+        return ByteData.sublistView(utf8.encode(script));
+      });
+      addTearDown(() {
+        messenger.setMockMessageHandler('flutter/assets', null);
+        rootBundle.evict('assets/sources/hongguo.js');
+      });
+    });
+
+    test('在途详情不能把更新后的游客记录回滚', () async {
+      final sessions = HongguoGuestSession()..resetForTesting(old);
+      final started = Completer<void>();
+      final reply = Completer<http.Response>();
+      final client = MockClient((_) {
+        started.complete();
+        return reply.future;
+      });
+      final runtime = CatPawJsRuntime.configured(
+        client: client,
+        guestSessions: sessions,
+      );
+      addTearDown(client.close);
+      addTearDown(runtime.dispose);
+      await runtime.init(script);
+      final pending = runtime.detail('1');
+      await started.future.timeout(const Duration(seconds: 5));
+      sessions.accept(newer);
+      reply.complete(http.Response('{}', 200));
+      await pending;
+      await sessions.pendingWrites;
+      expect(sessions.value == newer, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(HongguoGuestSession.sessionKey) == newer, isTrue);
+    });
+
+    for (final batch in [4, 8]) {
+      test('同一轮$batch次空响应且其他环境刚更新会话时，只重新执行一次', () async {
+        final sessions = HongguoGuestSession()..resetForTesting(old);
+        var calls = 0;
+        final client = MockClient((_) async {
+          calls++;
+          if (calls == batch) sessions.accept(newer);
+          return http.Response('', 200);
+        });
+        final runtime = CatPawJsRuntime.configured(
+          client: client,
+          guestSessions: sessions,
+        );
+        addTearDown(client.close);
+        addTearDown(runtime.dispose);
+        await runtime.init(script);
+        final result = await runtime.play('batch', '$batch');
+        await sessions.pendingWrites;
+        expect(result.errorCode, 'EMPTY_RESPONSE');
+        expect(calls, batch * 2);
+        expect(sessions.value == newer, isTrue);
+      });
+    }
+
+    for (final mode in ['会话未变', '混有拒绝', '混有网络错误']) {
+      test('空响应$mode时不额外取流', () async {
+        final sessions = HongguoGuestSession()..resetForTesting(old);
+        var calls = 0;
+        final client = MockClient((_) async {
+          calls++;
+          if (calls == 1 && mode != '会话未变') sessions.accept(newer);
+          if (calls == 5 && mode == '混有网络错误') {
+            throw const SocketException('offline');
+          }
+          return http.Response('', calls == 5 && mode == '混有拒绝' ? 403 : 200);
+        });
+        final runtime = CatPawJsRuntime.configured(
+          client: client,
+          guestSessions: sessions,
+        );
+        addTearDown(client.close);
+        addTearDown(runtime.dispose);
+        await runtime.init(script);
+        await runtime.play('batch', '5');
+        await sessions.pendingWrites;
+        expect(calls, 5);
+      });
+    }
+
+    test('旧存储中的无时间戳记录不能覆盖已知时间的新游客', () async {
+      final sessions = HongguoGuestSession()
+        ..resetForTesting(newer, DateTime.now());
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(HongguoGuestSession.sessionKey, old);
+      expect(await sessions.refresh(), isFalse);
+      expect(sessions.value == newer, isTrue);
+    });
+
+    test('历史版本的异常存储类型不会导致初始化失败或游客回退', () async {
+      SharedPreferences.setMockInitialValues({
+        HongguoGuestSession.sessionKey: true,
+        HongguoGuestSession.createdKey: 'invalid',
+      });
+      final sessions = HongguoGuestSession();
+      await sessions.preload();
+      expect(sessions.value, isNull);
+      final when = DateTime.fromMillisecondsSinceEpoch(10000);
+      sessions.resetForTesting(newer, when);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(HongguoGuestSession.sessionKey, old);
+      expect(await sessions.refresh(), isFalse);
+      await prefs.setInt(HongguoGuestSession.createdKey, 10000);
+      expect(await sessions.refresh(), isFalse);
+      expect(sessions.value == newer, isTrue);
+      await prefs.setInt(HongguoGuestSession.createdKey, 10001);
+      expect(await sessions.refresh(), isTrue);
+      expect(sessions.value == old, isTrue);
+    });
+
+    test('同名非内置脚本不能读取或替换持久游客', () async {
+      final sessions = HongguoGuestSession()..resetForTesting(newer);
+      final client = MockClient((_) async => http.Response('{}', 200));
+      final runtime = CatPawJsRuntime.configured(
+        client: client,
+        guestSessions: sessions,
+      );
+      addTearDown(client.close);
+      addTearDown(runtime.dispose);
+      await runtime.init('''
+$script
+spider.home = async () => ({class: globalThis.__hongguoCachedDevice ? [{type_id: 'unexpected'}] : []});
+''');
+      expect(runtime.sourceStatus, contains('与内置脚本不同'));
+      expect((await runtime.home()).classes, isEmpty);
+      await runtime.detail('1');
+      await sessions.pendingWrites;
+      expect(sessions.value == newer, isTrue);
+    });
+
+    test('不同运行环境共享首个有效游客，重复保存不改变修订号', () async {
+      final sessions = HongguoGuestSession();
+      final client = MockClient((_) async => http.Response('{}', 200));
+      addTearDown(client.close);
+      for (final scope in ['详情', '播放']) {
+        final runtime = CatPawJsRuntime.configured(
+          client: client,
+          guestSessions: sessions,
+          diagnosticContext: scope,
+        );
+        addTearDown(runtime.dispose);
+        await runtime.init(script);
+        await runtime.detail('1');
+        await sessions.pendingWrites;
+        expect(sessions.value == old, isTrue);
+        expect(sessions.revision, 1);
+      }
+    });
+
+    testWidgets('窄屏可查看取流失败的完整错误码和运行环境', (tester) async {
+      final entry = SourceDiagnosticEntry(
+        at: DateTime.now(),
+        context: '正式播放',
+        stage: '播放取流（排队 12ms）',
+        elapsedMs: 1356,
+        errorCode: 'SOURCE_CONFIGURATION_MISSING',
+        sessionStatus: '内置脚本一致；原生配置桥接未注册；未载入游客会话',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 280,
+              child: SingleChildScrollView(
+                child: DiagnosticEntryCard(entry: entry),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text(entry.errorCode), findsOneWidget);
+      expect(find.textContaining(entry.sessionStatus), findsOneWidget);
+    });
+
+    test('运行记录明确区分首页、详情、取流，并且不导出设备标识', () async {
+      final sessions = HongguoGuestSession()..resetForTesting(old);
+      final diagnostics = SourceDiagnostics();
+      final client = MockClient((_) async => http.Response('{}', 200));
+      final runtime = CatPawJsRuntime.configured(
+        client: client,
+        guestSessions: sessions,
+        recorder: diagnostics,
+      );
+      addTearDown(client.close);
+      addTearDown(runtime.dispose);
+      await runtime.init(script);
+      await runtime.home();
+      await runtime.detail('1');
+      await runtime.play('', '1');
+      await sessions.pendingWrites;
+      final entries = diagnostics.entries;
+      expect(entries.map((e) => e.stage.split('（').first), [
+        '首页分类',
+        '详情解析',
+        '播放取流',
+      ]);
+      expect(entries.last.errorCode, 'EMPTY_RESPONSE');
+      final report = diagnostics.report(version: '1.0.0', sourceHash: 'test');
+      expect(report, isNot(contains('10000000002')));
+      expect(report, contains('游客会话'));
+      expect(report, contains('内置脚本一致'));
+    });
+  });
+
   group('切季播放恢复与 JS 响应解析回归', () {
     test('发现与搜索保留配置错误码，避免引导用户重置凭证', () async {
       final browser = CatalogBrowser(_ConfigurationFailureRepository());
