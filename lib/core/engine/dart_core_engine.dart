@@ -949,6 +949,8 @@ class DartCoreEngine {
       final runtime = await _spiderPool.get(source, script, scope: scope);
       if (detailId != null) _spiderPool.shareDetail(source, detailId, runtime);
       return runtime;
+    } on CatPawSourceFailure {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -1267,22 +1269,22 @@ class DartCoreEngine {
     };
   }
 
+  String _seriesId(Map<dynamic, dynamic> drama, String source, String dramaId) {
+    final explicit = drama['sourceId']?.toString().trim() ?? '';
+    final raw = explicit.isEmpty ? dramaId.trim() : explicit;
+    final id = raw.split(':').last.trim();
+    return source.isNotEmpty && id.startsWith('${source}_')
+        ? id.substring(source.length + 1).trim()
+        : id;
+  }
+
   Future<Map<String, dynamic>> _getDetail(Map<String, dynamic> drama) async {
     final dramaId = drama['id']?.toString() ?? '';
     final source = (drama['source']?.toString().isNotEmpty == true)
         ? drama['source']!.toString()
         : (dramaId.contains(':') ? dramaId.split(':').first : 'hongguo');
 
-    var rawSourceId = drama['sourceId']?.toString() ?? '';
-    if (rawSourceId.trim().isEmpty) {
-      rawSourceId = dramaId;
-    }
-    if (rawSourceId.contains(':')) {
-      rawSourceId = rawSourceId.split(':').last;
-    } else if (source.isNotEmpty && rawSourceId.startsWith('${source}_')) {
-      rawSourceId = rawSourceId.substring(source.length + 1);
-    }
-    final sourceId = rawSourceId.trim();
+    final sourceId = _seriesId(drama, source, dramaId);
 
     late final Map<String, dynamic> spiderVod;
     final rt = await _getSpiderRuntime(
@@ -1397,27 +1399,27 @@ class DartCoreEngine {
         ? drama['source']!.toString()
         : (dramaId.contains(':') ? dramaId.split(':').first : 'hongguo');
 
-    var rawSourceId = drama['sourceId']?.toString() ?? '';
-    if (rawSourceId.trim().isEmpty) {
-      rawSourceId = dramaId;
-    }
-    if (rawSourceId.contains(':')) {
-      rawSourceId = rawSourceId.split(':').last;
-    }
-    final sourceId = rawSourceId.trim();
+    final sourceId = _seriesId(drama, source, dramaId);
     final episodeIndex = (input['index'] as num?)?.toInt() ?? 1;
     final chapter = input['chapter'];
 
     Object? sourceFailure;
     final requestedScope = input['scope']?.toString().trim();
-    final rt = await _getSpiderRuntime(
-      source,
-      scope: (requestedScope != null && requestedScope.isNotEmpty)
-          ? requestedScope
-          : _scopeFor(input['action']?.toString() ?? 'resolve', input),
-      detailId: sourceId,
-    );
-    if (rt != null) {
+    CatPawJsRuntime? runtime;
+    try {
+      runtime = await _getSpiderRuntime(
+        source,
+        scope: (requestedScope != null && requestedScope.isNotEmpty)
+            ? requestedScope
+            : _scopeFor(input['action']?.toString() ?? 'resolve', input),
+        detailId: sourceId,
+      );
+    } on CatPawSourceFailure catch (error) {
+      if (error.code != 'SOURCE_INIT_FAILED') rethrow;
+      sourceFailure = error;
+    }
+    if (runtime != null) {
+      final rt = runtime;
       final flags = <Map<String, dynamic>>[
         {
           'quality': (input['quality'] as num?)?.toInt() ?? 0,

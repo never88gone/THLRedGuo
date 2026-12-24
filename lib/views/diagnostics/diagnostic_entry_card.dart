@@ -165,7 +165,8 @@ class DiagnosticEntryCard extends StatelessWidget {
             ],
 
             if (entry.sessionStatus.isNotEmpty &&
-                (entry.stage.startsWith('播放取流') ||
+                (entry.stage.startsWith('搜索调用') ||
+                    entry.stage.startsWith('播放取流') ||
                     entry.stage.startsWith('详情解析'))) ...[
               const SizedBox(height: 8),
               Text(

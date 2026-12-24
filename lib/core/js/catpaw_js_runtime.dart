@@ -180,6 +180,7 @@ class CatPawSourceFailure implements Exception {
       'EMPTY_RESPONSE' => '官方播放接口连接成功，但没有返回播放数据',
       'RESPONSE_NOT_UTF8' => '官方播放接口返回了无法解码的数据',
       'GUEST_REGISTRATION_FAILED' => '官方访客会话初始化失败，请重试',
+      'SOURCE_INIT_FAILED' => '数据源初始化失败，请导出诊断报告',
       'SOURCE_CONFIGURATION_MISSING' => '当前数据源缺少播放配置，请导出诊断报告',
       'LOCAL_PROFILE_REQUIRED' ||
       'LOCAL_PROFILE_INVALID' => '数据源签名配置不可用，请更新数据源后重试',
@@ -1323,12 +1324,13 @@ globalThis.__native_save_device = function(json) {
             at: DateTime.now().toUtc(),
             context: diagnosticContext,
             stage: '$operation（排队 ${queueMs}ms）',
-            sessionStatus: operation == '播放取流' || operation == '详情解析'
-                ? [
-                    _sourceStatus,
-                    _guestStatus,
-                  ].where((s) => s.isNotEmpty).join('；')
-                : '',
+            sessionStatus: switch (operation) {
+              '播放取流' || '详情解析' || '搜索调用' => [
+                _sourceStatus,
+                _guestStatus,
+              ].where((s) => s.isNotEmpty).join('；'),
+              _ => '',
+            },
             elapsedMs: stopwatch.elapsedMilliseconds,
             errorCode: code,
             advice: code.isEmpty ? '' : SourceDiagnostics.adviceForCode(code),
@@ -2183,6 +2185,7 @@ class CatPawRuntimePool {
     final runtime = CatPawJsRuntime.configured(
       client: _httpClient,
       diagnosticContext: switch (scope) {
+        'search' => '短剧搜索',
         'detail' => '剧集详情',
         'playback' => '正式播放',
         'preload' => '预加载',
@@ -2198,9 +2201,23 @@ class CatPawRuntimePool {
         }
         _pool[key] = runtime;
         return runtime;
-      } catch (_) {
+      } catch (error) {
         runtime.dispose();
-        rethrow;
+        if (_isDisposed || _generations[key] != generation) {
+          throw CatPawSourceFailure.playback('cancelled');
+        }
+        if (sourceId != 'hongguo' || error is CatPawSourceFailure) rethrow;
+        final failure = CatPawSourceFailure.playback('SOURCE_INIT_FAILED');
+        runtime.diagnostics.add(
+          SourceDiagnosticEntry(
+            at: DateTime.now().toUtc(),
+            context: runtime.diagnosticContext,
+            stage: '数据源初始化',
+            errorCode: failure.code,
+            advice: SourceDiagnostics.adviceForCode(failure.code),
+          ),
+        );
+        throw failure;
       }
     }();
     _pending[key] = future;

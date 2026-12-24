@@ -16,7 +16,8 @@ class PlaybackRecovery {
   Duration get retryDelay => _retryDelay;
 
   static int attemptLimitFor(String errorCode) {
-    if (errorCode == 'SOURCE_CONFIGURATION_MISSING' ||
+    if (errorCode == 'SOURCE_INIT_FAILED' ||
+        errorCode == 'SOURCE_CONFIGURATION_MISSING' ||
         errorCode.startsWith('LOCAL_PROFILE_')) {
       return 0;
     }
