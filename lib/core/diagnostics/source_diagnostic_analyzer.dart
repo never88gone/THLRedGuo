@@ -112,7 +112,8 @@ class SourceDiagnosticAnalyzer {
       final dynamic dyn = error;
       final c = (dyn.code as Object?)?.toString().trim() ?? '';
       final msg = (dyn.message as Object?)?.toString() ?? '';
-      if (c == 'SOURCE_CONFIGURATION_MISSING' ||
+      if (c == 'SOURCE_INIT_FAILED' ||
+          c == 'SOURCE_CONFIGURATION_MISSING' ||
           c.startsWith('LOCAL_PROFILE_')) {
         return DiagnosticAnalysisResult(
           category: 'CONFIGURATION',
@@ -471,6 +472,7 @@ class SourceDiagnosticAnalyzer {
       return '域名解析失败，请检查 DNS、去广告规则（如 AdGuard）或分流代理是否拦截，并用手机热点对照。';
     }
     return switch (code) {
+      'SOURCE_INIT_FAILED' => '数据源初始化失败，请核对应用和数据源版本并导出诊断报告。',
       'SOURCE_CONFIGURATION_MISSING' => '数据源缺少播放配置，请导出诊断报告并注明应用构建号。',
       'LOCAL_PROFILE_REQUIRED' ||
       'LOCAL_PROFILE_INVALID' => '请更新 JS 数据源后重试，持续失败时导出诊断报告。',

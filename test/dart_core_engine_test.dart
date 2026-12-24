@@ -286,6 +286,9 @@ spider.home = async () => ({class: globalThis.__hongguoCachedDevice ? [{type_id:
       addTearDown(client.close);
       addTearDown(runtime.dispose);
       await runtime.init(script);
+      await runtime.search('查询');
+      expect(diagnostics.entries.single.sessionStatus, contains('内置脚本一致'));
+      diagnostics.clear();
       await runtime.home();
       await runtime.detail('1');
       await runtime.play('', '1');
@@ -305,6 +308,82 @@ spider.home = async () => ({class: globalThis.__hongguoCachedDevice ? [{type_id:
   });
 
   group('切季播放恢复与 JS 响应解析回归', () {
+    test('旧记录的剧集编号在详情、播放、预加载和交接中一致', () async {
+      final engine = DartCoreEngine.instance;
+      final loaded = await engine.dispatch({
+        'action': 'jsSource.load',
+        'fileName': 'hongguo.js',
+        'script': r"""
+var spider = {
+  meta: {id:'hongguo',name:'测试'},
+  detail: async id => ({vod_name:id,vod_play_url:'1#2'}),
+  play: async (flag,id,flags) => ({
+    error: flags[0].seriesId === '7688558312157088793' && id === '7688558312157088793_2' ? 'CHECKED' : 'WRONG_SERIES'
+  })
+};
+""",
+      });
+      expect(loaded['ok'], isTrue);
+      const series = '7688558312157088793';
+      for (final id in [
+        series,
+        'hongguo_$series',
+        'hongguo:$series',
+        'hongguo:hongguo_$series',
+      ]) {
+        final drama = {'source': 'hongguo', 'id': id};
+        final detail = await engine.dispatch({
+          'action': 'detail',
+          'drama': drama,
+        });
+        expect(detail['data']['drama']['title'], series);
+        for (final action in ['resolve', 'preload', 'prepareHandoff']) {
+          final result = await engine.dispatch({
+            'action': action,
+            'drama': drama,
+            'index': 2,
+          });
+          expect(result['code'], 'CHECKED', reason: '$action $id');
+        }
+      }
+    });
+
+    test('JS 初始化失败不误报无片源、重复取流或引导重置游客', () async {
+      final engine = DartCoreEngine.instance;
+      final loaded = await engine.dispatch({
+        'action': 'jsSource.load',
+        'fileName': 'hongguo.js',
+        'script':
+            "var spider={meta:{id:'hongguo',name:'测试'}}; throw new Error('private-marker');",
+      });
+      expect(loaded['ok'], isTrue);
+      for (final action in ['resolve', 'preload', 'detail', 'catalog']) {
+        final result = await engine.dispatch({
+          'action': action,
+          'source': 'hongguo',
+          'query': 'test',
+          'drama': {'source': 'hongguo', 'id': 'hongguo:1'},
+          'index': 1,
+        });
+        expect(result['code'], 'SOURCE_INIT_FAILED', reason: action);
+        expect(result['error'], isNot(contains('private-marker')));
+        expect(PlaybackRecovery.attemptLimitFor(result['code']), 0);
+        expect(
+          SourceResetCoordinator.shouldOfferReset(
+            errorCode: result['code'],
+            dramaSource: 'hongguo',
+          ),
+          isFalse,
+        );
+      }
+      final direct = await engine.dispatch({
+        'action': 'resolve',
+        'drama': {'source': 'hongguo', 'id': 'hongguo:1'},
+        'chapter': {'url': 'https://synthetic.test/direct.mp4'},
+      });
+      expect(direct['ok'], isTrue);
+    });
+
     test('发现与搜索保留配置错误码，避免引导用户重置凭证', () async {
       final browser = CatalogBrowser(_ConfigurationFailureRepository());
       const group = SourceGroup('hongguo', '红果', [SourceSite.hongguo]);
