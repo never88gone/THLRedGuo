@@ -6,7 +6,7 @@ class HongguoPlaybackProfile {
   static int _revision = 0;
   static Map<String, dynamic>? _runtime;
   static Future<Map<String, dynamic>?>? _loading;
-  static String _summary = 'JS 内置签名 v04.10.03';
+  static String _summary = '未检查';
 
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
@@ -19,8 +19,8 @@ class HongguoPlaybackProfile {
         value?['imported'] == true &&
             version is String &&
             RegExp(r'^[0-9.]{1,32}$').hasMatch(version)
-        ? 'JS 数据源 · 本机兼容缓存 $version'
-        : 'JS 内置签名';
+        ? '已导入 $version'
+        : '未检测到兼容缓存';
   }
 
   static Future<Map<String, dynamic>> metadata() async {
@@ -79,7 +79,7 @@ class HongguoPlaybackProfile {
   static Future<void> remove() async {
     await _channel.invokeMethod<void>('removeHongguoPlaybackProfile');
     _invalidate();
-    _summary = 'JS 内置签名';
+    _summary = '未检测到兼容缓存';
   }
 
   static void _invalidate() {

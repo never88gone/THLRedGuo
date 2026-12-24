@@ -140,9 +140,9 @@ class SourceDiagnosticRedactor {
     buffer.writeln(
       '  - 操作系统: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
     );
-    buffer.writeln('  - 数据源指纹: hongguo · SHA256 $sourceHash');
+    buffer.writeln('  - 内置数据源指纹: hongguo · SHA256 $sourceHash');
     if (HongguoPlaybackProfile.supported) {
-      buffer.writeln('  - 签名方式: ${HongguoPlaybackProfile.diagnosticSummary}');
+      buffer.writeln('  - 本机兼容缓存: ${HongguoPlaybackProfile.diagnosticSummary}');
     }
     buffer.writeln(
       '  - 系统地区: ${Platform.localeName} · 时区: ${DateTime.now().timeZoneName}',
