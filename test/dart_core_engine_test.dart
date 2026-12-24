@@ -14,7 +14,25 @@ import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 import 'package:THLRedLook/core/player/playback_diagnostics.dart';
 import 'package:THLRedLook/core/player/playback_loader.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
+import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/views/browser/catalog_browser.dart';
+
+class _ConfigurationFailureRepository extends AppRepository {
+  @override
+  Future<CatalogPage> catalog(
+    String source, {
+    int page = 1,
+    String query = '',
+    String category = '',
+    bool force = false,
+  }) async {
+    throw AppFailure('数据源缺少配置', code: 'SOURCE_CONFIGURATION_MISSING');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
 
 class _RecoveryRepository extends AppRepository {
   final pending = <String, Completer<PlaybackPlan>>{};
@@ -42,6 +60,28 @@ class _RecoveryRepository extends AppRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   group('切季播放恢复与 JS 响应解析回归', () {
+    test('发现与搜索保留配置错误码，避免引导用户重置凭证', () async {
+      final browser = CatalogBrowser(_ConfigurationFailureRepository());
+      const group = SourceGroup('hongguo', '红果', [SourceSite.hongguo]);
+      for (final query in ['', '雾锁情迷']) {
+        await expectLater(
+          browser.load(group, query: query, force: true),
+          throwsA(
+            isA<AppFailure>()
+                .having((e) => e.code, 'code', 'SOURCE_CONFIGURATION_MISSING')
+                .having(
+                  (e) => SourceResetCoordinator.shouldOfferReset(
+                    error: e,
+                    dramaSource: 'hongguo',
+                  ),
+                  'shouldOfferReset',
+                  isFalse,
+                ),
+          ),
+        );
+      }
+    });
+
     test('更新分集后保留最后一次取流失败，不再按缺集反复请求', () async {
       final engine = DartCoreEngine.instance;
       for (final mode in ['thrown', 'rejected', 'returned', 'success']) {

@@ -193,6 +193,7 @@ class CatalogBrowser {
     final session = _sessions.putIfAbsent(key, _CatalogSession.new);
     final generation = ++session.generation;
     final failures = <String, String>{};
+    AppFailure? singleSourceFailure;
     final sourceOrder = requests.keys.toList();
     for (final source in sourceOrder) {
       session.entries.putIfAbsent(source, _CatalogEntry.new);
@@ -324,12 +325,15 @@ class CatalogBrowser {
         entry.nextPage = page;
         entry.hasMore = query.isEmpty || SourceSite.byId(source).pagedSearch;
         entry.fresh = false;
+        if (sourceOrder.length == 1 && error is AppFailure) {
+          singleSourceFailure = error;
+        }
         failures[source] = error.toString();
       }
     });
     final result = snapshot();
     if (result.items.isEmpty && failures.isNotEmpty) {
-      throw AppFailure(result.warning);
+      throw singleSourceFailure ?? AppFailure(result.warning);
     }
     return result;
   }
