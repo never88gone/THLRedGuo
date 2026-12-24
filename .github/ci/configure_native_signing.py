@@ -1,6 +1,7 @@
 import argparse
 import base64
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 import re
@@ -214,6 +215,16 @@ def read_pinned_sha256(pin_file=PIN_FILE):
     return checksum
 
 
+def compute_local_source_sha256(root=ROOT):
+    path = Path(root) / 'assets' / 'sources' / 'hongguo.js'
+    if not path.is_file():
+        raise ValueError(f'Missing local source file: {path}')
+    data = path.read_bytes()
+    if len(data) < 1000 or not re.search(rb'id\s*:\s*["\']hongguo["\']', data[:4000]):
+        raise ValueError(f'Invalid local hongguo.js source file: {path}')
+    return hashlib.sha256(data).hexdigest()
+
+
 def _mask_bytes(raw_bytes, mask):
     return [raw_bytes[i] ^ mask[i % len(mask)] for i in range(len(raw_bytes))]
 
@@ -353,14 +364,22 @@ def _resolve_targets(target):
     return TARGETS if target == 'all' else (target,)
 
 
-def inject_targets(target, root=ROOT, config_path=None, pin_file=PIN_FILE, require=False):
+def inject_targets(
+    target, root=ROOT, config_path=None, pin_file=PIN_FILE, require=False, local_source=False
+):
+    if local_source and is_ci():
+        raise ValueError('Local source override is forbidden in CI environments')
     decoded = load_configuration(root=root, config_path=config_path)
     if decoded is None:
         if require or requires_signing_in_env():
             raise ValueError('Missing HONGGUO_SIGNING_CONFIG or publicinfo/THLRedGuo-signing.json')
         print('[NOTE] 未提供 HONGGUO_SIGNING_CONFIG，保持原生未配置签名模板。', flush=True)
         return False
-    pinned = read_pinned_sha256(pin_file)
+    if local_source:
+        pinned = compute_local_source_sha256(root=root)
+        print(f'[INFO] 本地调试模式：锁定当前本地脚本 SHA-256 ({pinned})', flush=True)
+    else:
+        pinned = read_pinned_sha256(pin_file)
     for item in _resolve_targets(target):
         path = target_path(item, root=root)
         _write_atomic(path, render_injected(item, decoded, pinned))
@@ -417,10 +436,18 @@ def main():
     parser.add_argument('--target', choices=[*TARGETS, 'all'], default='all')
     parser.add_argument('--config', type=Path)
     parser.add_argument('--require', action='store_true')
+    parser.add_argument('--local-source', action='store_true')
     options = parser.parse_args()
     try:
+        if options.local_source and options.action != 'inject':
+            raise ValueError('--local-source is only supported with inject')
         if options.action == 'inject':
-            inject_targets(options.target, config_path=options.config, require=options.require)
+            inject_targets(
+                options.target,
+                config_path=options.config,
+                require=options.require,
+                local_source=options.local_source,
+            )
         elif options.action == 'restore':
             restore_targets(options.target)
         else:
