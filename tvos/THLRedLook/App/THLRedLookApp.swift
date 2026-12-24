@@ -8,7 +8,9 @@ struct THLRedLookApp: App {
             THLRedLookConfiguration(
                 appDisplayName: "糖葫芦HawTF",
                 urlSchemes: ["thlredlook"],
-                showLaunchSplash: true
+                showLaunchSplash: true,
+                trustedHongguoScriptSHA256s: HongguoNativeSigningConfig.trustedSourceSHA256s,
+                signingConfigProvider: { HongguoNativeSigningConfig.current() }
             )
         )
     }

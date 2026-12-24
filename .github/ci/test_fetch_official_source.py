@@ -85,7 +85,11 @@ class FetchTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         verify_package(package, digest(self.template))
 
-    def test_workflows_do_not_request_source_signing_material(self):
+    def test_workflows_only_pass_signing_material_for_native_cleanup(self):
         for workflow in (fetch.ROOT / '.github/workflows').glob('*.yml'):
             with self.subTest(workflow=workflow.name):
-                self.assertNotIn('HONGGUO_SIGNING_CONFIG', workflow.read_text(encoding='utf-8'))
+                text = workflow.read_text(encoding='utf-8')
+                self.assertNotIn('prepare_official_source', text)
+                if 'HONGGUO_SIGNING_CONFIG' in text:
+                    self.assertIn('configure_native_signing.py restore', text)
+                    self.assertIn('configure_native_signing.py verify-clean', text)

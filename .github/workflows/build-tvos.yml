@@ -120,6 +120,8 @@ jobs:
             echo "::notice::未配置 tvOS 签名证书 Secrets，本次构建仅生成未签名发布包。"
           fi
       - name: 构建并打包 tvOS 原生应用
+        env:
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
         run: |
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ] && [ -f tvos/ExportOptions.plist ]; then
             python .github/ci/build_tvos.py --edition testflight --package --export-options tvos/ExportOptions.plist
@@ -183,6 +185,11 @@ jobs:
         run: |
           security delete-keychain build.keychain 2>/dev/null || true
           rm -rf ~/.appstoreconnect
+      - name: 清理临时原生签名配置
+        if: always()
+        run: |
+          python .github/ci/configure_native_signing.py restore --target tvos
+          python .github/ci/configure_native_signing.py verify-clean --target tvos
       - name: 清理临时数据源
         if: always() && steps.source.outcome == 'success'
         run: python .github/ci/fetch_official_source.py clean

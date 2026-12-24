@@ -11,6 +11,7 @@ from pathlib import Path
 from app_build import sync_project_version, get_beijing_tvos_build_number
 
 from fetch_official_source import SOURCE, verify_pinned
+from configure_native_signing import prepared_native_signing
 
 root = Path(__file__).resolve().parents[2]
 
@@ -66,9 +67,10 @@ def main():
     cfg = edition_config(args.edition)
     if cfg["bundle_official_source"]:
         verify_pinned(SOURCE.read_bytes())
-    if cfg["sync_flutter_version"]:
-        sync_project_version(root, cfg["version"])
-    build(args, cfg, xcodebuild, workspace_path, project_path)
+    with prepared_native_signing('tvos', root=root):
+        if cfg["sync_flutter_version"]:
+            sync_project_version(root, cfg["version"])
+        build(args, cfg, xcodebuild, workspace_path, project_path)
 
 
 def verify_built_package(cfg: dict, bundle_path: Path = None, ipa_path: Path = None):

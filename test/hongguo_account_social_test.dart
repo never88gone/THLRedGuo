@@ -16,6 +16,7 @@ import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'test_helpers/official_source_fixture.dart';
 import 'package:THLRedLook/pages/account/account_page.dart';
 
 class _Service extends HongguoAccountService {
@@ -79,6 +80,7 @@ class _Service extends HongguoAccountService {
       ),
     ], hasMore: false);
   }
+
   @override
   Future<HongguoSocialSnapshot> setLiked(
     Drama drama,
@@ -112,6 +114,10 @@ Future<void> login(HongguoAccountSession session, String id) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    installSyntheticNativeSigningForTesting();
+    addTearDown(clearSyntheticNativeSigningForTesting);
+  });
   test('失败保留已确认点赞状态，服务端确认后才更新', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final session = HongguoAccountSession();
@@ -214,51 +220,61 @@ void main() {
     await session.logout();
     expect(controller.isSubscribed(upcoming), isFalse);
   });
-  test('subscribeDelete 发送 64 位整数数组与 reading.snssdk.com 且 subscribeList 保留 itemId', () async {
-    final client = MockClient((request) async {
-      if (request.url.path == '/service/2/device_register/') {
-        return http.Response(
-          '{"device_id_str":"7345678901234567100","install_id_str":"7345678901234567200"}',
-          200,
-        );
-      }
-      return http.Response('{"code":0}', 200);
-    });
-    final runtime = CatPawJsRuntime(client);
-    addTearDown(runtime.dispose);
-    await runtime.init(await rootBundle.loadString('assets/sources/hongguo.js'));
+  test(
+    'subscribeDelete 发送 64 位整数数组与 reading.snssdk.com 且 subscribeList 保留 itemId',
+    () async {
+      final client = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return http.Response(
+            '{"device_id_str":"7345678901234567100","install_id_str":"7345678901234567200"}',
+            200,
+          );
+        }
+        return http.Response('{"code":0}', 200);
+      });
+      final runtime = CatPawJsRuntime.configured(
+        client: client,
+        trustOfficialScriptForTesting: true,
+      );
+      addTearDown(runtime.dispose);
+      await runtime.init(
+        await rootBundle.loadString('assets/sources/hongguo.js'),
+      );
 
-    final req = await runtime.accountRequest('subscribeDelete', {
-      'itemIds': ['7712340773387111448', '7712340773387111449'],
-      'isOnline': 'true',
-      'tabType': 13,
-    });
-    final uri = Uri.parse(req['url'] as String);
-    expect(uri.host, 'reading.snssdk.com');
-    expect(uri.path, '/reading/user/subscribe/delete/v');
-    expect(
-      req['body'],
-      '{"item_id":[7712340773387111448,7712340773387111449],"all_select":false,"not_del_item_id":[],"is_online":true,"tab_type":13}',
-    );
+      final req = await runtime.accountRequest('subscribeDelete', {
+        'itemIds': ['7712340773387111448', '7712340773387111449'],
+        'isOnline': 'true',
+        'tabType': 13,
+      });
+      final uri = Uri.parse(req['url'] as String);
+      expect(uri.host, 'reading.snssdk.com');
+      expect(uri.path, '/reading/user/subscribe/delete/v');
+      expect(
+        req['body'],
+        '{"item_id":[7712340773387111448,7712340773387111449],"all_select":false,"not_del_item_id":[],"is_online":true,"tab_type":13}',
+      );
 
-    final parsedList = runtime.accountParse(
-      'subscribeList',
-      '{"code":0,"data":{"has_more":false,"next_offset":0,"subscribe_items":[{"item_id":7799887766554433221,"is_online":true,"subscribe_data":{"series_id":7712340773387111448,"title":"已上线短剧","episode_cnt":20}}]}}',
-    );
-    final items = parsedList['items'] as List;
-    expect(items.length, 1);
-    final row = Map<String, dynamic>.from(items.first as Map);
-    expect(row['id'], '7712340773387111448');
-    expect(row['itemId'], '7799887766554433221');
+      final parsedList = runtime.accountParse(
+        'subscribeList',
+        '{"code":0,"data":{"has_more":false,"next_offset":0,"subscribe_items":[{"item_id":7799887766554433221,"is_online":true,"subscribe_data":{"series_id":7712340773387111448,"title":"已上线短剧","episode_cnt":20}}]}}',
+      );
+      final items = parsedList['items'] as List;
+      expect(items.length, 1);
+      final row = Map<String, dynamic>.from(items.first as Map);
+      expect(row['id'], '7712340773387111448');
+      expect(row['itemId'], '7799887766554433221');
 
-    final parsedDel = runtime.accountParse(
-      'subscribeDelete',
-      '{"status_code":0,"data":{"is_online":true}}',
-    );
-    expect(parsedDel['valid'], isTrue);
-  });
+      final parsedDel = runtime.accountParse(
+        'subscribeDelete',
+        '{"status_code":0,"data":{"is_online":true}}',
+      );
+      expect(parsedDel['valid'], isTrue);
+    },
+  );
 
-  testWidgets('个人中心我的预约取消待上线剧集走 subscribeDelete 而非 uncover_subscribe', (tester) async {
+  testWidgets('个人中心我的预约取消待上线剧集走 subscribeDelete 而非 uncover_subscribe', (
+    tester,
+  ) async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final session = HongguoAccountSession();

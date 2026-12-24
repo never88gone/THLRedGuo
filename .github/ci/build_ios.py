@@ -11,6 +11,7 @@ from pathlib import Path
 from app_build import BuildVariant, add_variant_argument, sync_project_version, get_beijing_build_number
 
 from check_release_source import verify_package
+from configure_native_signing import prepared_native_signing
 from fetch_official_source import PIN, SOURCE, verify_pinned
 
 root = Path(__file__).resolve().parents[2]
@@ -33,8 +34,9 @@ def main():
         raise SystemExit('请安装 Flutter 和 CocoaPods。')
     beijing_build = get_beijing_build_number()
     verify_pinned(SOURCE.read_bytes())
-    sync_project_version(root, "1.0.0", build_number=beijing_build)
-    build(options, variant, flutter, beijing_build)
+    with prepared_native_signing('flutter', root=root):
+        sync_project_version(root, "1.0.0", build_number=beijing_build)
+        build(options, variant, flutter, beijing_build)
 
 
 def build(options, variant, flutter, beijing_build):

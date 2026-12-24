@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / '.github' / 'ci'))
 
 from app_build import BuildVariant, add_variant_argument, get_beijing_build_number
 from fetch_official_source import harmony_module, verify_pinned
+from configure_native_signing import prepared_native_signing
 
 
 def get_app_bundle_name(root: Path, override_bundle_id: str = '') -> str:
@@ -329,60 +330,61 @@ def main():
     checksums: list[str] = []
 
     try:
-        if options.format in ('hap', 'both'):
-            hap_mode = 'release' if options.build_mode == 'release' else 'default'
-            build_args = [
-                *hvigor_cmd,
-                '--mode', 'module',
-                '-p', 'module=entry@default',
-                '-p', 'product=default',
-            ]
-            if hap_mode == 'release':
-                build_args.extend(['-p', 'buildMode=release'])
-            build_args.extend(['assembleHap', '--no-daemon'])
-            print(f"[EXEC] {' '.join(build_args)}", flush=True)
-            subprocess.run(build_args, cwd=harmony_dir, env=env, check=True)
+        with prepared_native_signing('harmonyos', root=root):
+            if options.format in ('hap', 'both'):
+                hap_mode = 'release' if options.build_mode == 'release' else 'default'
+                build_args = [
+                    *hvigor_cmd,
+                    '--mode', 'module',
+                    '-p', 'module=entry@default',
+                    '-p', 'product=default',
+                ]
+                if hap_mode == 'release':
+                    build_args.extend(['-p', 'buildMode=release'])
+                build_args.extend(['assembleHap', '--no-daemon'])
+                print(f"[EXEC] {' '.join(build_args)}", flush=True)
+                subprocess.run(build_args, cwd=harmony_dir, env=env, check=True)
 
-            hap_search_paths = [
-                harmony_dir / 'entry' / 'build' / 'default' / 'outputs' / 'default' / 'entry-default-signed.hap',
-                harmony_dir / 'entry' / 'build' / 'default' / 'outputs' / 'default' / 'entry-default-unsigned.hap',
-            ]
-            target_hap = next((p for p in hap_search_paths if p.is_file()), None)
-            if not target_hap:
-                all_haps = list(harmony_dir.glob('**/*.hap'))
-                if all_haps:
-                    target_hap = all_haps[0]
-            if not target_hap:
-                raise SystemExit("错误：未在构建输出目录找到生成的 .hap 文件！")
+                hap_search_paths = [
+                    harmony_dir / 'entry' / 'build' / 'default' / 'outputs' / 'default' / 'entry-default-signed.hap',
+                    harmony_dir / 'entry' / 'build' / 'default' / 'outputs' / 'default' / 'entry-default-unsigned.hap',
+                ]
+                target_hap = next((p for p in hap_search_paths if p.is_file()), None)
+                if not target_hap:
+                    all_haps = list(harmony_dir.glob('**/*.hap'))
+                    if all_haps:
+                        target_hap = all_haps[0]
+                if not target_hap:
+                    raise SystemExit("错误：未在构建输出目录找到生成的 .hap 文件！")
 
-            hap_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-signed.hap'
-            export_artifact(target_hap, hap_dest, checksums, f"HAP ({'已签名' if is_signed else '未签名'})")
+                hap_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-signed.hap'
+                export_artifact(target_hap, hap_dest, checksums, f"HAP ({'已签名' if is_signed else '未签名'})")
 
-        if options.format in ('app', 'both'):
-            app_args = [
-                *hvigor_cmd,
-                '--mode', 'project',
-                '-p', 'product=release',
-                '-p', 'buildMode=release',
-                'assembleApp',
-                '--no-daemon',
-            ]
-            print(f"[EXEC] {' '.join(app_args)}", flush=True)
-            subprocess.run(app_args, cwd=harmony_dir, env=env, check=True)
+            if options.format in ('app', 'both'):
+                app_args = [
+                    *hvigor_cmd,
+                    '--mode', 'project',
+                    '-p', 'product=release',
+                    '-p', 'buildMode=release',
+                    'assembleApp',
+                    '--no-daemon',
+                ]
+                print(f"[EXEC] {' '.join(app_args)}", flush=True)
+                subprocess.run(app_args, cwd=harmony_dir, env=env, check=True)
 
-            app_search_paths = [
-                harmony_dir / 'build' / 'outputs' / 'release' / 'harmonyos-release-signed.app',
-                harmony_dir / 'build' / 'outputs' / 'default' / 'harmonyos-default-signed.app',
-            ]
-            target_app = next((p for p in app_search_paths if p.is_file()), None)
-            if not target_app:
-                signed_apps = sorted(harmony_dir.glob('**/*-signed.app'))
-                target_app = signed_apps[0] if signed_apps else next(iter(sorted(harmony_dir.glob('**/*.app'))), None)
-            if not target_app:
-                raise SystemExit("错误：未在构建输出目录找到生成的 .app 文件！")
+                app_search_paths = [
+                    harmony_dir / 'build' / 'outputs' / 'release' / 'harmonyos-release-signed.app',
+                    harmony_dir / 'build' / 'outputs' / 'default' / 'harmonyos-default-signed.app',
+                ]
+                target_app = next((p for p in app_search_paths if p.is_file()), None)
+                if not target_app:
+                    signed_apps = sorted(harmony_dir.glob('**/*-signed.app'))
+                    target_app = signed_apps[0] if signed_apps else next(iter(sorted(harmony_dir.glob('**/*.app'))), None)
+                if not target_app:
+                    raise SystemExit("错误：未在构建输出目录找到生成的 .app 文件！")
 
-            app_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-release.app'
-            export_artifact(target_app, app_dest, checksums, f"APP ({bundle_name})")
+                app_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-release.app'
+                export_artifact(target_app, app_dest, checksums, f"APP ({bundle_name})")
     finally:
         if original_profile is not None and profile_path.is_file():
             profile_path.write_text(original_profile, encoding='utf-8')
