@@ -1444,8 +1444,8 @@ class DartCoreEngine {
             sourceId.isNotEmpty) {
           playTarget = '${sourceId}_$playTarget';
         }
-        var playRes = await rt.play('flag', playTarget, flags: flags);
-        if (playRes.url.isEmpty &&
+        bool needsChapterRefresh(CatPawPlayResult result) =>
+            result.url.isEmpty &&
             sourceId.isNotEmpty &&
             (source != 'hongguo' ||
                 const {
@@ -1454,27 +1454,40 @@ class DartCoreEngine {
                   'NO_STREAM_URL',
                   'MISSING_EPISODE',
                   'MISSING_MODEL',
-                }.contains(playRes.errorCode))) {
-          final fallbackTarget = '${sourceId}_$episodeIndex';
-          if (fallbackTarget != playTarget) {
-            playRes = await rt.play('flag', fallbackTarget, flags: flags);
+                }.contains(result.errorCode));
+
+        final attempted = <String>{};
+        Future<CatPawPlayResult> requestEpisode(String target) async {
+          attempted.add(target);
+          return rt.play('flag', target, flags: flags);
+        }
+
+        late CatPawPlayResult playRes;
+        try {
+          playRes = await requestEpisode(playTarget);
+          if (needsChapterRefresh(playRes)) {
+            final fallbackTarget = '${sourceId}_$episodeIndex';
+            if (!attempted.contains(fallbackTarget)) {
+              playRes = await requestEpisode(fallbackTarget);
+            }
           }
-          if (playRes.url.isEmpty) {
-            try {
-              final refreshed = await rt.detail(sourceId);
-              final playUrl = refreshed.vod['vod_play_url']?.toString() ?? '';
-              final parsedChapters = _parseChaptersFromVodPlayUrl(playUrl);
-              if (parsedChapters.length >= episodeIndex && episodeIndex > 0) {
-                final newTarget = parsedChapters[episodeIndex - 1]['raw']
-                    ?.toString();
-                if (newTarget != null &&
-                    newTarget.isNotEmpty &&
-                    newTarget != playTarget &&
-                    newTarget != fallbackTarget) {
-                  playRes = await rt.play('flag', newTarget, flags: flags);
-                }
-              }
-            } catch (_) {}
+        } on CatPawSourceFailure catch (error) {
+          if (error.code != 'MISSING_EPISODE' || sourceId.isEmpty) rethrow;
+          playRes = CatPawPlayResult(
+            url: '',
+            header: const {},
+            errorCode: error.code,
+          );
+        }
+        if (needsChapterRefresh(playRes) && episodeIndex > 0) {
+          final refreshed = await rt.detail(sourceId);
+          final playUrl = refreshed.vod['vod_play_url']?.toString() ?? '';
+          final chapters = _parseChaptersFromVodPlayUrl(playUrl);
+          if (chapters.length >= episodeIndex) {
+            final target = chapters[episodeIndex - 1]['raw']?.toString() ?? '';
+            if (target.isNotEmpty && !attempted.contains(target)) {
+              playRes = await requestEpisode(target);
+            }
           }
         }
         if (playRes.url.isNotEmpty) {
@@ -1506,50 +1519,6 @@ class DartCoreEngine {
         }
         sourceFailure = CatPawSourceFailure.playback(playRes.errorCode);
       } catch (error) {
-        if (error is CatPawSourceFailure &&
-            error.code == 'MISSING_EPISODE' &&
-            sourceId.isNotEmpty) {
-          try {
-            final refreshed = await rt.detail(sourceId);
-            final playUrl = refreshed.vod['vod_play_url']?.toString() ?? '';
-            final parsedChapters = _parseChaptersFromVodPlayUrl(playUrl);
-            if (parsedChapters.length >= episodeIndex && episodeIndex > 0) {
-              final newTarget = parsedChapters[episodeIndex - 1]['raw']
-                  ?.toString();
-              if (newTarget != null && newTarget.isNotEmpty) {
-                final retryRes = await rt.play('flag', newTarget, flags: flags);
-                if (retryRes.url.isNotEmpty) {
-                  final streamUrl = retryRes.url;
-                  final mimeType = streamUrl.contains('.m3u8')
-                      ? 'application/x-mpegURL'
-                      : 'video/mp4';
-                  final detected = RegExp(
-                    r'/(2160|1080|720|480|360)p[./]',
-                  ).firstMatch(streamUrl);
-                  final effectiveQuality = retryRes.quality > 0
-                      ? retryRes.quality
-                      : int.tryParse(detected?.group(1) ?? '') ?? 0;
-                  return {
-                    'url': streamUrl,
-                    'session':
-                        'sess_${DateTime.now().microsecondsSinceEpoch}_$source',
-                    'headers': retryRes.header,
-                    'decryptionKey': retryRes.decryptionKey,
-                    'mediaBytes': retryRes.mediaBytes,
-                    'expiresAt': retryRes.expiresAt,
-                    'quality': effectiveQuality,
-                    'qualities': retryRes.qualities.isNotEmpty
-                        ? retryRes.qualities
-                        : [if (effectiveQuality > 0) effectiveQuality],
-                    'local': false,
-                    'mimeType': mimeType,
-                    'danmakuId': retryRes.danmakuId,
-                  };
-                }
-              }
-            }
-          } catch (_) {}
-        }
         sourceFailure = error;
       }
     }

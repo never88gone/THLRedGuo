@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:THLRedLook/core/diagnostics/network_egress_lookup.dart';
+import 'package:THLRedLook/core/diagnostics/source_diagnostic_runner.dart';
+import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
 import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
@@ -39,6 +42,134 @@ class _RecoveryRepository extends AppRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   group('切季播放恢复与 JS 响应解析回归', () {
+    test('更新分集后保留最后一次取流失败，不再按缺集反复请求', () async {
+      final engine = DartCoreEngine.instance;
+      for (final mode in ['thrown', 'rejected', 'returned', 'success']) {
+        final loaded = await engine.dispatch({
+          'action': 'jsSource.load',
+          'fileName': 'hongguo.js',
+          'script':
+              '''
+var spider = {
+  meta: {id: "hongguo", name: "测试", version: "1.0.0"},
+  detail: async function() { return {vod_play_url: "fresh_id"}; },
+  play: async function(flag, id) {
+    if (id === "old_id") {
+      if ("$mode" === "returned") return {url: "", error: "MISSING_EPISODE"};
+      throw Object.assign(new Error("missing"), {code: "MISSING_EPISODE"});
+    }
+    if (id === "fresh_id" && "$mode" === "success") return {url: "https://synthetic.test/fresh.mp4"};
+    if ("$mode" === "returned") return {url: "", error: id === "fresh_id" ? "MISSING_EPISODE" : "SOURCE_CONFIGURATION_MISSING"};
+    if ("$mode" === "rejected") throw Object.assign(new Error("empty"), {code: "EMPTY_RESPONSE"});
+    return {url: "", error: "EMPTY_RESPONSE"};
+  }
+};
+''',
+        });
+        expect(loaded['ok'], isTrue);
+        final response = await engine.dispatch({
+          'action': 'resolve',
+          'drama': {'id': 'hongguo:synthetic', 'source': 'hongguo'},
+          'chapter': {'raw': 'old_id'},
+          'index': 1,
+        });
+        if (mode == 'success') {
+          expect(response['data']['url'], 'https://synthetic.test/fresh.mp4');
+        } else {
+          expect(
+            response['code'],
+            mode == 'returned'
+                ? 'SOURCE_CONFIGURATION_MISSING'
+                : 'EMPTY_RESPONSE',
+            reason: mode,
+          );
+        }
+      }
+    });
+
+    test('详情存在但第一集没有编号时，检测不得跳过播放后报告成功', () async {
+      final client = MockClient((_) async => http.Response('{}', 200));
+      addTearDown(client.close);
+      final recorder = SourceDiagnostics(
+        networkLookup: NetworkEgressLookup(client: client),
+      );
+      final runner = SourceDiagnosticRunner(
+        diagnostics: recorder,
+        runtimeFactory: (log, context) => CatPawJsRuntime.configured(
+          recorder: log,
+          persistentDeviceSession: false,
+          enableHongguoBindings: false,
+        ),
+        scriptLoader: () async => r"""
+var spider = {
+  search: async function() { return {list:[{vod_id:"s1",vod_total:2}],page:1,pagecount:1}; },
+  detail: async function() { return {vod_play_url:"第一集$#第二集$second"}; },
+  play: async function() { return {url:"https://synthetic.test/other.mp4"}; }
+};
+""",
+      );
+      addTearDown(runner.dispose);
+      await runner.run();
+      expect(runner.failureCount, 1);
+      expect(recorder.entries.last.errorCode, 'MISSING_EPISODE');
+    });
+
+    test('取流诊断仅依据最终结果判断成败，并过滤原始错误内容', () async {
+      final recorder = SourceDiagnostics();
+      final runtime = CatPawJsRuntime.configured(
+        recorder: recorder,
+        persistentDeviceSession: false,
+        enableHongguoBindings: false,
+      );
+      addTearDown(runtime.dispose);
+      await runtime.init(r"""
+var spider = {
+  play: async function(flag, id) {
+    if (id === 'success') return {url: 'https://synthetic.test/current.mp4'};
+    if (id === 'missing') return {url: ''};
+    if (id === 'wrong_type') return {url: {}};
+    if (id === 'exception') throw Object.assign(new Error('synthetic'), {code: 'SOURCE_CONFIGURATION_MISSING'});
+    return {url: '', error: id};
+  }
+};
+""");
+      for (final entry in {
+        'EMPTY_RESPONSE': 'EMPTY_RESPONSE',
+        'missing': 'NO_STREAM_URL',
+        'wrong_type': 'NO_STREAM_URL',
+        'https://synthetic.test/private?token=hidden': 'NO_STREAM_URL',
+        'SOURCE_CONFIGURATION_MISSING': 'SOURCE_CONFIGURATION_MISSING',
+        'success': '',
+      }.entries) {
+        recorder.clear();
+        await runtime.play('', entry.key);
+        final record = recorder.entries.single;
+        expect(record.errorCode, entry.value);
+        expect(record.failed, entry.value.isNotEmpty);
+        expect(record.toReportBlock(), isNot(contains('hidden')));
+      }
+      recorder.clear();
+      await expectLater(
+        runtime.play('', 'exception'),
+        throwsA(isA<CatPawSourceFailure>()),
+      );
+      expect(recorder.entries.single.errorCode, 'SOURCE_CONFIGURATION_MISSING');
+    });
+
+    test('缺少播放配置时不刷新地址，空正文仍允许有限重试', () {
+      const code = 'SOURCE_CONFIGURATION_MISSING';
+      final recovery = PlaybackRecovery();
+      expect(recovery.next(null, errorCode: code), PlaybackRecoveryAction.stop);
+      expect(recovery.attempts, 0);
+      final error = CatPawSourceFailure.playback(code);
+      expect(error.message, contains('配置'));
+      expect(
+        SourceDiagnosticAnalyzer.analyzeError(error).category,
+        'CONFIGURATION',
+      );
+      expect(PlaybackRecovery.attemptLimitFor('EMPTY_RESPONSE'), 2);
+    });
+
     test('音频设备初始化失败必须恢复，不能仅以画面进度判定成功', () {
       expect(
         PlaybackRecovery.audioOutputFailed(
@@ -74,6 +205,35 @@ void main() {
       source: 'hongguo',
       title: '合成第四季',
     );
+
+    test('同一集稳定播放十秒后可处理新一轮中断，暂停和跳播不计入', () {
+      final recovery = PlaybackRecovery();
+      void playRange(int start, int end) {
+        for (var i = start; i <= end; i++) {
+          recovery.recordPosition(Duration(seconds: i), playing: true);
+        }
+      }
+
+      for (var i = 0; i < PlaybackRecovery.maxAttempts; i++) {
+        expect(recovery.next(null), PlaybackRecoveryAction.refresh);
+        playRange(0, 3);
+      }
+      expect(recovery.next(null), PlaybackRecoveryAction.stop);
+      playRange(4, 11);
+      playRange(44, 48);
+      recovery.recordPosition(const Duration(seconds: 49), playing: false);
+      playRange(49, 55);
+      recovery.interruptProgress();
+      playRange(56, 65);
+      expect(recovery.attempts, PlaybackRecovery.maxAttempts);
+      expect(
+        recovery.recordPosition(const Duration(seconds: 66), playing: true),
+        isTrue,
+      );
+      expect(recovery.attempts, 0);
+      expect(recovery.next(null), PlaybackRecoveryAction.refresh);
+      expect(recovery.attempts, 1);
+    });
 
     test('解密缓存使用当前准确分集，失败重试共用上限且不重复首轮缓存', () {
       final recovery = PlaybackRecovery();
@@ -513,7 +673,9 @@ globalThis.fetch = async function(url, options) {
       });
       expect(result['ok'], isTrue);
       expect(result['data']['added'], 1);
-      final jobs = (await engine.dispatch({'action': 'downloads'}))['data']['jobs'];
+      final jobs = (await engine.dispatch({
+        'action': 'downloads',
+      }))['data']['jobs'];
       expect(jobs, hasLength(1));
       expect(jobs.single['id'], 'hongguo:synthetic_1');
       expect(jobs.single['index'], 1);

@@ -46,6 +46,7 @@ class SourceResetCoordinator extends ChangeNotifier {
     'cancelled',
     'CANCELLED',
     'local_media',
+    'SOURCE_CONFIGURATION_MISSING',
     'LOCAL_PROFILE_REQUIRED',
     'LOCAL_PROFILE_INVALID',
     'LOCAL_PROFILE_UNAVAILABLE',

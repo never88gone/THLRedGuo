@@ -106,6 +106,9 @@ public final class SourceDiagnosticsExporter {
 
     public static func advice(_ entry: SourceDiagnosticEntry) -> String {
         if !entry.suggestion.isEmpty { return entry.suggestion }
+        if entry.errorCode == "SOURCE_CONFIGURATION_MISSING" {
+            return "数据源缺少播放配置，请导出诊断报告并注明应用构建号。"
+        }
         if entry.errorCode.hasPrefix("LOCAL_PROFILE_") {
             return entry.errorCode == "LOCAL_PROFILE_UNAVAILABLE" ? "本机签名缓存暂不可访问，请稍后重试。" : "请更新 JS 数据源后重试，持续失败时导出诊断报告。"
         }

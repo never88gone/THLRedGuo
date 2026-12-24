@@ -116,6 +116,26 @@ void main() {
     expect(fallback.hwActive, isTrue);
   });
 
+  test('iOS 系统播放器报告 AVPlayer，不推断 Android 解码器和硬解状态', () async {
+    final previousPlatform = VideoPlayerPlatform.instance;
+    final previousTarget = debugDefaultTargetPlatformOverride;
+    VideoPlayerPlatform.instance = _SyntheticExoVideoPlatform();
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final player = LunaExoPlayer();
+    try {
+      await player.open(Media('/synthetic-ios.mp4'), play: false);
+      final result = await player.getDiagnostics();
+      expect(result.playerEngine, 'AVPlayer');
+      expect(result.isHardwareAccelerated, isNull);
+      expect(result.toDiaryLog(), isNot(contains('MediaCodec')));
+      expect(result.toFormattedReport(), contains('未报告解码方式'));
+    } finally {
+      debugDefaultTargetPlatformOverride = previousTarget;
+      VideoPlayerPlatform.instance = previousPlatform;
+      await player.dispose();
+    }
+  });
+
   test('LunaExoPlayer.getDiagnostics 在 Android 端查询并缓存真实 MediaCodec 能力', () async {
     final previousPlatform = VideoPlayerPlatform.instance;
     final previousTarget = debugDefaultTargetPlatformOverride;

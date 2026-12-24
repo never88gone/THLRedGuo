@@ -489,6 +489,17 @@ class PlayerScreenState extends State<PlayerScreen>
       _player.stream.position.listen((position) {
         if (!_closed && _openedIndex == _index && position > Duration.zero) {
           _resumePosition = position.inMilliseconds / 1000;
+          if (_recovery.recordPosition(
+            position,
+            playing: _acceptErrors &&
+                !_pendingError &&
+                !_loading &&
+                _playIntent &&
+                _player.state.playing &&
+                !_player.state.buffering,
+          )) {
+            _lastRecoveryErrorCode = '';
+          }
         }
         _syncDanmaku();
         _syncPreload();
@@ -497,6 +508,7 @@ class PlayerScreenState extends State<PlayerScreen>
     );
     _subscriptions.add(
       _player.stream.playing.listen((playing) {
+        if (!playing) _recovery.interruptProgress();
         if (!_closed && BackgroundAudioService.instance.isRunning) {
           unawaited(
             BackgroundAudioService.instance.update(
@@ -3500,6 +3512,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _handoffOwned = false;
     widget.handoff?.fail('接收端已调整播放位置');
     final ticket = ++_seekSequence;
+    _recovery.interruptProgress();
     final generation = _generation;
     _danmaku.beginSeek();
     _enhancement.ignorePerformance();
