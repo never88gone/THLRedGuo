@@ -81,7 +81,6 @@ public struct SearchRootView: View {
                                 }
                             }
                             .onSubmit {
-                                focusedTarget = .submit
                                 Task { await viewModel.executeSearch() }
                             }
 
@@ -380,6 +379,13 @@ public struct SearchRootView: View {
                     if !loading && viewModel.hasSearched {
                         if let firstId = viewModel.searchResults.first?.id {
                             focusedTarget = .drama(firstId)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                guard !viewModel.isLoading, viewModel.hasSearched,
+                                      viewModel.searchResults.first?.id == firstId else { return }
+                                if focusedTarget == nil || focusedTarget == .query || focusedTarget == .submit {
+                                    focusedTarget = .drama(firstId)
+                                }
+                            }
                         } else {
                             focusedTarget = .clear
                         }

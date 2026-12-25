@@ -5804,4 +5804,63 @@ extension RemoteNavigationTests {
         print("THL_DRAWER_ISOLATION_UI_TEST status=SUCCESS episodePreserved=\(initialEpisodeText)")
     }
 
+    func testKeyboardSearchPaginationAndSuggestionRetainResults() throws {
+        continueAfterFailure = false
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launch()
+
+        wait("sidebar catalog focused", seconds: 30) { self.app.buttons["nav.catalog"].hasFocus }
+        press(.down, focus: "nav.feed")
+        press(.down, focus: "nav.rankings")
+        press(.down, focus: "nav.search")
+        press(.right, focus: "search.query")
+
+        press(.select)
+        sleep(1)
+        app.typeText("都市")
+        for _ in 0..<4 {
+            if app.buttons["完成"].hasFocus { break }
+            press(.down)
+        }
+        if app.buttons["完成"].hasFocus {
+            press(.select)
+        } else {
+            press(.menu)
+        }
+
+        wait("search results appear after keyboard submit", seconds: 30) {
+            self.app.buttons["search.result.0"].exists
+        }
+        sleep(2)
+        let firstCount = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.result.'")).count
+        XCTAssertGreaterThan(firstCount, 0)
+        XCTAssertTrue(app.buttons["search.result.0"].exists)
+
+        press(.down)
+        sleep(1)
+        press(.down)
+        sleep(1)
+        press(.down)
+        sleep(3)
+        let pagedCount = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.result.'")).count
+        XCTAssertGreaterThanOrEqual(pagedCount, firstCount)
+
+        for _ in 0..<5 {
+            if app.buttons["search.clear"].hasFocus { break }
+            press(.up)
+        }
+        XCTAssertTrue(app.buttons["search.clear"].hasFocus)
+        press(.select)
+        wait("suggestions restored", seconds: 10) {
+            self.app.staticTexts["猜你想搜"].exists
+        }
+        press(.down)
+        press(.select)
+        wait("search results appear after suggestion", seconds: 30) {
+            self.app.buttons["search.result.0"].exists
+        }
+        sleep(2)
+        XCTAssertTrue(app.buttons["search.result.0"].exists)
+    }
+
 }

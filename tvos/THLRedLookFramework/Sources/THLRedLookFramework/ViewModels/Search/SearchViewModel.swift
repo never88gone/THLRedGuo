@@ -43,7 +43,10 @@ public final class SearchViewModel: ObservableObject {
         store.$currentSourceId
             .dropFirst()
             .sink { [weak self] source in
-                guard let self, source.isEmpty || source.lowercased() != submittedSource.lowercased() else { return }
+                guard let self, !submittedSource.isEmpty else { return }
+                let effective = activeSourceId
+                guard effective.isEmpty || effective.lowercased() != submittedSource.lowercased() else { return }
+                guard source.isEmpty || source.lowercased() != submittedSource.lowercased() else { return }
                 generation += 1
                 isLoading = false
                 isLoadingMore = false
