@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class AppBottomNavigation extends StatelessWidget {
@@ -20,22 +21,16 @@ class AppBottomNavigation extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark
-            ? AppColors.darkSurface.withValues(alpha: 0.94)
-            : AppColors.lightSurface.withValues(alpha: 0.94),
-        border: Border(
-          top: BorderSide(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-            width: 0.5,
-          ),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: LiquidGlass(
+        variant: LiquidGlassVariant.elevated,
+        borderRadius: 32,
+        blurSigma: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: SizedBox(
-          height: 66,
+          height: 58,
           child: Row(
             children: [
               for (final (index, destination) in destinations.indexed)
@@ -48,55 +43,84 @@ class AppBottomNavigation extends StatelessWidget {
                       message: destination.label,
                       excludeFromSemantics: true,
                       child: TvFocusHighlight(
-                        borderRadius: 16,
+                        borderRadius: 24,
                         child: InkWell(
                           key: ValueKey('bottom-nav-$index'),
                           onTap: () => onDestinationSelected(index),
-                          borderRadius: BorderRadius.circular(16),
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconTheme(
-                                  data: IconThemeData(
-                                    size: index == selectedIndex ? 24 : 22,
-                                    color: index == selectedIndex
-                                        ? AppColors.hongguoRed
-                                        : (isDark
-                                            ? AppColors.textSecondaryDark
-                                            : AppColors.textSecondaryLight),
+                          borderRadius: BorderRadius.circular(24),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(24),
+                              gradient: index == selectedIndex
+                                  ? LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: isDark
+                                          ? const [
+                                              AppColors.glassAccentTop,
+                                              AppColors.glassAccentBottom,
+                                            ]
+                                          : const [
+                                              AppColors.glassAccentLightTop,
+                                              AppColors.glassAccentLightBottom,
+                                            ],
+                                    )
+                                  : null,
+                              border: index == selectedIndex
+                                  ? Border.all(
+                                      color: isDark
+                                          ? AppColors.glassRimAccentTop
+                                          : AppColors.accentBorder40,
+                                      width: 0.9,
+                                    )
+                                  : null,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconTheme(
+                                    data: IconThemeData(
+                                      size: index == selectedIndex ? 23 : 21,
+                                      color: index == selectedIndex
+                                          ? AppColors.hongguoRed
+                                          : (isDark
+                                                ? AppColors.textSecondaryDark
+                                                : AppColors.textSecondaryLight),
+                                    ),
+                                    child: index == selectedIndex
+                                        ? (destination.selectedIcon ??
+                                              destination.icon)
+                                        : destination.icon,
                                   ),
-                                  child: index == selectedIndex
-                                      ? (destination.selectedIcon ?? destination.icon)
-                                      : destination.icon,
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  destination.label,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    height: 1.1,
-                                    fontWeight: index == selectedIndex
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: index == selectedIndex
-                                        ? AppColors.hongguoRed
-                                        : (isDark
-                                            ? AppColors.textSecondaryDark
-                                            : AppColors.textSecondaryLight),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    destination.label,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      height: 1.1,
+                                      fontWeight: index == selectedIndex
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: index == selectedIndex
+                                          ? AppColors.hongguoRed
+                                          : (isDark
+                                                ? AppColors.textSecondaryDark
+                                                : AppColors.textSecondaryLight),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
                     ),
                   ),
                 ),

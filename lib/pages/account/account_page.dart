@@ -309,7 +309,7 @@ class _AccountScreenState extends State<AccountScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isDark ? AppColors.darkBorder : scheme.outlineVariant,
@@ -481,7 +481,7 @@ class _AccountScreenState extends State<AccountScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isDark ? AppColors.darkBorder : scheme.outlineVariant,
@@ -1059,7 +1059,7 @@ class _AccountScreenState extends State<AccountScreen> {
               return Card(
                 key: ValueKey('anchor-card-${anchor.id}'),
                 margin: const EdgeInsets.only(bottom: 6),
-                color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),

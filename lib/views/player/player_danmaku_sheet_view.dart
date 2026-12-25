@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class PlayerDanmakuSheetView extends StatefulWidget {
@@ -86,11 +87,10 @@ class _PlayerDanmakuSheetViewState extends State<PlayerDanmakuSheetView> {
 
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.darkSurface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
+      child: LiquidGlass(
+        variant: LiquidGlassVariant.elevated,
+        customBorderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        blurSigma: 26,
         child: SafeArea(
           top: false,
           child: ConstrainedBox(

@@ -198,9 +198,24 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
       width: widget.size,
       height: widget.size,
       decoration: BoxDecoration(
-        color: lightweight ? bgColor.withValues(alpha: 0.72) : bgColor,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: widget.isPrimary
+              ? [
+                  AppColors.glassOverlayTop.withValues(alpha: 0.85),
+                  AppColors.glassOverlayBottom.withValues(alpha: 0.72),
+                ]
+              : [
+                  bgColor.withValues(alpha: lightweight ? 0.78 : 0.68),
+                  AppColors.glassOverlayBottom,
+                ],
+        ),
         shape: BoxShape.circle,
-        border: Border.all(color: borderColor, width: borderWidth),
+        border: Border.all(
+          color: widget.isPrimary ? AppColors.glassRimOverlayTop : borderColor,
+          width: widget.isPrimary ? 1.2 : borderWidth,
+        ),
       ),
       alignment: Alignment.center,
       child: Transform.translate(

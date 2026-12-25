@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 移动端画质选择半屏沉浸式抽屉面板
@@ -48,8 +49,12 @@ class PlayerQualitySheetView extends StatelessWidget {
       return b.compareTo(a);
     });
 
-    return SafeArea(
-      child: Padding(
+    return LiquidGlass(
+      variant: LiquidGlassVariant.elevated,
+      customBorderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      blurSigma: 26,
+      child: SafeArea(
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -229,6 +234,7 @@ class PlayerQualitySheetView extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

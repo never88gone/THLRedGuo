@@ -20,21 +20,23 @@ class DiagnosticEntryCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: isFailed
-              ? colors.error.withValues(alpha: 0.4)
+              ? colors.error.withValues(alpha: 0.45)
               : (isDark
-                    ? AppColors.whiteWithAlpha(0.06)
-                    : colors.outlineVariant.withValues(alpha: 0.3)),
-          width: isFailed ? 1.0 : 0.8,
+                    ? AppColors.glassRimDarkTop
+                    : AppColors.glassRimLightBottom),
+          width: isFailed ? 1.0 : 0.85,
         ),
       ),
       color: isFailed
           ? (isDark
-                ? AppColors.diagnosticErrorDark
-                : colors.errorContainer.withValues(alpha: 0.2))
-          : (isDark ? AppColors.darkSurfaceElevated : colors.surface),
+                ? AppColors.diagnosticErrorDark.withValues(alpha: 0.78)
+                : colors.errorContainer.withValues(alpha: 0.28))
+          : (isDark
+                ? AppColors.glassSurfaceDarkTop
+                : AppColors.glassSurfaceLightTop),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(

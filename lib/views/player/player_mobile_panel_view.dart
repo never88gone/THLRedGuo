@@ -113,7 +113,7 @@ class _PlayerMobilePanelViewState extends State<PlayerMobilePanelView> {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurfaceHigh : AppColors.lightSurfaceHigh,
+        color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
         borderRadius: BorderRadius.circular(10),
       ),
       margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),

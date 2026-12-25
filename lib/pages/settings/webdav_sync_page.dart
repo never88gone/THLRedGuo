@@ -293,7 +293,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
               children: [
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -347,7 +347,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                   const SizedBox(height: 12),
                   Card(
                     elevation: 0,
-                    color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                    color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -367,7 +367,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
 
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -407,7 +407,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                 const SizedBox(height: 8),
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -599,7 +599,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                 const SizedBox(height: 8),
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -729,7 +729,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                 const SizedBox(height: 8),
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),

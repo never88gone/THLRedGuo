@@ -37,9 +37,6 @@ abstract final class AppTheme {
 
   static ThemeData _theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final background = dark
-        ? AppColors.darkBackground
-        : AppColors.lightBackground;
     final surface = dark ? AppColors.darkSurface : AppColors.lightSurface;
     final accent = dark ? AppColors.hongguoRed : AppColors.hongguoRedDark;
     final scheme = ColorScheme(
@@ -89,21 +86,28 @@ abstract final class AppTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: background,
+      scaffoldBackgroundColor: AppColors.transparent,
+      canvasColor: AppColors.transparent,
       fontFamily: 'Hiragino Sans GB',
       fontFamilyFallback: const ['PingFang SC', 'Helvetica Neue', 'sans-serif'],
       appBarTheme: AppBarTheme(
-        backgroundColor: background,
+        backgroundColor: AppColors.transparent,
+        surfaceTintColor: AppColors.transparent,
         foregroundColor: scheme.onSurface,
         scrolledUnderElevation: 0,
         elevation: 0,
         centerTitle: false,
         systemOverlayStyle: systemBars(brightness),
       ),
-      dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+      dividerTheme: DividerThemeData(
+        color: dark ? AppColors.white10 : AppColors.black10,
+      ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: background,
-        useIndicator: false,
+        backgroundColor: AppColors.transparent,
+        useIndicator: true,
+        indicatorColor: dark
+            ? AppColors.glassAccentTop
+            : AppColors.glassAccentLightTop,
         selectedIconTheme: IconThemeData(color: accent),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
         selectedLabelTextStyle: TextStyle(
@@ -113,35 +117,40 @@ abstract final class AppTheme {
         unselectedLabelTextStyle: TextStyle(color: scheme.onSurfaceVariant),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: surface,
+        backgroundColor: AppColors.transparent,
         selectedItemColor: accent,
         unselectedItemColor: dark
             ? AppColors.textSecondaryDark
             : AppColors.textSecondaryLight,
         type: BottomNavigationBarType.fixed,
-        elevation: 8,
+        elevation: 0,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainer,
+        fillColor: dark
+            ? AppColors.glassCapsuleDarkTop
+            : AppColors.glassCapsuleLightTop,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 20,
           vertical: 14,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: BorderSide.none,
+          borderSide: BorderSide(
+            color: dark ? AppColors.glassRimDarkMid : AppColors.glassRimLightBottom,
+            width: 0.9,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
           borderSide: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.25),
-            width: 0.8,
+            color: dark ? AppColors.glassRimDarkMid : AppColors.glassRimLightBottom,
+            width: 0.9,
           ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: BorderSide(color: accent, width: 1.5),
+          borderSide: BorderSide(color: accent, width: 1.4),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -156,50 +165,95 @@ abstract final class AppTheme {
           shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           elevation: 0,
+          backgroundColor: dark
+              ? AppColors.glassCapsuleDarkTop
+              : AppColors.glassCapsuleLightTop,
+          foregroundColor: scheme.onSurface,
+          side: BorderSide(
+            color: dark ? AppColors.glassRimDarkTop : AppColors.glassRimLightBottom,
+            width: 0.9,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          side: BorderSide(color: scheme.outlineVariant, width: 1),
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: scheme.surfaceContainer,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          backgroundColor: dark
+              ? AppColors.white06
+              : AppColors.white40,
           side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: dark ? 0.5 : 0.8),
+            color: dark ? AppColors.glassRimDarkTop : AppColors.glassRimLightBottom,
             width: 0.9,
           ),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      cardTheme: CardThemeData(
+        color: dark
+            ? AppColors.glassSurfaceDarkTop
+            : AppColors.glassSurfaceLightTop,
+        surfaceTintColor: AppColors.transparent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: dark
+                ? AppColors.glassRimDarkTop
+                : AppColors.glassRimLightBottom,
+            width: 0.9,
+          ),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: dark
+            ? AppColors.glassElevatedDarkTop
+            : AppColors.glassElevatedLightTop,
+        surfaceTintColor: AppColors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         clipBehavior: Clip.antiAlias,
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
         backgroundColor: dark
-            ? AppColors.toastBackgroundDark
-            : AppColors.toastBackgroundLight,
+            ? AppColors.glassElevatedDarkTop
+            : AppColors.glassElevatedLightTop,
+        surfaceTintColor: AppColors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(26),
           side: BorderSide(
             color: dark
-                ? AppColors.toastBorderDark
-                : AppColors.toastBorderLight,
+                ? AppColors.glassRimDarkTop
+                : AppColors.glassRimLightTop,
             width: 1.0,
           ),
         ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: dark
+            ? AppColors.glassElevatedDarkTop
+            : AppColors.glassElevatedLightTop,
+        surfaceTintColor: AppColors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: dark
+                ? AppColors.glassRimDarkTop
+                : AppColors.glassRimLightBottom,
+            width: 0.9,
+          ),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        tileColor: AppColors.transparent,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.transparent,
+        elevation: 0,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         contentTextStyle: TextStyle(
           color: scheme.onSurface,

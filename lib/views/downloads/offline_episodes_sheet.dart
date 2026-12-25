@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/download/download_job.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class OfflineEpisodesSheet extends StatelessWidget {
@@ -22,12 +23,8 @@ class OfflineEpisodesSheet extends StatelessWidget {
     required int currentIndex,
     required ValueChanged<int> onSelectEpisode,
   }) {
-    showModalBottomSheet<void>(
+    showLiquidGlassModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.darkSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
       builder: (context) => OfflineEpisodesSheet(
         completedJobs: completedJobs,
         currentIndex: currentIndex,

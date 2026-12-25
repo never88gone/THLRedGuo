@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'package:THLRedLook/views/common/liquid_glass.dart';
+
 class SearchInput extends StatefulWidget {
   const SearchInput({
     super.key,
@@ -217,25 +219,17 @@ class _SearchInputState extends State<SearchInput> {
                 MediaQuery.viewInsetsOf(context).bottom;
             return Align(
               alignment: Alignment.topLeft,
-              child: Material(
-                elevation: 8,
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.outlineVariant.withValues(alpha: 0.35),
-                    width: 0.8,
-                  ),
+              child: LiquidGlass(
+                variant: LiquidGlassVariant.elevated,
+                borderRadius: 22,
+                blurSigma: 24,
+                width: constraints.maxWidth,
+                height: min(
+                  min(300.0, max(96.0, available * .45)),
+                  values.length * 48.0,
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: min(
-                    min(300.0, max(96.0, available * .45)),
-                    values.length * 48.0,
-                  ),
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface.withValues(alpha: 0),
                   child: ListView.builder(
                     padding: EdgeInsets.zero,
                     itemExtent: 48,

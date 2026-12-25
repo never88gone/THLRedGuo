@@ -55,7 +55,7 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
           // 1. 顶部 Hero Banner
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -157,7 +157,7 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
           // 2. 开关卡片
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -197,7 +197,7 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
             const SizedBox(height: 8),
             Card(
               elevation: 0,
-              color: isDark ? AppColors.darkCard : AppColors.greyLight,
+              color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -268,8 +268,8 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
                           color: _service.needsDriveFolder
                               ? AppColors.accentSubtle12
                               : (isDark
-                                    ? AppColors.darkSurfaceElevated
-                                    : AppColors.lightSurface),
+                                    ? AppColors.glassSurfaceDarkTop
+                                    : AppColors.glassSurfaceLightTop),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Column(
@@ -381,7 +381,7 @@ class _ICloudSyncPageState extends State<ICloudSyncPage> {
           const SizedBox(height: 8),
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),

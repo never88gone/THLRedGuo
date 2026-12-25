@@ -198,7 +198,7 @@ class _AboutPageState extends State<AboutPage> {
               // 2. 版本号卡片与检查更新
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -243,7 +243,7 @@ class _AboutPageState extends State<AboutPage> {
               // 3. 免责说明
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

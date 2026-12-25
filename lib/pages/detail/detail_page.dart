@@ -1279,7 +1279,7 @@ class _DetailScreenState extends State<DetailScreen> {
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: isDark
-                  ? AppColors.darkSurfaceElevated
+                  ? AppColors.glassSurfaceDarkTop
                   : colors.surfaceContainer,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
@@ -1758,7 +1758,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isDark
-                              ? AppColors.darkSurfaceElevated
+                              ? AppColors.glassSurfaceDarkTop
                               : colors.surfaceContainerHighest.withValues(
                                   alpha: 0.7,
                                 ),
@@ -1922,7 +1922,7 @@ class _DetailScreenState extends State<DetailScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: isDark
-                    ? AppColors.darkSurfaceHigh
+                    ? AppColors.glassElevatedDarkTop
                     : colors.surfaceContainerHighest.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(

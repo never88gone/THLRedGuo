@@ -116,7 +116,7 @@ class ThirdPartyPage extends StatelessWidget {
             children: [
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -166,7 +166,7 @@ class ThirdPartyPage extends StatelessWidget {
               for (final comp in components) ...[
                 Card(
                   elevation: 0,
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),

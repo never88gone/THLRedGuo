@@ -38,7 +38,7 @@ class ContactChannelTile extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: isDark ? AppColors.darkCard : AppColors.white,
+      color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(

@@ -77,7 +77,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
         children: [
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -135,7 +135,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
           const SizedBox(height: 8),
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -212,7 +212,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
 
           Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -251,7 +251,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
             const SizedBox(height: 8),
             Card(
               elevation: 0,
-              color: isDark ? AppColors.darkCard : AppColors.greyLight,
+              color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),

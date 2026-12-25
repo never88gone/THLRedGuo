@@ -13,7 +13,10 @@ class SettingsRadioTile extends StatefulWidget {
     required this.onTap,
     this.autofocus = false,
     this.focusNode,
-    this.contentPadding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    this.contentPadding = const EdgeInsets.symmetric(
+      horizontal: 16,
+      vertical: 12,
+    ),
   });
 
   final Widget? leading;
@@ -83,19 +86,39 @@ class _SettingsRadioTileState extends State<SettingsRadioTile> {
               margin: const EdgeInsets.only(bottom: 10),
               padding: widget.contentPadding,
               decoration: BoxDecoration(
-                color: _focused
-                    ? (isDark ? AppColors.darkSurfaceHighest : AppColors.accentSubtle12)
-                    : widget.selected
-                        ? (isDark ? AppColors.darkSurfaceHighest : AppColors.accentSubtle12)
-                        : (isDark ? AppColors.darkCard : AppColors.greyLight),
-                borderRadius: BorderRadius.circular(16),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: _focused || widget.selected
+                      ? (isDark
+                            ? const [
+                                AppColors.glassAccentTop,
+                                AppColors.glassAccentBottom,
+                              ]
+                            : const [
+                                AppColors.glassAccentLightTop,
+                                AppColors.glassAccentLightBottom,
+                              ])
+                      : (isDark
+                            ? const [
+                                AppColors.glassSurfaceDarkTop,
+                                AppColors.glassSurfaceDarkBottom,
+                              ]
+                            : const [
+                                AppColors.glassSurfaceLightTop,
+                                AppColors.glassSurfaceLightBottom,
+                              ]),
+                ),
+                borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: _focused
                       ? AppColors.hongguoRed
                       : widget.selected
-                          ? AppColors.hongguoRed
-                          : AppColors.transparent,
-                  width: _focused ? 2.5 : (widget.selected ? 1.5 : 1.0),
+                      ? AppColors.glassRimAccentTop
+                      : (isDark
+                            ? AppColors.glassRimDarkTop
+                            : AppColors.glassRimLightBottom),
+                  width: _focused ? 2.4 : (widget.selected ? 1.2 : 0.85),
                 ),
               ),
               child: Row(
@@ -110,7 +133,8 @@ class _SettingsRadioTileState extends State<SettingsRadioTile> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         DefaultTextStyle(
-                          style: theme.textTheme.bodyLarge?.copyWith(
+                          style:
+                              theme.textTheme.bodyLarge?.copyWith(
                                 fontWeight: widget.selected || _focused
                                     ? FontWeight.bold
                                     : FontWeight.w500,
@@ -124,7 +148,8 @@ class _SettingsRadioTileState extends State<SettingsRadioTile> {
                         if (widget.subtitle != null) ...[
                           const SizedBox(height: 3),
                           DefaultTextStyle(
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            style:
+                                theme.textTheme.bodySmall?.copyWith(
                                   color: theme.textTheme.bodySmall?.color
                                       ?.withValues(alpha: 0.8),
                                 ) ??

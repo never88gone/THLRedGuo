@@ -90,7 +90,7 @@ class PlayerFillSettingsPage extends StatelessWidget {
                   leading: CircleAvatar(
                     backgroundColor: isSelected
                         ? AppColors.hongguoRed
-                        : (isDark ? AppColors.darkSurfaceHighest : AppColors.greyLight),
+                        : (isDark ? AppColors.glassCapsuleDarkTop : AppColors.glassSurfaceLightTop),
                     child: Icon(
                       icon,
                       color: isSelected ? AppColors.white : theme.iconTheme.color,

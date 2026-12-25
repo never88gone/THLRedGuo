@@ -73,7 +73,7 @@ class ContactPage extends StatelessWidget {
       context: context,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: isDark ? AppColors.darkCard : AppColors.white,
+        backgroundColor: isDark ? AppColors.glassSurfaceDarkTop : AppColors.white,
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(

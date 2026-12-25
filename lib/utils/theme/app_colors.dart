@@ -362,4 +362,86 @@ abstract final class AppColors {
   /// 生成成功绿半透明色
   static Color successWithAlpha(double alpha) =>
       Color.fromRGBO(0, 200, 83, alpha.clamp(0.0, 1.0));
+
+  // ==========================================
+  // 14. 液态玻璃 (Liquid Glass) 光学设计令牌
+  // ==========================================
+  /// 深色环境光斑底色（极淡暖绯红 + 冷曜蓝灰，让玻璃透射产生真实层次）
+  static const Color glassAmbientBaseDark = Color(0xFF0A0B0F);
+  static const Color glassAmbientWarmDark = Color(0x2EF50F23);
+  static const Color glassAmbientCoolDark = Color(0x243B82F6);
+  static const Color glassAmbientSoftDark = Color(0x14FFFFFF);
+
+  /// 浅色环境光斑底色（云母银白 + 柔粉微晕 + 冰川蓝微晕）
+  static const Color glassAmbientBaseLight = Color(0xFFF0F2F7);
+  static const Color glassAmbientWarmLight = Color(0x1CF50F23);
+  static const Color glassAmbientCoolLight = Color(0x1F60A5FA);
+  static const Color glassAmbientSoftLight = Color(0x80FFFFFF);
+
+  /// 深色常规玻璃填充渐变
+  static const Color glassSurfaceDarkTop = Color(0x7824262E);
+  static const Color glassSurfaceDarkBottom = Color(0x4A14151B);
+
+  /// 深色浮层/导航栏/弹窗高透玻璃填充渐变
+  static const Color glassElevatedDarkTop = Color(0x9E282A34);
+  static const Color glassElevatedDarkBottom = Color(0x7A16171E);
+
+  /// 深色胶囊玻璃填充渐变
+  static const Color glassCapsuleDarkTop = Color(0x8A2C2F3A);
+  static const Color glassCapsuleDarkBottom = Color(0x5A191A22);
+
+  /// 浅色常规玻璃填充渐变
+  static const Color glassSurfaceLightTop = Color(0xC7FFFFFF);
+  static const Color glassSurfaceLightBottom = Color(0x94FFFFFF);
+
+  /// 浅色浮层/导航栏/弹窗高透玻璃填充渐变
+  static const Color glassElevatedLightTop = Color(0xE0FFFFFF);
+  static const Color glassElevatedLightBottom = Color(0xB8F6F8FC);
+
+  /// 浅色胶囊玻璃填充渐变
+  static const Color glassCapsuleLightTop = Color(0xD6FFFFFF);
+  static const Color glassCapsuleLightBottom = Color(0xA6F3F5FA);
+
+  /// 播放器/深色媒体浮层专属玻璃填充渐变
+  static const Color glassOverlayTop = Color(0x6B1C1E26);
+  static const Color glassOverlayBottom = Color(0x420D0E14);
+
+  /// 品牌红强调液态玻璃填充渐变
+  static const Color glassAccentTop = Color(0x42FF3647);
+  static const Color glassAccentBottom = Color(0x1FF50F23);
+  static const Color glassAccentLightTop = Color(0x2BF50F23);
+  static const Color glassAccentLightBottom = Color(0x14E30B1E);
+
+  /// 折射高光描边色阶（Specular Rim）
+  static const Color glassRimDarkTop = Color(0x5CFFFFFF);
+  static const Color glassRimDarkMid = Color(0x1AFFFFFF);
+  static const Color glassRimDarkBottom = Color(0x2EFFFFFF);
+
+  static const Color glassRimLightTop = Color(0xF2FFFFFF);
+  static const Color glassRimLightMid = Color(0x80FFFFFF);
+  static const Color glassRimLightBottom = Color(0x1F10131C);
+
+  static const Color glassRimOverlayTop = Color(0x52FFFFFF);
+  static const Color glassRimOverlayMid = Color(0x17FFFFFF);
+  static const Color glassRimOverlayBottom = Color(0x29FFFFFF);
+
+  static const Color glassRimAccentTop = Color(0x99FF5C6A);
+  static const Color glassRimAccentBottom = Color(0x33F50F23);
+
+  /// 顶部内折射镜面高光带
+  static const Color glassGlossDark = Color(0x29FFFFFF);
+  static const Color glassGlossLight = Color(0x9EFFFFFF);
+  static const Color glassGlossOverlay = Color(0x24FFFFFF);
+
+  /// 玻璃柔和投影
+  static const Color glassShadowDark = Color(0x66000000);
+  static const Color glassShadowLight = Color(0x1A1E293B);
+  static const Color glassInnerGlowLight = Color(0x66FFFFFF);
+  static const Color glassInnerGlowDark = Color(0x12FFFFFF);
+
+  /// Toast 玻璃底色
+  static const Color toastGlassDarkTop = Color(0xB826161B);
+  static const Color toastGlassDarkBottom = Color(0x9916141A);
+  static const Color toastGlassLightTop = Color(0xE0FFF6F7);
+  static const Color toastGlassLightBottom = Color(0xC7FFFFFF);
 }
