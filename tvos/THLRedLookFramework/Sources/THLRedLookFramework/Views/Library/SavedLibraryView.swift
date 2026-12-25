@@ -16,6 +16,7 @@ public struct SavedLibraryView: View {
     @State private var openedDebugLogin = false
     @State private var actionErrorMessage: String?
     @State private var focusSequence = 0
+    @State private var syncTask: Task<Void, Never>?
 
     @FocusState private var focusedTarget: LibraryFocusTarget?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 28), count: 5)
@@ -109,8 +110,8 @@ public struct SavedLibraryView: View {
             VStack(spacing: 24) {
                 headerView(proxy: proxy)
 
-                HStack(alignment: .top, spacing: 32) {
-                    VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 18) {
                         ForEach(LibraryTab.visibleTabs) { tab in
                             TVCapsuleButton(
                                 title: tab.label,
@@ -141,8 +142,9 @@ public struct SavedLibraryView: View {
                         }
                         Spacer()
                     }
-                    .frame(width: 230)
-                    .padding(.leading, 48)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: 164, alignment: .leading)
+                    .padding(.leading, 40)
                     .focusSection()
 
                     VStack(spacing: 20) {
@@ -194,7 +196,7 @@ public struct SavedLibraryView: View {
                             }
                         }
                         .font(.system(size: 24))
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 12)
 
                         if viewModel.officialAccount && viewModel.selectedTab == .reservations {
                             HStack(spacing: 16) {
@@ -221,7 +223,7 @@ public struct SavedLibraryView: View {
                                 }
                                 Spacer()
                             }
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, 12)
                         }
                         if !viewModel.officialAccount && viewModel.selectedTab == .follows {
                             HStack(spacing: 16) {
@@ -245,11 +247,11 @@ public struct SavedLibraryView: View {
                                 }
                                 Spacer()
                             }
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, 12)
                         }
                         if loadingPresentation == .inlineRefresh { ProgressView("正在获取账号列表") }
                         if viewModel.officialAccount, let error = viewModel.accountErrors[viewModel.selectedTab] {
-                            Text(error).foregroundStyle(TVColors.orange).font(.system(size: 24)).padding(.horizontal, 20).accessibilityIdentifier("library.error")
+                            Text(error).foregroundStyle(TVColors.orange).font(.system(size: 24)).padding(.horizontal, 12).accessibilityIdentifier("library.error")
                         }
                         ScrollView {
                           VStack(spacing: 24) {
@@ -290,7 +292,7 @@ public struct SavedLibraryView: View {
                                             .onAppear { Task { await viewModel.loadMoreIfNeeded(.anchors, index: index, count: viewModel.followedAnchorsList.count) } }
                                         }
                                     }
-                                    .padding(.horizontal, 20)
+                                    .padding(.horizontal, 12)
                                     .padding(.vertical, 24)
                                 }
                             } else if loadingPresentation == .emptyCentered {
@@ -351,7 +353,7 @@ public struct SavedLibraryView: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 20)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 24)
                             }
                             if viewModel.officialAccount && viewModel.moreTabs.contains(viewModel.selectedTab) {
@@ -375,7 +377,7 @@ public struct SavedLibraryView: View {
                             }
                           }.padding(.bottom, 36)
                         }.focusSection()
-                    }.padding(.trailing, 48)
+                    }.padding(.trailing, 40)
                 }
             }
             .defaultFocus($focusedTarget, .mainTab(viewModel.selectedTab))
@@ -424,29 +426,22 @@ public struct SavedLibraryView: View {
                 Text(actionErrorMessage ?? "")
             }
             .task(id: HongguoAccountVault.shared.snapshot.revision) {
-                if jsService.hasOfficialAccountCapability {
-                    viewModel.syncAccountOwner()
-                    if !viewModel.fixtureMode { await account.verify() }
-                    await viewModel.loadAccount(viewModel.selectedTab)
-                    #if DEBUG && !THL_APPSTORE_NO_BUILTIN_SOURCE
-                    if !openedDebugLogin && !viewModel.officialAccount && CommandLine.arguments.contains("-openAccountLogin") {
-                        openedDebugLogin = true
-                        showingLogin = true
-                    }
-                    #endif
+                triggerAccountAndTabSync()
+                #if DEBUG && !THL_APPSTORE_NO_BUILTIN_SOURCE
+                if jsService.hasOfficialAccountCapability && !openedDebugLogin && !viewModel.officialAccount && CommandLine.arguments.contains("-openAccountLogin") {
+                    openedDebugLogin = true
+                    showingLogin = true
                 }
+                #endif
             }
             .onAppear {
                 if !LibraryTab.visibleTabs.contains(viewModel.selectedTab) {
                     viewModel.selectedTab = .history
                 }
-                if jsService.hasOfficialAccountCapability {
-                    Task {
-                        viewModel.syncAccountOwner()
-                        if !viewModel.fixtureMode { await account.verify() }
-                        await viewModel.loadAccount(viewModel.selectedTab)
-                    }
-                }
+            }
+            .onDisappear {
+                syncTask?.cancel()
+                syncTask = nil
             }
             .onChange(of: viewModel.selectedTab) { _, tab in Task { await viewModel.loadAccount(tab) } }
             .onChange(of: focusedTarget) { _, target in
@@ -468,10 +463,7 @@ public struct SavedLibraryView: View {
             }
             .onChange(of: focusCategoryTrigger) { _, _ in
                 focus(.mainTab(viewModel.selectedTab), with: proxy)
-                Task {
-                    if !viewModel.fixtureMode { await account.verify() }
-                    await viewModel.loadAccount(viewModel.selectedTab)
-                }
+                triggerAccountAndTabSync()
                 #if DEBUG
                 if !openedDebugLogin && CommandLine.arguments.contains("-openAccountLogin") {
                     openedDebugLogin = true
@@ -537,8 +529,19 @@ public struct SavedLibraryView: View {
                 accountButton(proxy: proxy)
             }
         }
-        .padding(.horizontal, 48)
-        .padding(.top, 28)
+        .padding(.horizontal, 40)
+        .padding(.top, 24)
+    }
+
+    private func triggerAccountAndTabSync() {
+        guard jsService.hasOfficialAccountCapability else { return }
+        viewModel.syncAccountOwner()
+        syncTask?.cancel()
+        syncTask = Task {
+            if !viewModel.fixtureMode { await account.verify() }
+            guard !Task.isCancelled else { return }
+            await viewModel.loadAccount(viewModel.selectedTab)
+        }
     }
 
     @ViewBuilder

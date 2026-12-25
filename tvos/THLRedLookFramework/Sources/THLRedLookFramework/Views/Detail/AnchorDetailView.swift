@@ -71,7 +71,7 @@ public struct AnchorDetailView: View {
                     AnchorDramaGridView(
                         dramas: anchor.dramas,
                         focus: $actionFocus,
-                        loadingMore: worksLoadingMore,
+                        loadingMore: worksLoadingMore && !loading && !writing,
                         onSelectDrama: {
                             lastDramaID = $0.id; selectedDrama = $0
                         },
@@ -161,7 +161,7 @@ public struct AnchorDetailView: View {
     }
 
     private func loadMoreWorks() async {
-        guard allowsWrites, account.loggedIn, worksHasMore, !worksLoadingMore, !worksCursor.isEmpty,
+        guard allowsWrites, account.loggedIn, !loading, !writing, worksHasMore, !worksLoadingMore, !worksCursor.isEmpty,
               let current = anchor else { return }
         let ticket = generation
         let revision = HongguoAccountVault.shared.snapshot.revision
