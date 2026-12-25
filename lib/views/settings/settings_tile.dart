@@ -92,17 +92,12 @@ class _SettingsTileState extends State<SettingsTile> {
                 color: _focused
                     ? (isDark ? AppColors.glassAccentTop : AppColors.glassAccentLightTop)
                     : widget.selected
-                        ? (isDark ? AppColors.glassCapsuleDarkTop : AppColors.glassAccentLightTop)
+                        ? (isDark ? AppColors.white08 : AppColors.glassAccentLightTop)
                         : AppColors.transparent,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _focused
-                      ? AppColors.hongguoRed
-                      : widget.selected
-                          ? AppColors.glassRimAccentTop
-                          : AppColors.transparent,
-                  width: _focused ? 2.4 : 1.0,
-                ),
+                border: _focused
+                    ? Border.all(color: AppColors.hongguoRed, width: 2.2)
+                    : null,
               ),
               child: Row(
                 children: [

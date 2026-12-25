@@ -91,53 +91,30 @@ class _CatalogFiltersState extends State<CatalogFilters> {
                               onPressed: () => widget.onCategory(entry.id),
                               onFocus: () => widget.onCategory(entry.id),
                             )
-                          : DecoratedBox(
-                              decoration: entry.id == widget.category
-                                  ? const BoxDecoration(
-                                      borderRadius: BorderRadius.all(
-                                        Radius.circular(999),
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: AppColors.shadowPillGlow,
-                                          blurRadius: 12,
-                                          offset: Offset(0, 3),
-                                        ),
-                                      ],
-                                    )
-                                  : const BoxDecoration(),
-                              child: ChoiceChip(
-                                key: ValueKey('category-${entry.id}'),
-                                label: Text(entry.name),
-                                selected: entry.id == widget.category,
-                                showCheckmark: false,
-                                onSelected: (_) => widget.onCategory(entry.id),
-                                shape: const StadiumBorder(),
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                selectedColor: AppColors.hongguoRed,
-                                backgroundColor: Theme.of(context).brightness == Brightness.dark
-                                    ? AppColors.glassCapsuleDarkTop
-                                    : AppColors.glassCapsuleLightTop,
-                                labelStyle: TextStyle(
-                                  fontWeight: entry.id == widget.category ? FontWeight.w700 : FontWeight.w500,
-                                  fontSize: 13,
-                                  color: entry.id == widget.category
-                                      ? AppColors.white
-                                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                                ),
-                                side: BorderSide(
-                                  color: entry.id == widget.category
-                                      ? AppColors.glassRimAccentTop
-                                      : (Theme.of(context).brightness == Brightness.dark
-                                          ? AppColors.glassRimDarkTop
-                                          : AppColors.glassRimLightBottom),
-                                  width: 0.9,
-                                ),
-                                elevation: 0,
-                                pressElevation: 0,
-                                selectedShadowColor: AppColors.transparent,
-                                shadowColor: AppColors.transparent,
+                          : ChoiceChip(
+                              key: ValueKey('category-${entry.id}'),
+                              label: Text(entry.name),
+                              selected: entry.id == widget.category,
+                              showCheckmark: false,
+                              onSelected: (_) => widget.onCategory(entry.id),
+                              shape: const StadiumBorder(),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              selectedColor: AppColors.hongguoRed,
+                              backgroundColor: Theme.of(context).brightness == Brightness.dark
+                                  ? AppColors.white08
+                                  : AppColors.black10.withValues(alpha: 0.06),
+                              labelStyle: TextStyle(
+                                fontWeight: entry.id == widget.category ? FontWeight.w600 : FontWeight.w500,
+                                fontSize: 13,
+                                color: entry.id == widget.category
+                                    ? AppColors.white
+                                    : Theme.of(context).colorScheme.onSurfaceVariant,
                               ),
+                              side: BorderSide.none,
+                              elevation: 0,
+                              pressElevation: 0,
+                              selectedShadowColor: AppColors.transparent,
+                              shadowColor: AppColors.transparent,
                             ),
                     ),
                 ],

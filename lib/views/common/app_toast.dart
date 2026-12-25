@@ -48,16 +48,12 @@ abstract final class AppToast {
               ? LiquidGlassVariant.overlay
               : LiquidGlassVariant.elevated,
           borderRadius: 20,
-          blurSigma: 24,
+          blurSigma: 20,
           tintColor: isError
-              ? AppColors.toastErrorBackground.withValues(alpha: 0.88)
+              ? AppColors.toastErrorBackground.withValues(alpha: 0.92)
               : null,
-          borderColor: isError
-              ? AppColors.white30
-              : (isDark
-                    ? AppColors.toastBorderDark
-                    : AppColors.toastBorderLight),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          borderColor: isError ? AppColors.white20 : null,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

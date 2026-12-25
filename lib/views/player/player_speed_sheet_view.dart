@@ -143,13 +143,12 @@ class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
                           ),
                           selected: speed == _selectedSpeed,
                           selectedColor: AppColors.hongguoRed,
-                          backgroundColor: AppColors.glassCapsuleDarkTop,
-                          side: BorderSide(
-                            color: speed == _selectedSpeed
-                                ? AppColors.glassRimAccentTop
-                                : AppColors.glassRimDarkTop,
-                            width: 0.9,
-                          ),
+                          backgroundColor: AppColors.white10,
+                          side: BorderSide.none,
+                          elevation: 0,
+                          pressElevation: 0,
+                          selectedShadowColor: AppColors.transparent,
+                          shadowColor: AppColors.transparent,
                           shape: const StadiumBorder(),
                           showCheckmark: false,
                           onSelected: (_) => _chooseSpeed(speed),

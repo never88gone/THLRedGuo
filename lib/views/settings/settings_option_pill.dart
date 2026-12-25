@@ -69,48 +69,22 @@ class _SettingsOptionPillState extends State<SettingsOptionPill> {
               height: 38,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                gradient: widget.selected
-                    ? const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          AppColors.hongguoRedLight,
-                          AppColors.hongguoRed,
-                        ],
-                      )
-                    : LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: widget.isDark
-                            ? const [
-                                AppColors.glassCapsuleDarkTop,
-                                AppColors.glassCapsuleDarkBottom,
-                              ]
-                            : const [
-                                AppColors.glassCapsuleLightTop,
-                                AppColors.glassCapsuleLightBottom,
-                              ],
-                      ),
+                color: widget.selected
+                    ? AppColors.hongguoRed
+                    : (widget.isDark
+                          ? AppColors.glassSurfaceDarkTop
+                          : AppColors.glassSurfaceLightTop),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: _focused
-                      ? AppColors.hongguoRed
-                      : widget.selected
-                      ? AppColors.glassRimAccentTop
-                      : (widget.isDark
-                            ? AppColors.glassRimDarkTop
-                            : AppColors.glassRimLightBottom),
-                  width: _focused ? 2.4 : 0.9,
-                ),
-                boxShadow: widget.selected || _focused
-                    ? [
-                        BoxShadow(
-                          color: AppColors.hongguoRed.withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ]
-                    : null,
+                border: _focused
+                    ? Border.all(color: AppColors.hongguoRed, width: 2.2)
+                    : (widget.selected
+                          ? null
+                          : Border.all(
+                              color: widget.isDark
+                                  ? AppColors.white08
+                                  : AppColors.black10,
+                              width: 0.5,
+                            )),
               ),
               child: Text(
                 widget.label,

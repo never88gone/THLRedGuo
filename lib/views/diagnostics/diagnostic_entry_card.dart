@@ -23,11 +23,9 @@ class DiagnosticEntryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: isFailed
-              ? colors.error.withValues(alpha: 0.45)
-              : (isDark
-                    ? AppColors.glassRimDarkTop
-                    : AppColors.glassRimLightBottom),
-          width: isFailed ? 1.0 : 0.85,
+              ? colors.error.withValues(alpha: 0.4)
+              : (isDark ? AppColors.white08 : AppColors.black10),
+          width: isFailed ? 0.9 : 0.5,
         ),
       ),
       color: isFailed
