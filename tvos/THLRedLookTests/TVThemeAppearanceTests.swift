@@ -97,4 +97,9 @@ final class TVThemeAppearanceTests: XCTestCase {
             XCTAssertEqual(indicator.tab, tab)
         }
     }
+
+    func testDefaultConfigurationDisablesBlockingLaunchSplash() {
+        let config = THLRedLookConfiguration()
+        XCTAssertFalse(config.showLaunchSplash)
+    }
 }

@@ -27,7 +27,7 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
                 .zIndex(0)
 
             if columnVisibility != .detailOnly {
-                ZStack(alignment: .leading) {
+                ZStack(alignment: .topLeading) {
                     LinearGradient(
                         colors: [
                             TVColors.sidebarScrimLeading,
@@ -41,18 +41,19 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
 
-                    HStack(spacing: 0) {
+                    HStack(alignment: .top, spacing: 0) {
                         sidebar()
                             .frame(width: 264)
                             .tvLiquidGlass(.elevated, cornerRadius: 28)
                             .padding(.leading, 36)
-                            .padding(.vertical, 32)
+                            .padding(.top, 32)
+                            .padding(.bottom, 32)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                             .focusSection()
 
                         Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .ignoresSafeArea()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

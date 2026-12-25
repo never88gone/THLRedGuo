@@ -15,7 +15,7 @@ public struct THLRedLookConfiguration {
     public init(
         appDisplayName: String = "糖葫芦Haw",
         urlSchemes: [String] = ["thlredlook", "thlredhaw"],
-        showLaunchSplash: Bool = true,
+        showLaunchSplash: Bool = false,
         exitActionTitle: String? = nil,
         exitActionSubtitle: String? = nil,
         onExitToHostApp: (@MainActor () -> Void)? = nil,
@@ -127,11 +127,7 @@ public struct THLRedLookRootView: View {
                 await env.jsService.initialize()
             }
             if showSplash {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
-                    withAnimation(.easeOut(duration: 0.5)) {
-                        showSplash = false
-                    }
-                }
+                showSplash = false
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
