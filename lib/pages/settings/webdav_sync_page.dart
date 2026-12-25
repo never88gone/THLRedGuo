@@ -165,7 +165,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
         title: Text(upload ? '以本地覆盖云端' : '以云端覆盖本地'),
         content: Text(
           upload
-              ? '将使用当前设备上的观看记录、追剧与偏好覆盖 WebDAV 远端文件，确认继续？'
+              ? '将使用当前设备上的本地观看记录（${widget.store.history.length}条）、本地追剧（${widget.store.favorites.length}部）与偏好覆盖 WebDAV 远端文件（不含红果账号云端记录），确认继续？'
               : '将使用 WebDAV 远端备份彻底覆盖当前设备本地数据，确认继续？',
         ),
         actions: [
@@ -761,7 +761,7 @@ class _WebDavSyncPageState extends State<WebDavSyncPage> {
                             color: AppColors.hongguoRed,
                           ),
                           title: Text('基础配置信息'),
-                          subtitle: Text('默认数据源与弹幕开启偏好（不同步红果账号与隐私空间内容）'),
+                          subtitle: Text('默认数据源与弹幕开启偏好（仅同步本地记录，不同步红果账号云端历史/追剧与隐私空间内容）'),
                         ),
                       ],
                     ),

@@ -38,9 +38,14 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
     });
     try {
       if (!restore) {
+        final historyCount = widget.store.history.length;
+        final favoriteCount = widget.store.favorites.length;
         final saved = await SettingsBackupHelper.exportBackup(widget.store);
         if (saved != null && mounted) {
-          setState(() => _message = '配置备份已成功导出保存');
+          setState(
+            () => _message =
+                '配置备份已导出：本地历史 $historyCount 条、本地追剧 $favoriteCount 部（不含红果账号云端记录）',
+          );
         }
       } else {
         final success =
@@ -105,7 +110,7 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '追剧记录、自定义偏好及用户档案完整存储于设备端，支持跨设备导入迁移。',
+                          '当前本地历史 ${widget.store.history.length} 条 · 本地追剧 ${widget.store.favorites.length} 部。\n完整备份与 WebDAV 仅含本地记录，不含红果账号云端历史与追剧；系列候选缓存仅用于多季识别，不会作为追剧导入。支持与鸿蒙版备份互通。',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.textTheme.bodySmall?.color
                                 ?.withValues(alpha: 0.8),
@@ -219,14 +224,14 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
                     autofocus: isTv,
                     leading: const Icon(Icons.backup_outlined),
                     title: const Text('导出完整配置备份'),
-                    subtitle: const Text('将当前设备追剧历史与设置导出为 JSON 备份文件'),
+                    subtitle: const Text('导出当前设备本地历史、追剧与设置（不含红果账号云端记录）'),
                     onTap: _busy ? null : () => _backup(false),
                   ),
                   const Divider(height: 1, indent: 56),
                   SettingsTile(
                     leading: const Icon(Icons.restore_rounded),
                     title: const Text('从备份文件恢复配置'),
-                    subtitle: const Text('读取并恢复先前导出的 JSON 备份数据'),
+                    subtitle: const Text('支持本端及鸿蒙版导出的 JSON 备份文件'),
                     onTap: _busy ? null : () => _backup(true),
                   ),
                 ],

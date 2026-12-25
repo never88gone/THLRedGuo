@@ -578,11 +578,122 @@ export class LocalStore {
     return JSON.stringify(payload, null, 2);
   }
 
+  private normalizeFlutterBackup(raw: Record<string, Object>): Partial<BackupPayload> {
+    const profiles = Array.isArray(raw['profiles']) ? raw['profiles'] as Array<Record<string, Object>> : [];
+    let targetProfileId = 'default';
+    for (let i = 0; i < profiles.length; i++) {
+      if (profiles[i] && profiles[i]['admin'] === true && typeof profiles[i]['id'] === 'string') {
+        targetProfileId = String(profiles[i]['id']);
+        break;
+      }
+    }
+    const libraries = (raw['libraries'] && typeof raw['libraries'] === 'object')
+      ? raw['libraries'] as Record<string, Object>
+      : {};
+    const libKeys = Object.keys(libraries);
+    const activeLib = (libraries[targetProfileId] || (libKeys.length > 0 ? libraries[libKeys[0]] : {})) as Record<string, Object>;
+
+    const history: WatchHistoryItem[] = [];
+    const rawHistory = Array.isArray(activeLib['history']) ? activeLib['history'] as Array<Record<string, Object>> : [];
+    for (let i = 0; i < rawHistory.length; i++) {
+      const entry = rawHistory[i];
+      if (!entry || !entry['drama'] || typeof entry['drama'] !== 'object') continue;
+      const d = entry['drama'] as Record<string, Object>;
+      const rawId = String(d['id'] || '').trim();
+      if (!rawId) continue;
+      const ts = typeof entry['updatedAt'] === 'string' ? Date.parse(String(entry['updatedAt'])) : Number(entry['updatedAt'] || 0);
+      history.push({
+        dramaId: rawId,
+        dramaTitle: String(d['title'] || '短剧'),
+        coverUrl: String(d['cover'] || d['coverUrl'] || ''),
+        episodeIndex: Number(entry['episode'] || 1),
+        positionMs: Math.max(0, Math.round(Number(entry['position'] || 0) * 1000)),
+        durationMs: Math.max(0, Math.round(Number(entry['duration'] || 0) * 1000)),
+        updatedAt: Number.isFinite(ts) && ts > 0 ? ts : 0
+      });
+    }
+
+    const favorites: DramaItem[] = [];
+    const rawFavorites = Array.isArray(activeLib['favorites']) ? activeLib['favorites'] as Array<Record<string, Object>> : [];
+    for (let i = 0; i < rawFavorites.length; i++) {
+      const d = rawFavorites[i];
+      if (!d) continue;
+      const rawId = String(d['id'] || '').trim();
+      if (!rawId) continue;
+      favorites.push({
+        id: rawId,
+        title: String(d['title'] || '短剧'),
+        coverUrl: String(d['cover'] || d['coverUrl'] || ''),
+        remarks: String(d['releaseStatus'] || ''),
+        episodeCount: Number(d['episodes'] || 0),
+        intro: String(d['description'] || ''),
+        tags: Array.isArray(d['tags']) ? (d['tags'] as string[]) : [],
+        category: String(d['category'] || ''),
+        source: String(d['source'] || 'hongguo'),
+        heat: String(d['heat'] || ''),
+        onlineDate: String(d['onlineDate'] || ''),
+        releaseStatus: String(d['releaseStatus'] || '')
+      });
+    }
+
+    const recentSearches: string[] = [];
+    const rawSearches = Array.isArray(activeLib['recentSearches']) ? activeLib['recentSearches'] as Array<Object> : [];
+    for (let i = 0; i < rawSearches.length; i++) {
+      const kw = String(rawSearches[i] || '').trim();
+      if (kw) recentSearches.push(kw);
+    }
+
+    const pb = (activeLib['playback'] && typeof activeLib['playback'] === 'object')
+      ? activeLib['playback'] as Record<string, Object>
+      : {};
+    const curPrefs = this.getPlaybackPreferences();
+    const mappedFill: PlayerFillStyleType =
+      pb['fillStyle'] === 'theme' || pb['fillStyle'] === 'cover' || pb['fillStyle'] === 'black'
+        ? pb['fillStyle'] as PlayerFillStyleType
+        : curPrefs.fillStyle;
+    const rawTheme = String(raw['themeMode'] || '');
+    const mappedTheme = rawTheme === 'light' ? '浅色模式'
+      : (rawTheme === 'dark' ? '深色模式'
+        : (rawTheme === 'system' ? '跟随系统' : curPrefs.themeMode));
+
+    return {
+      history: history,
+      favorites: favorites,
+      subscriptions: [],
+      recentSearches: recentSearches,
+      settings: {
+        speed: typeof pb['speed'] === 'number' && Number(pb['speed']) > 0 ? Number(pb['speed']) : curPrefs.speed,
+        quality: typeof pb['quality'] === 'number' ? Number(pb['quality']) : curPrefs.quality,
+        autoAdvance: typeof pb['autoAdvance'] === 'boolean' ? Boolean(pb['autoAdvance']) : curPrefs.autoAdvance,
+        pictureInPicture: typeof pb['pictureInPicture'] === 'boolean' ? Boolean(pb['pictureInPicture']) : curPrefs.pictureInPicture,
+        danmaku: typeof pb['danmaku'] === 'boolean' ? Boolean(pb['danmaku']) : curPrefs.danmaku,
+        hardwareDecode: curPrefs.hardwareDecode,
+        fillStyle: mappedFill,
+        backgroundAudio: typeof pb['backgroundAudio'] === 'boolean' ? Boolean(pb['backgroundAudio']) : curPrefs.backgroundAudio,
+        episodeTransition: typeof pb['episodeTransition'] === 'boolean' ? Boolean(pb['episodeTransition']) : curPrefs.episodeTransition,
+        wifiOnlyDownload: curPrefs.wifiOnlyDownload,
+        verticalEpisodeSwipe: typeof pb['verticalEpisodeSwipe'] === 'boolean' ? Boolean(pb['verticalEpisodeSwipe']) : curPrefs.verticalEpisodeSwipe,
+        quietEpisodeAdvance: typeof pb['quietEpisodeAdvance'] === 'boolean' ? Boolean(pb['quietEpisodeAdvance']) : curPrefs.quietEpisodeAdvance,
+        cloudProgressFailureToast: curPrefs.cloudProgressFailureToast,
+        danmakuOpacity: curPrefs.danmakuOpacity,
+        danmakuFontSize: curPrefs.danmakuFontSize,
+        danmakuAreaRatio: curPrefs.danmakuAreaRatio,
+        sourceUpdatedAt: curPrefs.sourceUpdatedAt,
+        displayMode: curPrefs.displayMode,
+        themeMode: mappedTheme
+      }
+    };
+  }
+
   public async importBackupJson(raw: string): Promise<BackupRestoreResult> {
-    const parsed = JSON.parse(raw) as Partial<BackupPayload>;
-    if (!parsed || typeof parsed !== 'object') {
+    const decoded = JSON.parse(raw) as Record<string, Object>;
+    if (!decoded || typeof decoded !== 'object') {
       throw new Error('无效的备份 JSON 数据');
     }
+    const parsed: Partial<BackupPayload> =
+      decoded['app'] === 'zhenguojian' && decoded['schema'] === 1
+        ? this.normalizeFlutterBackup(decoded)
+        : (decoded as Partial<BackupPayload>);
     const existingHistory = await this.getHistory();
     const historyMap: Map<string, WatchHistoryItem> = new Map();
     for (let i = 0; i < existingHistory.length; i++) {
