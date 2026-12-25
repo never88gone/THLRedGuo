@@ -27,19 +27,37 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
                 .zIndex(0)
 
             if columnVisibility != .detailOnly {
-                HStack(spacing: 0) {
-                    sidebar()
-                        .frame(width: 260)
-                        .tvLiquidGlass(.elevated, cornerRadius: 28)
-                        .padding(.leading, 32)
-                        .padding(.vertical, 32)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                        .focusSection()
+                ZStack(alignment: .leading) {
+                    LinearGradient(
+                        colors: [
+                            TVColors.sidebarScrimLeading,
+                            TVColors.sidebarScrimMid,
+                            TVColors.sidebarScrimTrailing
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
 
-                    Spacer()
+                    HStack(spacing: 0) {
+                        sidebar()
+                            .frame(width: 264)
+                            .tvLiquidGlass(.elevated, cornerRadius: 28)
+                            .padding(.leading, 36)
+                            .padding(.vertical, 32)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .focusSection()
+
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .ignoresSafeArea()
                 }
-                .zIndex(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .zIndex(10)
             }
         }
         .ignoresSafeArea()

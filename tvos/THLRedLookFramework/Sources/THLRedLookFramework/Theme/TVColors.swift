@@ -250,6 +250,9 @@ public enum TVColors {
     public static let glassShadow = dynamic(lightHex: 0x1E293B, darkHex: 0x000000, lightAlpha: 0.08, darkAlpha: 0.28)
     public static let glassGlowAccent = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.16, darkAlpha: 0.24)
     public static let glassGlowFocused = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.28, darkAlpha: 0.45)
+    public static let sidebarScrimLeading = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.26, darkAlpha: 0.64)
+    public static let sidebarScrimMid = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.10, darkAlpha: 0.34)
+    public static let sidebarScrimTrailing = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.0, darkAlpha: 0.0)
 }
 
 // MARK: - 全局色彩预览

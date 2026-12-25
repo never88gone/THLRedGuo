@@ -47,12 +47,11 @@ public struct TVSidebarView: View {
                     .foregroundColor(TVColors.textPrimary)
                     .tracking(0.5)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 36)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 18)
+            .padding(.top, 26)
+            .padding(.bottom, 18)
 
-            // Tab 导航列表（垂直排列，高度调至适中轻盈的 58pt，比例协调优雅）
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(TVAppTab.allCases) { tab in
                     let isFocused = (focusedNavTab.wrappedValue == tab)
                     TVSidebarTabButton(
@@ -76,9 +75,12 @@ public struct TVSidebarView: View {
             .focusSection()
             .defaultFocus(focusedNavTab, selectedTab)
 
-            Spacer()
+            Rectangle()
+                .fill(TVColors.borderSubtle)
+                .frame(height: 1)
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
 
-            // 底部版本与平台标识
             VStack(alignment: .leading, spacing: 3) {
                 Text("糖葫芦Haw v\(appVersion)")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -87,10 +89,11 @@ public struct TVSidebarView: View {
                     .font(.system(size: 11, weight: .regular))
                     .foregroundColor(TVColors.textMuted)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 28)
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 22)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .onPlayPauseCommand {
             onRefreshCurrentTab?()
         }
