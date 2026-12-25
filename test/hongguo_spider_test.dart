@@ -12,6 +12,8 @@ import 'package:THLRedLook/pages/settings/source_diagnostics_page.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 
 void main() {
@@ -858,6 +860,171 @@ void main() {
       ]);
       expect(retryLog[4].medusa, 'synthetic-signature');
     });
+
+    test(
+      '6c. 全域 EMPTY_RESPONSE 坏设备自动轮换注册并持久化，登录态使用独立取流设备不污染主会话且不带 Referer',
+      () async {
+        const series = '7683364678067555410';
+        const video1 = '7683364678067555411';
+        const video2 = '7683364678067555412';
+        const badDid = '7345678901234567101';
+        const goodDid = '7345678901234567102';
+
+        http.Response jsonReply(Object? body) => http.Response(
+          jsonEncode(body),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+
+        http.Response modelFor(String vid, String mediaUrl) => jsonReply({
+          'code': 0,
+          'data': {
+            'video_model_data': {
+              vid: {
+                'video_model': jsonEncode({
+                  'video_list': {
+                    'main': {
+                      'main_url': base64Encode(utf8.encode(mediaUrl)),
+                      'codec_type': 'h264',
+                      'definition': '1080p',
+                    },
+                  },
+                }),
+              },
+            },
+          },
+        });
+
+        var guestRegs = 0;
+        final guestModelDids = <String>[];
+        final guestClient = MockClient((request) async {
+          if (request.url.host == 'fixture.qznovelvod.com') {
+            expect(
+              request.headers.keys.any((k) => k.toLowerCase() == 'referer'),
+              isFalse,
+            );
+            return http.Response(
+              '',
+              200,
+              headers: {'content-type': 'video/mp4'},
+            );
+          }
+          if (request.url.path == '/service/2/device_register/') {
+            guestRegs++;
+            final did = guestRegs == 1 ? badDid : goodDid;
+            final iid = guestRegs == 1
+                ? '7345678901234567201'
+                : '7345678901234567202';
+            return jsonReply({'device_id_str': did, 'install_id_str': iid});
+          }
+          if (request.url.path ==
+              '/reading/bookapi/video_tab/multi_video_model/v') {
+            final did = request.url.queryParameters['device_id'] ?? '';
+            final vid = request.url.queryParameters['video_id'] ?? '';
+            guestModelDids.add(did);
+            if (did == badDid) return http.Response('', 200);
+            return modelFor(vid, 'https://fixture.qznovelvod.com/$vid.mp4');
+          }
+          return http.Response('', 200);
+        });
+        final guestRuntime = CatPawJsRuntime.configured(
+          client: guestClient,
+          persistentDeviceSession: false,
+        );
+        addTearDown(guestRuntime.dispose);
+        addTearDown(guestClient.close);
+        await guestRuntime.init(hongguoScript);
+
+        final ep1 = await guestRuntime.play('', '${series}_$video1');
+        expect(ep1.url, 'https://fixture.qznovelvod.com/$video1.mp4');
+        expect(
+          ep1.header.keys.any((k) => k.toLowerCase() == 'referer'),
+          isFalse,
+        );
+        expect(guestRegs, 2);
+
+        final modelCallsBeforeEp2 = guestModelDids.length;
+        final ep2 = await guestRuntime.play('', '${series}_$video2');
+        expect(ep2.url, 'https://fixture.qznovelvod.com/$video2.mp4');
+        expect(guestRegs, 2);
+        expect(guestModelDids.sublist(modelCallsBeforeEp2), [goodDid]);
+
+        SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({});
+        installSyntheticNativeSigningForTesting();
+        addTearDown(clearSyntheticNativeSigningForTesting);
+        final accountSession = HongguoAccountSession.shared;
+        await accountSession.bindProfile('synthetic-bad-bucket-account');
+        final accountCookies = HongguoAccountCookies()
+          ..merge(Uri.parse('https://hongguoduanju.com/'), [
+            'sessionid=synthetic-account-session; Path=/; Secure',
+          ]);
+        await accountSession.accept(
+          accountCookies,
+          {'id': '123'},
+          expectedRevision: accountSession.revision,
+          device: jsonEncode({
+            'device_id': badDid,
+            'iid': '7345678901234567201',
+            'cdid': '00000000-0000-4000-8000-000000000001',
+          }),
+        );
+        addTearDown(accountSession.logout);
+
+        var accountRegs = 0;
+        final accountModelDids = <String>[];
+        final accountClient = MockClient((request) async {
+          if (request.url.host == 'fixture.qznovelvod.com') {
+            return http.Response(
+              '',
+              200,
+              headers: {'content-type': 'video/mp4'},
+            );
+          }
+          if (request.url.path == '/service/2/device_register/') {
+            accountRegs++;
+            return jsonReply({
+              'device_id_str': goodDid,
+              'install_id_str': '7345678901234567202',
+            });
+          }
+          if (request.url.path ==
+              '/reading/bookapi/video_tab/multi_video_model/v') {
+            final did = request.url.queryParameters['device_id'] ?? '';
+            final vid = request.url.queryParameters['video_id'] ?? '';
+            accountModelDids.add(did);
+            if (did == badDid) return http.Response('', 200);
+            return modelFor(vid, 'https://fixture.qznovelvod.com/acc_$vid.mp4');
+          }
+          if (request.url.path == '/reading/bookapi/search/tab/v') {
+            expect(request.url.queryParameters['device_id'], badDid);
+            return page([]);
+          }
+          return http.Response('', 200);
+        });
+        final accountRuntime = CatPawJsRuntime.configured(
+          client: accountClient,
+          persistentDeviceSession: false,
+        );
+        addTearDown(accountRuntime.dispose);
+        addTearDown(accountClient.close);
+        await accountRuntime.init(
+          await rootBundle.loadString('assets/sources/hongguo.js'),
+        );
+
+        final accEp1 = await accountRuntime.play('', '${series}_$video1');
+        expect(accEp1.url, 'https://fixture.qznovelvod.com/acc_$video1.mp4');
+        expect(accountRegs, 1);
+
+        final accCallsBeforeEp2 = accountModelDids.length;
+        final accEp2 = await accountRuntime.play('', '${series}_$video2');
+        expect(accEp2.url, 'https://fixture.qznovelvod.com/acc_$video2.mp4');
+        expect(accountRegs, 1);
+        expect(accountModelDids.sublist(accCallsBeforeEp2), [goodDid]);
+        expect((await accountRuntime.search('保留主设备')).list, isEmpty);
+        expect(accountSession.deviceSession, contains(badDid));
+      },
+    );
     test('详情业务拒绝不会切换接口或重复请求', () async {
       var calls = 0;
       final client = MockClient((request) async {
