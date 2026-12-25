@@ -311,7 +311,7 @@ public struct MainTabView: View {
                         .padding(.top, selectedTab == .feed ? 0 : 54)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(TVTheme.backgroundGradient.ignoresSafeArea())
+                    .background(TVLiquidGlassAmbientBackdrop())
                     .overlay(alignment: .topLeading) {
                         if columnVisibility == .detailOnly {
                             TVCollapsedNavIndicator(tab: selectedTab)

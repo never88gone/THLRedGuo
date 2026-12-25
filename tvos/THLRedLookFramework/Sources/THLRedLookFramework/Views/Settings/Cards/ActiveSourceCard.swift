@@ -50,17 +50,10 @@ public struct ActiveSourceCard: View {
                     .foregroundColor(TVColors.textMuted)
             }
             .padding(22)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(effectiveFocused ? TVColors.sourceCardFocused : TVColors.sourceCardActive)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(effectiveFocused ? TVTheme.focusedBorderColor : TVTheme.primary.opacity(0.45), lineWidth: effectiveFocused ? 3.0 : 1.5)
-            )
+            .tvLiquidGlass(.accent, cornerRadius: 18, isFocused: effectiveFocused, isSelected: true)
             .scaleEffect(effectiveFocused ? 1.02 : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)
-            .tvFocusBorder(isFocused: effectiveFocused, cornerRadius: 18)
+            .focusEffectDisabled()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)

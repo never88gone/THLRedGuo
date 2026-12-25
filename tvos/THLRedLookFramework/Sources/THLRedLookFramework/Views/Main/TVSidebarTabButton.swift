@@ -42,40 +42,6 @@ public struct TVSidebarTabButton: View {
         return TVColors.textSecondary
     }
 
-    private var buttonBackgroundStyle: AnyShapeStyle {
-        if isFocused {
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [TVTheme.primary, TVTheme.primaryHover],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-        } else if isSelected {
-            return AnyShapeStyle(TVColors.categorySelectedBg)
-        } else {
-            return AnyShapeStyle(TVColors.subtleSurface)
-        }
-    }
-
-    private var borderColor: Color {
-        if isFocused {
-            return TVColors.pureWhite.opacity(0.85)
-        } else if isSelected {
-            return TVColors.borderMedium
-        } else {
-            return TVColors.borderSubtle
-        }
-    }
-
-    private var borderWidth: CGFloat {
-        isFocused ? 2.5 : 1.0
-    }
-
-    private var shadowColor: Color {
-        isFocused ? TVTheme.focusedShadowColor : TVColors.clear
-    }
-
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
@@ -94,21 +60,13 @@ public struct TVSidebarTabButton: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
             .frame(minHeight: 68)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(buttonBackgroundStyle)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(borderColor, lineWidth: borderWidth)
+            .tvLiquidGlass(
+                isFocused ? .prominent : (isSelected ? .accent : .surface),
+                cornerRadius: 18,
+                isFocused: isFocused,
+                isSelected: isSelected
             )
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .shadow(
-                color: shadowColor,
-                radius: isFocused ? 14 : 0,
-                x: 0,
-                y: isFocused ? 4 : 0
-            )
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .buttonStyle(TVZeroHighlightButtonStyle())

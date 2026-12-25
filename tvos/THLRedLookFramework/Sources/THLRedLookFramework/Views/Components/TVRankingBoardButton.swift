@@ -43,21 +43,24 @@ public struct TVRankingBoardButton: View {
             VStack(spacing: 6) {
                 Text(board.name)
                     .font(.system(size: 20, weight: isSelected ? .black : .bold))
-                    .foregroundColor(TVColors.textPrimary)
+                    .foregroundColor(isSelected ? TVColors.pureWhite : TVColors.textPrimary)
                     .lineLimit(1)
                 Text(board.description)
                     .font(.caption)
-                    .foregroundColor(activeFocused ? TVColors.textPrimary.opacity(0.9) : TVColors.textSecondary)
+                    .foregroundColor(isSelected ? TVColors.pureWhite.opacity(0.92) : (activeFocused ? TVColors.textPrimary.opacity(0.9) : TVColors.textSecondary))
                     .lineLimit(2, reservesSpace: true)
             }
             .frame(width: 240)
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isSelected ? (activeFocused ? TVColors.primaryHover : TVColors.primary) : (activeFocused ? TVColors.surfaceFocused : TVColors.surfaceCard))
+            .tvLiquidGlass(
+                isSelected ? .prominent : .surface,
+                cornerRadius: 16,
+                isFocused: activeFocused,
+                isSelected: isSelected
             )
-            .tvFocusBorder(isFocused: activeFocused, cornerRadius: 14)
+            .scaleEffect(activeFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: activeFocused)
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)

@@ -448,12 +448,16 @@ public struct TVPlayerControlsOverlay: View {
             .padding(.horizontal, title.isEmpty ? 22 : (isProminent ? 32 : 26))
             .padding(.vertical, isProminent ? 18 : 15)
             .frame(minHeight: isProminent ? 72 : 62)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(isProminent ? (isFocused ? TVTheme.primaryHover : TVTheme.primary) : (isFocused ? TVTheme.surfaceFocused : TVTheme.surfaceCard))
+            .tvLiquidGlass(
+                isProminent ? .prominent : .overlay,
+                cornerRadius: 16,
+                isFocused: isFocused,
+                isSelected: isProminent
             )
-            .foregroundColor(TVTheme.textPrimary)
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 16)
+            .foregroundColor(TVColors.pureWhite)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focused($focusedControl, equals: target)

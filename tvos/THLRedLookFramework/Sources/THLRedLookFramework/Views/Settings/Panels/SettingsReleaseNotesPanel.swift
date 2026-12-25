@@ -36,14 +36,7 @@ public struct SettingsReleaseNotesPanel: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(
-                    Capsule()
-                        .fill(TVColors.surfaceDark)
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(TVColors.borderSubtle, lineWidth: 1)
-                )
+                .tvLiquidGlassCapsule(.capsule)
             }
             .padding(.bottom, 8)
 
@@ -135,25 +128,15 @@ public struct SettingsReleaseNotesPanel: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(isFocused ? TVColors.surfaceFocused : TVColors.surfaceCard)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(
-                        isFocused ? TVColors.focusedBorderColor : (item.isLatest ? TVColors.borderSelected : TVColors.borderSubtle),
-                        lineWidth: isFocused ? 2.5 : (item.isLatest ? 1.5 : 1)
-                    )
+            .tvLiquidGlass(
+                item.isLatest ? .accent : .surface,
+                cornerRadius: 18,
+                isFocused: isFocused,
+                isSelected: item.isLatest
             )
             .scaleEffect(isFocused ? 1.02 : 1.0)
-            .shadow(
-                color: isFocused ? TVColors.focusedShadowColor : TVColors.clear,
-                radius: isFocused ? 14 : 0,
-                x: 0,
-                y: isFocused ? 4 : 0
-            )
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focused($focusedItemId, equals: item.id)

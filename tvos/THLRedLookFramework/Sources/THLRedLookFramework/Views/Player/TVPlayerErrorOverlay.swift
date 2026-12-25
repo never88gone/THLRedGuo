@@ -43,12 +43,11 @@ struct TVPlayerErrorOverlay: View {
                         .font(.system(size: 18, weight: .bold))
                         .padding(.horizontal, 28)
                         .padding(.vertical, 14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(errorFocusTarget == .openSourceReset ? TVTheme.primaryHover : TVTheme.primary)
-                        )
+                        .tvLiquidGlass(.prominent, cornerRadius: 14, isFocused: errorFocusTarget == .openSourceReset, isSelected: true)
                         .foregroundColor(TVColors.white)
-                        .tvFocusBorder(isFocused: errorFocusTarget == .openSourceReset, cornerRadius: 14)
+                        .scaleEffect(errorFocusTarget == .openSourceReset ? TVTheme.defaultScale : 1.0)
+                        .animation(TVTheme.focusSpringAnimation, value: errorFocusTarget == .openSourceReset)
+                        .focusEffectDisabled()
                     }
                     .buttonStyle(TVZeroHighlightButtonStyle())
                     .focused($errorFocusTarget, equals: .openSourceReset)
@@ -63,16 +62,16 @@ struct TVPlayerErrorOverlay: View {
                     .font(.system(size: 18, weight: .bold))
                     .padding(.horizontal, 28)
                     .padding(.vertical, 14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(
-                                showSourceResetAction
-                                    ? (errorFocusTarget == .backToEpisodes ? TVTheme.surfaceFocused : TVTheme.surfaceCard)
-                                    : (errorFocusTarget == .backToEpisodes ? TVTheme.primaryHover : TVTheme.primary)
-                            )
+                    .tvLiquidGlass(
+                        showSourceResetAction ? .overlay : .prominent,
+                        cornerRadius: 14,
+                        isFocused: errorFocusTarget == .backToEpisodes,
+                        isSelected: !showSourceResetAction
                     )
                     .foregroundColor(TVColors.white)
-                    .tvFocusBorder(isFocused: errorFocusTarget == .backToEpisodes, cornerRadius: 14)
+                    .scaleEffect(errorFocusTarget == .backToEpisodes ? TVTheme.defaultScale : 1.0)
+                    .animation(TVTheme.focusSpringAnimation, value: errorFocusTarget == .backToEpisodes)
+                    .focusEffectDisabled()
                 }
                 .buttonStyle(TVZeroHighlightButtonStyle())
                 .focused($errorFocusTarget, equals: .backToEpisodes)
@@ -85,12 +84,11 @@ struct TVPlayerErrorOverlay: View {
                     .font(.system(size: 18, weight: .bold))
                     .padding(.horizontal, 28)
                     .padding(.vertical, 14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(errorFocusTarget == .retry ? TVTheme.surfaceFocused : TVTheme.surfaceCard)
-                    )
+                    .tvLiquidGlass(.overlay, cornerRadius: 14, isFocused: errorFocusTarget == .retry)
                     .foregroundColor(TVColors.white)
-                    .tvFocusBorder(isFocused: errorFocusTarget == .retry, cornerRadius: 14)
+                    .scaleEffect(errorFocusTarget == .retry ? TVTheme.defaultScale : 1.0)
+                    .animation(TVTheme.focusSpringAnimation, value: errorFocusTarget == .retry)
+                    .focusEffectDisabled()
                 }
                 .buttonStyle(TVZeroHighlightButtonStyle())
                 .focused($errorFocusTarget, equals: .retry)
@@ -102,13 +100,7 @@ struct TVPlayerErrorOverlay: View {
             }
         }
         .padding(40)
-        .background(TVColors.black.opacity(0.92))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(TVColors.white.opacity(0.15), lineWidth: 1)
-        )
-        .shadow(color: TVColors.black.opacity(0.8), radius: 30)
+        .tvLiquidGlass(.overlay, cornerRadius: 24)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 errorFocusTarget = showSourceResetAction ? .openSourceReset : .backToEpisodes

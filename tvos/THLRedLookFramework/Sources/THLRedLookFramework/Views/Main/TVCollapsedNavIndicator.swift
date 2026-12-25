@@ -26,15 +26,7 @@ public struct TVCollapsedNavIndicator: View {
         .padding(.leading, 7)
         .padding(.trailing, 13)
         .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(TVColors.surfaceCard.opacity(0.92))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke(TVColors.borderMedium, lineWidth: 1)
-        )
-        .shadow(color: TVColors.cardShadow, radius: 10, x: 0, y: 4)
+        .tvLiquidGlassCapsule(.capsule)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("nav.collapsedIndicator")

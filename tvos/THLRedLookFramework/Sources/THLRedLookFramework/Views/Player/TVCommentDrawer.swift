@@ -56,25 +56,23 @@ public struct TVCommentDrawer: View {
                     )
                     .frame(width: 660)
                     .frame(maxHeight: .infinity)
-                    .background(TVColors.drawerBackground.opacity(0.98))
-                    .overlay(
-                        Rectangle()
-                            .fill(TVColors.borderSubtle)
-                            .frame(width: 1),
-                        alignment: .trailing
-                    )
+                    .tvLiquidGlass(.overlay, cornerRadius: 28)
+                    .padding(.vertical, 24)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
                 commentListPanel()
                     .frame(width: 720)
                     .frame(maxHeight: .infinity)
-                    .background(TVColors.drawerBackground)
+                    .tvLiquidGlass(.overlay, cornerRadius: 28)
+                    .padding(.vertical, 24)
+                    .padding(.trailing, 24)
             }
             .ignoresSafeArea()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .onExitCommand {
             handleExit()
         }
@@ -106,19 +104,18 @@ public struct TVCommentDrawer: View {
                     Text("评论")
                         .font(.title2)
                         .bold()
-                        .foregroundColor(TVColors.textPrimary)
+                        .foregroundColor(TVColors.pureWhite)
                     Text("共 \(totalComments > 0 ? totalComments : comments.count) 条评论 · 点击查看回复")
                         .font(.subheadline)
-                        .foregroundColor(TVColors.textSecondary)
+                        .foregroundColor(TVColors.pureWhite.opacity(0.74))
                 }
                 Spacer()
                 Text("按 Menu 返回")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(TVColors.textSecondary)
+                    .foregroundColor(TVColors.pureWhite.opacity(0.84))
                     .padding(.horizontal, 18)
                     .padding(.vertical, 9)
-                    .background(TVColors.white.opacity(0.08))
-                    .clipShape(Capsule())
+                    .tvLiquidGlassCapsule(.overlay, showShadow: false)
             }
             .padding(.horizontal, 32)
             .padding(.top, 40)

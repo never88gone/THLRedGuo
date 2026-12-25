@@ -144,6 +144,7 @@ public struct TVPlayerView: View {
             }
         }
         .focusSection()
+        .environment(\.colorScheme, .dark)
         .onAppear {
             isPlayerPresented = true
             pipCoordinator.registerForegroundPresentation(token: presentationToken, dramaId: drama.id)

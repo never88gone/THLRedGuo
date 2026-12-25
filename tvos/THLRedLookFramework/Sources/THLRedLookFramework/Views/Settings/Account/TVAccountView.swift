@@ -30,8 +30,7 @@ public struct TVAccountView: View {
                 .buttonStyle(TvButtonStyle(variant: .primary))
             }
             .padding(24)
-            .background(TVColors.surfaceCard)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .tvLiquidGlass(.surface, cornerRadius: 18)
         }
         .sheet(isPresented: $showingLoginSheet) {
             TVLoginOptionsView()

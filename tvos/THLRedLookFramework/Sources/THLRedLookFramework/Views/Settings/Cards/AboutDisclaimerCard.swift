@@ -29,15 +29,10 @@ public struct AboutDisclaimerCard: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(isFocused ? TVColors.aboutCardFocused : TVColors.aboutCardDefault)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(isFocused ? TVTheme.primary : TVColors.borderSubtle, lineWidth: 1)
-            )
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 18)
+            .tvLiquidGlass(.surface, cornerRadius: 18, isFocused: isFocused)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)

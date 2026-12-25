@@ -31,7 +31,6 @@ struct DramaCardLabel: View {
                         .padding(8)
                 }
 
-                // 底部集数/热度角标
                 VStack {
                     Spacer()
                     HStack {
@@ -40,8 +39,7 @@ struct DramaCardLabel: View {
                             .foregroundColor(TVColors.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(TVColors.black.opacity(0.75))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .tvLiquidGlass(.overlay, cornerRadius: 8, showShadow: false)
                         Spacer()
                     }
                     .padding(8)
@@ -58,7 +56,7 @@ struct DramaCardLabel: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .shadow(color: effectiveFocused ? TVColors.clear : TVColors.cardShadow, radius: 10, x: 0, y: 4)
+            .shadow(color: effectiveFocused ? TVColors.clear : TVColors.glassShadow, radius: 12, x: 0, y: 5)
 
             // 剧集标题与进度文字（完整包裹在卡片边框内）
             VStack(alignment: .leading, spacing: 6) {
@@ -80,12 +78,15 @@ struct DramaCardLabel: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
         }
-        .padding(6)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(effectiveFocused ? TVColors.cardOverlayBg : TVColors.clear)
+        .padding(8)
+        .tvLiquidGlass(
+            effectiveFocused ? .focused : .surface,
+            cornerRadius: 18,
+            isFocused: effectiveFocused
         )
-        .tvFocusBorder(isFocused: effectiveFocused, cornerRadius: 16, scale: TVTheme.cardScale)
+        .scaleEffect(effectiveFocused ? TVTheme.cardScale : 1.0)
+        .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)
+        .focusEffectDisabled()
     }
 }
 

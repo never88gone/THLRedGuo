@@ -15,15 +15,23 @@ struct TvButtonHelper: View {
     var body: some View {
         configuration.label
             .foregroundColor(foregroundColors)
-            .background(backgroundView)
-            .cornerRadius(cornerRadius)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(isFocused ? TVColors.focusedBorderColor : TVColors.borderSubtle, lineWidth: isFocused ? TVTheme.focusedBorderWidth : 1.0)
+            .tvLiquidGlass(
+                liquidGlassVariant,
+                cornerRadius: cornerRadius,
+                isFocused: isFocused,
+                isSelected: variant == .primary
             )
             .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
-            .shadow(color: isFocused ? TVColors.focusedShadowColor : TVColors.clear, radius: isFocused ? TVTheme.focusedShadowRadius : 0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
+    }
+
+    private var liquidGlassVariant: TVLiquidGlassVariant {
+        switch variant {
+        case .primary, .destructive:
+            return .prominent
+        case .plain, .secondary:
+            return .surface
+        }
     }
 
     private var foregroundColors: Color {
@@ -32,33 +40,6 @@ struct TvButtonHelper: View {
             return TVColors.pureWhite
         case .plain, .secondary:
             return TVColors.textPrimary
-        }
-    }
-
-    @ViewBuilder
-    private var backgroundView: some View {
-        if isFocused {
-            switch variant {
-            case .primary:
-                TVColors.primaryHover
-            case .plain:
-                TVColors.surfaceFocused
-            case .secondary:
-                TVColors.surfaceLight
-            case .destructive:
-                TVColors.red
-            }
-        } else {
-            switch variant {
-            case .primary:
-                TVColors.primary
-            case .plain:
-                TVColors.subtleSurface
-            case .secondary:
-                TVColors.surfaceCard
-            case .destructive:
-                TVColors.red.opacity(0.85)
-            }
         }
     }
 }

@@ -167,7 +167,7 @@ public struct SourceDiagnosticsSheetView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(48)
-                            .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+                            .tvLiquidGlass(.surface, cornerRadius: 18)
                         } else {
                             ForEach(Array(displayEntries.enumerated()), id: \.element.id) { index, entry in
                                 SourceDiagnosticEntryCardView(
@@ -215,7 +215,7 @@ public struct SourceDiagnosticsSheetView: View {
         }
         .padding(.horizontal, 64)
         .padding(.vertical, 40)
-        .background(TVColors.backgroundGradient.ignoresSafeArea())
+        .background(TVLiquidGlassAmbientBackdrop())
         .defaultFocus($focusedTarget, .action("run"))
         .task { await recorder.refreshNetworkEgress() }
         .onExitCommand { dismiss() }

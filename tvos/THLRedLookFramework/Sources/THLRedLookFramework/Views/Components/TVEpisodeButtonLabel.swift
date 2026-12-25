@@ -43,14 +43,13 @@ struct TVEpisodeButtonLabel: View {
                     .padding(8)
             }
         }
-        .background(backgroundView)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(borderStrokeColor, lineWidth: borderWidth)
+        .tvLiquidGlass(
+            isCurrent ? (isFocused ? .prominent : .accent) : .surface,
+            cornerRadius: 14,
+            isFocused: isFocused,
+            isSelected: isCurrent
         )
         .scaleEffect(isFocused ? 1.08 : 1.0)
-        .shadow(color: shadowColor, radius: shadowRadius, y: isFocused ? 5 : 0)
         .animation(TVTheme.focusSpringAnimation, value: isFocused)
         .padding(.horizontal, 2)
         .padding(.vertical, 2)
@@ -78,63 +77,6 @@ struct TVEpisodeButtonLabel: View {
             return isCurrent ? TVColors.tagBackground : TVColors.focusedTagBackground
         }
         return TVColors.tagBackground
-    }
-
-    private var borderStrokeColor: Color {
-        if isFocused {
-            return isCurrent ? TVColors.pureWhite : TVColors.focusedBorderColor
-        }
-        if isCurrent {
-            return TVColors.red
-        }
-        return TVColors.borderMedium
-    }
-
-    private var borderWidth: CGFloat {
-        if isFocused {
-            return TVTheme.focusedBorderWidth
-        }
-        if isCurrent {
-            return 2.5
-        }
-        return 1.0
-    }
-
-    private var shadowColor: Color {
-        if isFocused {
-            return isCurrent ? TVColors.focusedShadowStrong : TVColors.focusedShadowColor
-        }
-        if isCurrent {
-            return TVColors.red.opacity(0.45)
-        }
-        return TVColors.clear
-    }
-
-    private var shadowRadius: CGFloat {
-        if isFocused {
-            return 16.0
-        }
-        if isCurrent {
-            return 8.0
-        }
-        return 0
-    }
-
-    @ViewBuilder
-    private var backgroundView: some View {
-        if isFocused {
-            if isCurrent {
-                TVColors.episodeActiveGradient
-            } else {
-                TVColors.surfaceFocused
-            }
-        } else {
-            if isCurrent {
-                TVColors.episodeInactiveGradient
-            } else {
-                TVColors.surfaceCard
-            }
-        }
     }
 }
 

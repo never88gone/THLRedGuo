@@ -46,14 +46,10 @@ public struct AnchorCardView: View {
         }
         .frame(width: 200, height: 230)
         .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 18)
-                .fill(isFocused ? TVColors.surfaceFocused : TVColors.surfaceCard)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(isFocused ? TVColors.activeRed : TVColors.borderSubtle, lineWidth: isFocused ? 2.5 : 1)
-        )
+        .tvLiquidGlass(.surface, cornerRadius: 18, isFocused: isFocused)
+        .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+        .animation(TVTheme.focusSpringAnimation, value: isFocused)
+        .focusEffectDisabled()
     }
 
     @ViewBuilder

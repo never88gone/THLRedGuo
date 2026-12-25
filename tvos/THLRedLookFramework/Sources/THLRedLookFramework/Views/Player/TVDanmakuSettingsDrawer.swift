@@ -23,19 +23,18 @@ public struct TVDanmakuSettingsDrawer: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("弹幕设置")
                             .font(.system(size: 34, weight: .bold))
-                            .foregroundColor(TVColors.textPrimary)
+                            .foregroundColor(TVColors.pureWhite)
                         Text("个性化调整弹幕大小、透明度与展示区域")
                             .font(.system(size: 20))
-                            .foregroundColor(TVColors.textSecondary)
+                            .foregroundColor(TVColors.pureWhite.opacity(0.74))
                     }
                     Spacer()
                     Text("按 Menu 返回")
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(TVColors.textSecondary)
+                        .foregroundColor(TVColors.pureWhite.opacity(0.84))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(TVColors.white.opacity(0.12))
-                        .clipShape(Capsule())
+                        .tvLiquidGlassCapsule(.overlay, showShadow: false)
                 }
                 .padding(.bottom, 8)
 
@@ -181,11 +180,13 @@ public struct TVDanmakuSettingsDrawer: View {
             .padding(40)
             .frame(width: 720)
             .frame(maxHeight: .infinity)
-            .background(TVColors.drawerBackground)
-            .ignoresSafeArea()
+            .tvLiquidGlass(.overlay, cornerRadius: 28)
+            .padding(.vertical, 24)
+            .padding(.trailing, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .onExitCommand {
             isPresented = false
         }
@@ -218,14 +219,11 @@ public struct TVDanmakuSettingsDrawer: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isSelected
-                          ? (isFocused ? TVColors.primaryHover : TVColors.primary)
-                          : (isFocused ? TVColors.surfaceFocused : TVColors.surfaceCard))
-            )
-            .foregroundColor(TVColors.textPrimary)
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 14)
+            .tvLiquidGlass(isSelected ? .prominent : .overlay, cornerRadius: 14, isFocused: isFocused, isSelected: isSelected)
+            .foregroundColor(TVColors.pureWhite)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focused($focusedButton, equals: id)

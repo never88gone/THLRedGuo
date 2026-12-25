@@ -93,9 +93,7 @@ public struct SettingsPlaybackControlPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     private var rateCardView: some View {
@@ -105,9 +103,7 @@ public struct SettingsPlaybackControlPanel: View {
             rateButtonsRow
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     private var rateCardHeader: some View {
@@ -215,9 +211,7 @@ public struct SettingsPlaybackControlPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     private var playerClockCardView: some View {
@@ -257,9 +251,7 @@ public struct SettingsPlaybackControlPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     private var tipsView: some View {

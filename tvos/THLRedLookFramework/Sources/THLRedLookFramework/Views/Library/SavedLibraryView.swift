@@ -596,22 +596,10 @@ public struct SavedLibraryView: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 18)
-                .fill(isFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.surfaceCard))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(isFocused ? TVColors.pureWhite : TVColors.borderMedium, lineWidth: isFocused ? 2.5 : 1.0)
-        )
+        .tvLiquidGlass(.surface, cornerRadius: 18, isFocused: isFocused)
         .scaleEffect(isFocused ? 1.05 : 1.0)
-        .shadow(
-            color: isFocused ? TVColors.focusedShadowStrong : TVColors.clear,
-            radius: isFocused ? 14 : 0,
-            x: 0,
-            y: isFocused ? 4 : 0
-        )
         .animation(TVTheme.focusSpringAnimation, value: isFocused)
+        .focusEffectDisabled()
     }
 }
 

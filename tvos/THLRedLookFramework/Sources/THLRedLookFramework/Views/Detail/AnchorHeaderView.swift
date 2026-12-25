@@ -53,19 +53,16 @@ public struct AnchorHeaderView: View {
                             }
                             .padding(.horizontal, 28)
                             .padding(.vertical, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(
-                                        isFollowed
-                                            ? (focus.wrappedValue == .follow ? TVColors.surfaceFocused : TVColors.surfaceCard)
-                                            : (focus.wrappedValue == .follow ? TVColors.activeRedHighlight : TVColors.activeRed)
-                                    )
+                            .tvLiquidGlass(
+                                isFollowed ? .surface : .prominent,
+                                cornerRadius: 14,
+                                isFocused: focus.wrappedValue == .follow,
+                                isSelected: !isFollowed
                             )
                             .foregroundColor(isFollowed ? TVColors.textPrimary : TVColors.pureWhite)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(focus.wrappedValue == .follow ? TVColors.focusedBorderColor : (isFollowed ? TVColors.borderMedium : TVColors.pureWhite.opacity(0.25)), lineWidth: focus.wrappedValue == .follow ? 3 : 1.5)
-                            )
+                            .scaleEffect(focus.wrappedValue == .follow ? TVTheme.defaultScale : 1.0)
+                            .animation(TVTheme.focusSpringAnimation, value: focus.wrappedValue == .follow)
+                            .focusEffectDisabled()
                         }
                         .buttonStyle(TVZeroHighlightButtonStyle())
                         .focused(focus, equals: .follow)

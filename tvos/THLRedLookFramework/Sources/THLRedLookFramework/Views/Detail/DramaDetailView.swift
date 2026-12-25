@@ -59,13 +59,7 @@ public struct DramaDetailView: View {
             // 背景沉浸式氛围底色（跟随深浅双色板）
             GeometryReader { geo in
                 ZStack {
-                    TVColors.background
-
-                    LinearGradient(
-                        colors: [TVColors.detailTopGradient, TVColors.background],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                    TVLiquidGlassAmbientBackdrop()
 
                     if let url = normalizedCoverURL {
                         KFImage(url)

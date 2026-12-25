@@ -48,15 +48,10 @@ public struct ContactEmailCard: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(isFocused ? TVColors.contactCardFocusedBg : TVColors.contactCardDefaultBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(isFocused ? TVTheme.primary : TVColors.borderSubtle, lineWidth: isFocused ? 2 : 1)
-            )
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 20)
+            .tvLiquidGlass(.surface, cornerRadius: 20, isFocused: isFocused)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)

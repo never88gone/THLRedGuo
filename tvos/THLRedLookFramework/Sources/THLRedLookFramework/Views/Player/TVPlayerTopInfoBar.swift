@@ -32,12 +32,12 @@ public struct TVPlayerTopInfoBar: View {
                         .accessibilityIdentifier("player.title")
                         .font(.title3)
                         .bold()
-                        .foregroundColor(TVTheme.textPrimary)
+                        .foregroundColor(TVColors.pureWhite)
                         .lineLimit(1)
                     Text(episodeText)
                         .accessibilityIdentifier("player.episode")
                         .font(.subheadline)
-                        .foregroundColor(TVTheme.textSecondary)
+                        .foregroundColor(TVColors.pureWhite.opacity(0.76))
                         .lineLimit(1)
                 }
                 .frame(maxWidth: 740, alignment: .leading)
@@ -115,12 +115,11 @@ public struct TVPlayerTopInfoBar: View {
             }
             .padding(.horizontal, title.isEmpty ? 20 : 28)
             .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isFocused ? TVTheme.surfaceFocused : TVTheme.surfaceCard)
-            )
-            .foregroundColor(TVTheme.textPrimary)
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 14)
+            .tvLiquidGlass(.overlay, cornerRadius: 14, isFocused: isFocused)
+            .foregroundColor(TVColors.pureWhite)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focused($focusedControl, equals: target)

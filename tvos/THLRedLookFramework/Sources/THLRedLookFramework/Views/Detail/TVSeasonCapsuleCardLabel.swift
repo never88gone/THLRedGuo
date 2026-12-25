@@ -45,14 +45,13 @@ struct TVSeasonCapsuleCardLabel: View {
         }
         .padding(.horizontal, isFocused ? 12 : 10)
         .padding(.vertical, isFocused ? 8 : 6)
-        .background(backgroundView)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(borderStrokeColor, lineWidth: borderWidth)
+        .tvLiquidGlass(
+            item.isCurrent ? (isFocused ? .prominent : .accent) : .surface,
+            cornerRadius: 12,
+            isFocused: isFocused,
+            isSelected: item.isCurrent
         )
         .scaleEffect(isFocused ? 1.06 : 1.0)
-        .shadow(color: shadowColor, radius: shadowRadius, y: isFocused ? 4 : 0)
         .animation(TVTheme.focusSpringAnimation, value: isFocused)
     }
 
@@ -68,63 +67,6 @@ struct TVSeasonCapsuleCardLabel: View {
             return item.isCurrent ? TVColors.pureWhite.opacity(0.9) : TVColors.textSecondary
         }
         return TVColors.textSecondary
-    }
-
-    private var borderStrokeColor: Color {
-        if isFocused {
-            return item.isCurrent ? TVColors.pureWhite : TVTheme.focusedBorderColor
-        }
-        if item.isCurrent {
-            return TVColors.red.opacity(0.85)
-        }
-        return TVColors.borderMedium
-    }
-
-    private var borderWidth: CGFloat {
-        if isFocused {
-            return 3.0
-        }
-        if item.isCurrent {
-            return 2.0
-        }
-        return 1.0
-    }
-
-    private var shadowColor: Color {
-        if isFocused {
-            return item.isCurrent ? TVColors.red.opacity(0.85) : TVTheme.focusedShadowColor
-        }
-        if item.isCurrent {
-            return TVColors.red.opacity(0.4)
-        }
-        return TVColors.clear
-    }
-
-    private var shadowRadius: CGFloat {
-        if isFocused {
-            return 16.0
-        }
-        if item.isCurrent {
-            return 8.0
-        }
-        return 0
-    }
-
-    @ViewBuilder
-    private var backgroundView: some View {
-        if isFocused {
-            if item.isCurrent {
-                TVColors.episodeActiveGradient
-            } else {
-                TVColors.surfaceFocused
-            }
-        } else {
-            if item.isCurrent {
-                TVColors.red.opacity(0.25)
-            } else {
-                TVTheme.surfaceCard
-            }
-        }
     }
 }
 

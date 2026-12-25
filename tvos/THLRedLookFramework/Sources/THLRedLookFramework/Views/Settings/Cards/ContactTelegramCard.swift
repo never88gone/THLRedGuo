@@ -55,15 +55,10 @@ public struct ContactTelegramCard: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(isFocused ? TVColors.contactFocusedBg : TVColors.contactDefaultBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(isFocused ? TVTheme.primary : TVColors.borderSubtle, lineWidth: isFocused ? 2 : 1)
-            )
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 22)
+            .tvLiquidGlass(.surface, cornerRadius: 22, isFocused: isFocused)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)

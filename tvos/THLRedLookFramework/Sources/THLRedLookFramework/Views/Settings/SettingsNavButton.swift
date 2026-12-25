@@ -55,30 +55,13 @@ public struct SettingsNavButton: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(
-                        isFocused
-                            ? AnyShapeStyle(LinearGradient(colors: [TVTheme.primary, TVTheme.primaryHover], startPoint: .leading, endPoint: .trailing))
-                            : (isSelected ? AnyShapeStyle(TVColors.categorySelectedBg) : AnyShapeStyle(TVColors.subtleSurface))
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(
-                        isFocused
-                            ? TVColors.pureWhite.opacity(0.85)
-                            : (isSelected ? TVColors.borderMedium : TVColors.clear),
-                        lineWidth: isFocused ? 3.0 : (isSelected ? 1.5 : 0)
-                    )
+            .tvLiquidGlass(
+                isFocused ? .prominent : (isSelected ? .accent : .surface),
+                cornerRadius: 18,
+                isFocused: isFocused,
+                isSelected: isSelected
             )
             .scaleEffect(isFocused ? 1.04 : 1.0)
-            .shadow(
-                color: isFocused ? TVTheme.primary.opacity(0.65) : TVColors.clear,
-                radius: isFocused ? 16 : 0,
-                x: 0,
-                y: isFocused ? 4 : 0
-            )
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .padding(.horizontal, 8)

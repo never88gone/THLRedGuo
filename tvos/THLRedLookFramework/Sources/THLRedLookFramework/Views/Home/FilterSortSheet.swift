@@ -60,7 +60,7 @@ public struct FilterSortSheet: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TVColors.background.opacity(0.95).ignoresSafeArea())
+        .background(TVLiquidGlassAmbientBackdrop())
         .onExitCommand {
             isPresented = false
         }

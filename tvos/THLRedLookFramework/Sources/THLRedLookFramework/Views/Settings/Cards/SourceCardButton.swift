@@ -37,15 +37,15 @@ public struct SourceCardButton: View {
                 Spacer()
             }
             .padding(18)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(isSelected ? TVColors.sourceCardSelected : (isFocused ? TVColors.surfaceFocused : TVColors.sourceCardDefault))
+            .tvLiquidGlass(
+                isSelected ? .accent : .surface,
+                cornerRadius: 16,
+                isFocused: isFocused,
+                isSelected: isSelected
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(isSelected ? TVTheme.primary : TVColors.clear, lineWidth: 2)
-            )
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 16)
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)

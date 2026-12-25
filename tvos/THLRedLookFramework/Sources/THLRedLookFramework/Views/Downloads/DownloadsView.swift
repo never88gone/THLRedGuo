@@ -82,8 +82,7 @@ public struct DownloadsView: View {
                 .foregroundColor(TVColors.textSecondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(TVColors.subtleSurfaceHigh)
-                .clipShape(Capsule())
+                .tvLiquidGlassCapsule(.capsule, showShadow: false)
 
             if !viewModel.jobs.isEmpty {
                 if viewModel.jobs.contains(where: { $0.isResumable }) {
@@ -138,14 +137,7 @@ public struct DownloadsView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(TVColors.downloadsCardBg)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(TVColors.borderSubtle, lineWidth: 1)
-        )
+        .tvLiquidGlass(.surface, cornerRadius: 24)
         .padding(.horizontal, 48)
         .padding(.bottom, 36)
     }
