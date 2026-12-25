@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 class PlayerSpeedSheetView extends StatefulWidget {
@@ -65,11 +66,10 @@ class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
 
     return Align(
       alignment: Alignment.bottomCenter,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.darkSurface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
+      child: LiquidGlass(
+        variant: LiquidGlassVariant.elevated,
+        customBorderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        blurSigma: 26,
         child: SafeArea(
           top: false,
           child: ConstrainedBox(
@@ -143,16 +143,14 @@ class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
                           ),
                           selected: speed == _selectedSpeed,
                           selectedColor: AppColors.hongguoRed,
-                          backgroundColor: AppColors.darkCard,
+                          backgroundColor: AppColors.glassCapsuleDarkTop,
                           side: BorderSide(
                             color: speed == _selectedSpeed
-                                ? AppColors.hongguoRed
-                                : AppColors.whiteWithAlpha(0.12),
-                            width: 1,
+                                ? AppColors.glassRimAccentTop
+                                : AppColors.glassRimDarkTop,
+                            width: 0.9,
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                          shape: const StadiumBorder(),
                           showCheckmark: false,
                           onSelected: (_) => _chooseSpeed(speed),
                         ),

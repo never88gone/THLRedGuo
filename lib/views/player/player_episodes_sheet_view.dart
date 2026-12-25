@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/core/series/hongguo_series.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/player/episode_grid_tile.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
@@ -113,11 +114,15 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
 
     final groupIndices = _getIndicesForGroup(_selectedGroupIndex);
 
-    return SafeArea(
-      top: false,
-      child: Container(
-        height: sheetHeight,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+    return LiquidGlass(
+      variant: LiquidGlassVariant.elevated,
+      customBorderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      blurSigma: 26,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          height: sheetHeight,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -477,6 +482,7 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
           ],
         ),
       ),
+    ),
     );
   }
 }

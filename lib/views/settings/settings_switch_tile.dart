@@ -89,14 +89,14 @@ class _SettingsSwitchTileState extends State<SettingsSwitchTile> {
               padding: widget.contentPadding,
               decoration: BoxDecoration(
                 color: _focused
-                    ? (isDark ? AppColors.darkSurfaceHighest : AppColors.accentSubtle12)
+                    ? (isDark ? AppColors.glassAccentTop : AppColors.glassAccentLightTop)
                     : AppColors.transparent,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: _focused
                       ? AppColors.hongguoRed
                       : AppColors.transparent,
-                  width: _focused ? 2.5 : 1.0,
+                  width: _focused ? 2.4 : 1.0,
                 ),
               ),
               child: Row(

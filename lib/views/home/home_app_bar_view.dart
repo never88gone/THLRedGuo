@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
 /// 首页顶部导航栏组件
@@ -80,46 +81,52 @@ class HomeAppBarView extends StatelessWidget implements PreferredSizeWidget {
           ? const Text('选择短剧', maxLines: 1, overflow: TextOverflow.ellipsis)
           : tab == 0
           ? TvFocusHighlight(
-              borderRadius: 12,
+              borderRadius: 999,
               child: InkWell(
                 key: const ValueKey('source-switch'),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(999),
                 onTap: onOpenSourceSwitcher,
-              child: Container(
-                constraints: BoxConstraints(
-                  maxWidth: (screenWidth - 240).clamp(100.0, 200.0),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.darkSurfaceHighest70
-                      : AppColors.greyLight,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.movie_filter_rounded, size: 18, color: AppColors.hongguoRed),
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 120),
-                        child: Text(
-                          group.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                        ),
+                child: LiquidGlass(
+                  variant: LiquidGlassVariant.capsule,
+                  borderRadius: 999,
+                  blurSigma: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (screenWidth - 240).clamp(100.0, 200.0),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.movie_filter_rounded,
+                            size: 18,
+                            color: AppColors.hongguoRed,
+                          ),
+                          const SizedBox(width: 6),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: Text(
+                              group.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          const Icon(Icons.expand_more_rounded, size: 18),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.expand_more_rounded, size: 18),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            )
             )
           : const Text(appName),
       actions: [

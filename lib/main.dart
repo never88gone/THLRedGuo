@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/utils/screen/app_orientation.dart';
 import 'package:THLRedLook/utils/theme/app_theme.dart';
@@ -389,8 +390,7 @@ class DuanjuApp extends StatelessWidget {
       final theme = Theme.of(context);
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.systemBars(theme.brightness),
-        child: ColoredBox(
-          color: theme.scaffoldBackgroundColor,
+        child: LiquidGlassAmbientBackdrop(
           child: AppOrientationScope(
             television: tv,
             child: AppLayout(

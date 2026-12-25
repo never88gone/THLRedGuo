@@ -255,7 +255,7 @@ class _ReleaseNotesPageState extends State<ReleaseNotesPage> {
           padding: const EdgeInsets.only(bottom: 14),
           child: Card(
             elevation: 0,
-            color: isDark ? AppColors.darkCard : AppColors.greyLight,
+            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: isLatest

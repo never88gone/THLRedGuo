@@ -48,21 +48,12 @@ class PlayerGestureHudOverlay extends StatelessWidget {
     final ratio = totalSec > 0 ? (posSec / totalSec).clamp(0.0, 1.0) : 0.0;
     final sign = hud.deltaSeconds > 0 ? '+' : '';
 
-    return Container(
+    return LiquidGlass(
       key: const ValueKey('seek-hud-card'),
+      variant: LiquidGlassVariant.overlay,
+      borderRadius: 20,
+      blurSigma: 20,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.playerGestureHudBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.playerGestureHudBorder, width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.playerGestureHudShadow,
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -131,21 +122,12 @@ class PlayerGestureHudOverlay extends StatelessWidget {
 
   Widget _buildBrightnessCard(GestureHudState hud) {
     final percent = (hud.value * 100).round().clamp(0, 100);
-    return Container(
+    return LiquidGlass(
       key: const ValueKey('brightness-hud-card'),
+      variant: LiquidGlassVariant.overlay,
+      borderRadius: 20,
+      blurSigma: 20,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.playerGestureHudBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.playerGestureHudBorder, width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.playerGestureHudShadow,
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -198,21 +180,12 @@ class PlayerGestureHudOverlay extends StatelessWidget {
       icon = Icons.volume_up_rounded;
     }
 
-    return Container(
+    return LiquidGlass(
       key: const ValueKey('volume-hud-card'),
+      variant: LiquidGlassVariant.overlay,
+      borderRadius: 20,
+      blurSigma: 20,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.playerGestureHudBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.playerGestureHudBorder, width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.playerGestureHudShadow,
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

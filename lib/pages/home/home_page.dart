@@ -45,7 +45,6 @@ import 'package:THLRedLook/core/feed/video_feed_controller.dart';
 import 'package:THLRedLook/pages/feed/video_feed_page.dart';
 import 'package:THLRedLook/utils/privacy/privacy_lock_controller.dart';
 import 'package:THLRedLook/utils/privacy/privacy_vault_controller.dart';
-import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/views/privacy/vault_password_dialog.dart';
 import 'package:THLRedLook/views/privacy/vault_password_setup_dialog.dart';
 
@@ -1134,7 +1133,7 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: const BoxConstraints(maxWidth: 420),
           child: Card(
             elevation: 0,
-            color: isDark ? AppColors.darkSurface : AppColors.white,
+            color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
@@ -1191,7 +1190,7 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: const BoxConstraints(maxWidth: 540),
           child: Card(
             elevation: 0,
-            color: isDark ? AppColors.darkSurface : AppColors.white,
+            color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
@@ -1431,11 +1430,8 @@ class _HomeScreenState extends State<HomeScreen> {
           (5, Icons.settings_outlined, Icons.settings_rounded, '设置'),
         ];
         final navIndex = destinations.indexWhere((item) => item.$1 == _tab);
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final scaffold = Container(
-          decoration: BoxDecoration(
-            gradient: isDark ? AppGradients.darkAtmosphere : null,
-          ),
+        final scaffold = DecoratedBox(
+          decoration: const BoxDecoration(color: AppColors.transparent),
           child: Scaffold(
             backgroundColor: AppColors.transparent,
             appBar: _tab == 0
@@ -1502,22 +1498,31 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const VerticalDivider(width: 1),
                   ] else if (desktop) ...[
-                    NavigationRail(
-                      selectedIndex: navIndex,
-                      onDestinationSelected: (index) =>
-                          _onNavSelected(destinations[index].$1),
-                      labelType: NavigationRailLabelType.all,
-                      groupAlignment: -.8,
-                      destinations: [
-                        for (final item in destinations)
-                          NavigationRailDestination(
-                            icon: Icon(item.$2),
-                            selectedIcon: Icon(item.$3),
-                            label: Text(item.$4),
-                          ),
-                      ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+                      child: LiquidGlass(
+                        variant: LiquidGlassVariant.elevated,
+                        borderRadius: 26,
+                        blurSigma: 24,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: NavigationRail(
+                          backgroundColor: AppColors.transparent,
+                          selectedIndex: navIndex,
+                          onDestinationSelected: (index) =>
+                              _onNavSelected(destinations[index].$1),
+                          labelType: NavigationRailLabelType.all,
+                          groupAlignment: -.8,
+                          destinations: [
+                            for (final item in destinations)
+                              NavigationRailDestination(
+                                icon: Icon(item.$2),
+                                selectedIcon: Icon(item.$3),
+                                label: Text(item.$4),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const VerticalDivider(width: 1, thickness: 1),
                   ],
                   Expanded(
                     child: Stack(

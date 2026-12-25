@@ -523,8 +523,8 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                 borderRadius: BorderRadius.circular(12),
               ),
               color: isDark
-                  ? AppColors.darkSurfaceElevated
-                  : AppColors.lightSurface,
+                  ? AppColors.glassSurfaceDarkTop
+                  : AppColors.glassSurfaceLightTop,
               elevation: 4,
               onSelected: (action) {
                 switch (action) {
@@ -643,7 +643,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
               Container(
                 decoration: BoxDecoration(
                   gradient: isDark ? AppGradients.surfaceCard : null,
-                  color: isDark ? null : AppColors.greyLight,
+                  color: isDark ? null : AppColors.glassSurfaceLightTop,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: isDark
@@ -706,12 +706,12 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
               if (sources.isEmpty)
                 Container(
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurface : AppColors.white,
+                    color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                       color: isDark
                           ? AppColors.darkBorder
-                          : AppColors.greyLight,
+                          : AppColors.glassSurfaceLightTop,
                     ),
                   ),
                   child: Padding(
@@ -726,8 +726,8 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? AppColors.darkSurfaceHighest
-                                : AppColors.lightSurfaceHigh,
+                                ? AppColors.glassCapsuleDarkTop
+                                : AppColors.glassElevatedLightTop,
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
@@ -833,7 +833,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                             ? AppColors.hongguoRed
                             : (isDark
                                   ? AppColors.darkBorder
-                                  : AppColors.greyLight),
+                                  : AppColors.glassSurfaceLightTop),
                         width: isActive ? 1.5 : 0.8,
                       ),
                     ),
@@ -859,8 +859,8 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                                     color: isActive
                                         ? null
                                         : (isDark
-                                              ? AppColors.darkSurfaceHighest
-                                              : AppColors.lightSurfaceHighest),
+                                              ? AppColors.glassCapsuleDarkTop
+                                              : AppColors.glassCapsuleLightTop),
                                     shape: BoxShape.circle,
                                     boxShadow: isActive
                                         ? AppShadows.pillGlow
@@ -905,8 +905,8 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: isDark
-                                                  ? AppColors.darkSurfaceHighest
-                                                  : AppColors.greyLight,
+                                                  ? AppColors.glassCapsuleDarkTop
+                                                  : AppColors.glassSurfaceLightTop,
                                               borderRadius:
                                                   BorderRadius.circular(6),
                                             ),

@@ -210,7 +210,7 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
             if (!_finished) ...[
               LinearProgressIndicator(
                 value: _fraction.clamp(0.0, 1.0),
-                backgroundColor: AppColors.darkSurfaceHigh,
+                backgroundColor: AppColors.glassElevatedDarkTop,
                 valueColor: const AlwaysStoppedAnimation(AppColors.hongguoRed),
               ),
               const SizedBox(height: 10),
@@ -248,7 +248,7 @@ class _DownloadExportDialogState extends State<DownloadExportDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.darkSurfaceElevated,
+                color: AppColors.glassSurfaceDarkTop,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(

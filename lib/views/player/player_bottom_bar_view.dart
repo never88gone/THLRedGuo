@@ -90,12 +90,6 @@ class PlayerBottomBarView extends StatelessWidget {
     final foreground = selected
         ? AppColors.white
         : AppColors.whiteWithAlpha(isEnabled ? 0.92 : 0.36);
-    final background = selected
-        ? AppColors.hongguoRed
-        : AppColors.black25;
-    final border = selected
-        ? AppColors.hongguoRed
-        : AppColors.white15;
     final effectiveVisualWidth = compact && visualWidth > 44
         ? visualWidth - 4
         : visualWidth;
@@ -123,9 +117,30 @@ class PlayerBottomBarView extends StatelessWidget {
               height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: border, width: 0.8),
+                gradient: selected
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppColors.hongguoRedLight,
+                          AppColors.hongguoRed,
+                        ],
+                      )
+                    : const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppColors.glassOverlayTop,
+                          AppColors.glassOverlayBottom,
+                        ],
+                      ),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: selected
+                      ? AppColors.glassRimAccentTop
+                      : AppColors.glassRimOverlayTop,
+                  width: 0.9,
+                ),
                 boxShadow: selected ? AppShadows.pillGlow : null,
               ),
               child: IconTheme.merge(

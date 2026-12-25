@@ -57,7 +57,7 @@ class DisplayModePage extends StatelessWidget {
             children: [
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -121,8 +121,8 @@ class DisplayModePage extends StatelessWidget {
                     backgroundColor: isSelected
                         ? AppColors.hongguoRed
                         : (isDark
-                            ? AppColors.darkSurfaceHighest
-                            : AppColors.greyLight),
+                            ? AppColors.glassCapsuleDarkTop
+                            : AppColors.glassSurfaceLightTop),
                     child: Icon(
                       mode.icon,
                       color:
@@ -153,7 +153,7 @@ class DisplayModePage extends StatelessWidget {
               const SizedBox(height: 8),
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

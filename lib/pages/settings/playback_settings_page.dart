@@ -206,7 +206,7 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -414,7 +414,7 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -568,7 +568,7 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

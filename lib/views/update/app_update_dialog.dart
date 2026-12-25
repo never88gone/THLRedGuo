@@ -164,7 +164,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                    color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: theme.dividerColor.withValues(alpha: 0.1),
@@ -272,8 +272,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         color: isCur
                             ? AppColors.hongguoRed.withValues(alpha: 0.08)
                             : (isDark
-                                  ? AppColors.darkCard
-                                  : AppColors.greyLight),
+                                  ? AppColors.glassSurfaceDarkTop
+                                  : AppColors.glassSurfaceLightTop),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                           side: BorderSide(
@@ -331,7 +331,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 padding: const EdgeInsets.all(12),
                 constraints: const BoxConstraints(maxHeight: 180),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : AppColors.greyLight,
+                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: SingleChildScrollView(

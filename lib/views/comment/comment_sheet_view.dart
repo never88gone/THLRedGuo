@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/core/account/hongguo_account_service.dart';
 import 'package:THLRedLook/models/comment/comment_model.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/views/comment/comment_item_tile.dart';
 import 'package:THLRedLook/views/comment/comment_reply_sheet_view.dart';
 
@@ -306,20 +307,12 @@ class _CommentSheetViewState extends State<CommentSheetView> {
     final sheetHeight = mediaQuery.size.height * 0.72;
     final selectedComment = _selectedComment;
 
-    return Container(
+    return LiquidGlass(
+      variant: LiquidGlassVariant.elevated,
+      customBorderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      blurSigma: 28,
       height: sheetHeight,
       margin: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
-      decoration: const BoxDecoration(
-        color: AppColors.darkSurface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black54,
-            blurRadius: 16,
-            spreadRadius: 4,
-          ),
-        ],
-      ),
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
         child: selectedComment == null

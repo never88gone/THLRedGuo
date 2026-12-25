@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 
 enum AppToastTone { info, success, error }
 
@@ -38,56 +39,71 @@ abstract final class AppToast {
         behavior: SnackBarBehavior.floating,
         persist: false,
         duration: duration,
-        backgroundColor: isError ? AppColors.toastErrorBackground : null,
-        shape: isError
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: AppColors.white24, width: 1.0),
-              )
-            : null,
+        backgroundColor: AppColors.transparent,
+        elevation: 0,
+        padding: EdgeInsets.zero,
         action: action,
-        content: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(color: badgeBg, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: loading
-                  ? SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
+        content: LiquidGlass(
+          variant: isError
+              ? LiquidGlassVariant.overlay
+              : LiquidGlassVariant.elevated,
+          borderRadius: 20,
+          blurSigma: 24,
+          tintColor: isError
+              ? AppColors.toastErrorBackground.withValues(alpha: 0.88)
+              : null,
+          borderColor: isError
+              ? AppColors.white30
+              : (isDark
+                    ? AppColors.toastBorderDark
+                    : AppColors.toastBorderLight),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: loading
+                    ? SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: iconColor,
+                        ),
+                      )
+                    : Icon(
+                        switch (tone) {
+                          AppToastTone.success => Icons.check_rounded,
+                          AppToastTone.error => Icons.error_outline_rounded,
+                          AppToastTone.info => Icons.notifications_none_rounded,
+                        },
+                        size: 15,
                         color: iconColor,
                       ),
-                    )
-                  : Icon(
-                      switch (tone) {
-                        AppToastTone.success => Icons.check_rounded,
-                        AppToastTone.error => Icons.error_outline_rounded,
-                        AppToastTone.info => Icons.notifications_none_rounded,
-                      },
-                      size: 15,
-                      color: iconColor,
-                    ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: isError
-                    ? const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                        height: 1.35,
-                      )
-                    : null,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: isError
+                        ? AppColors.white
+                        : theme.colorScheme.onSurface,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

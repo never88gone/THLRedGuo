@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/download/batch_downloads.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 
 /// 首页多选短剧下载底部控制栏
 class HomeSelectionBarView extends StatelessWidget {
@@ -19,21 +20,18 @@ class HomeSelectionBarView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final count = selectedCount;
-    return Material(
-      color: theme.colorScheme.surface,
-      child: Container(
+    return SafeArea(
+      top: false,
+      bottom: safeBottom,
+      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: LiquidGlass(
+        variant: LiquidGlassVariant.elevated,
+        borderRadius: 24,
+        blurSigma: 24,
         width: double.infinity,
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          bottom: safeBottom,
-          minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
               final summary = Semantics(
                 liveRegion: true,
                 child: Column(
@@ -88,7 +86,6 @@ class HomeSelectionBarView extends StatelessWidget {
             },
           ),
         ),
-      ),
-    );
+      );
   }
 }

@@ -65,36 +65,49 @@ class _SettingsOptionPillState extends State<SettingsOptionPill> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
+              duration: const Duration(milliseconds: 160),
               height: 38,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: widget.selected
-                    ? AppColors.hongguoRed
-                    : _focused
-                        ? (widget.isDark
-                            ? AppColors.darkSurfaceHighest
-                            : AppColors.accentSubtle12)
-                        : (widget.isDark
-                            ? AppColors.darkSurface
-                            : AppColors.white),
-                borderRadius: BorderRadius.circular(10),
+                gradient: widget.selected
+                    ? const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          AppColors.hongguoRedLight,
+                          AppColors.hongguoRed,
+                        ],
+                      )
+                    : LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: widget.isDark
+                            ? const [
+                                AppColors.glassCapsuleDarkTop,
+                                AppColors.glassCapsuleDarkBottom,
+                              ]
+                            : const [
+                                AppColors.glassCapsuleLightTop,
+                                AppColors.glassCapsuleLightBottom,
+                              ],
+                      ),
+                borderRadius: BorderRadius.circular(999),
                 border: Border.all(
                   color: _focused
                       ? AppColors.hongguoRed
                       : widget.selected
-                          ? AppColors.hongguoRed
-                          : (widget.isDark
-                              ? AppColors.white15
-                              : AppColors.black12),
-                  width: _focused ? 2.5 : 1.0,
+                      ? AppColors.glassRimAccentTop
+                      : (widget.isDark
+                            ? AppColors.glassRimDarkTop
+                            : AppColors.glassRimLightBottom),
+                  width: _focused ? 2.4 : 0.9,
                 ),
                 boxShadow: widget.selected || _focused
                     ? [
                         BoxShadow(
                           color: AppColors.hongguoRed.withValues(alpha: 0.35),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
                       ]
                     : null,
@@ -110,10 +123,10 @@ class _SettingsOptionPillState extends State<SettingsOptionPill> {
                   color: widget.selected
                       ? AppColors.white
                       : _focused
-                          ? AppColors.hongguoRed
-                          : (widget.isDark
-                              ? AppColors.whiteWithAlpha(0.85)
-                              : AppColors.blackWithAlpha(0.85)),
+                      ? AppColors.hongguoRed
+                      : (widget.isDark
+                            ? AppColors.whiteWithAlpha(0.85)
+                            : AppColors.blackWithAlpha(0.85)),
                 ),
               ),
             ),

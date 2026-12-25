@@ -98,11 +98,11 @@ class _CatalogFiltersState extends State<CatalogFilters> {
                               showCheckmark: false,
                               onSelected: (_) => widget.onCategory(entry.id),
                               shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                               selectedColor: AppColors.hongguoRed,
                               backgroundColor: Theme.of(context).brightness == Brightness.dark
-                                  ? AppColors.white12
-                                  : Theme.of(context).colorScheme.surfaceContainerHighest,
+                                  ? AppColors.glassCapsuleDarkTop
+                                  : AppColors.glassCapsuleLightTop,
                               labelStyle: TextStyle(
                                 fontWeight: entry.id == widget.category ? FontWeight.w700 : FontWeight.w500,
                                 fontSize: 13,
@@ -112,14 +112,14 @@ class _CatalogFiltersState extends State<CatalogFilters> {
                               ),
                               side: BorderSide(
                                 color: entry.id == widget.category
-                                    ? AppColors.hongguoRed
+                                    ? AppColors.glassRimAccentTop
                                     : (Theme.of(context).brightness == Brightness.dark
-                                        ? AppColors.white15
-                                        : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.3)),
-                                width: 0.8,
+                                        ? AppColors.glassRimDarkTop
+                                        : AppColors.glassRimLightBottom),
+                                width: 0.9,
                               ),
-                              elevation: entry.id == widget.category ? 3 : 0,
-                              shadowColor: entry.id == widget.category ? AppColors.accentBorder40 : null,
+                              elevation: entry.id == widget.category ? 4 : 0,
+                              shadowColor: entry.id == widget.category ? AppColors.shadowPillGlow : null,
                             ),
                     ),
                 ],

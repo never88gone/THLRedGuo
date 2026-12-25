@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// 移动端设置分组卡片（符合现代手机交互规范：圆角分组、边缘平滑、点击反馈）
+import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
+
 class SettingsGroupCard extends StatelessWidget {
   const SettingsGroupCard({
     super.key,
@@ -17,6 +19,7 @@ class SettingsGroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -24,7 +27,7 @@ class SettingsGroupCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+            padding: const EdgeInsets.fromLTRB(18, 8, 16, 8),
             child: Row(
               children: [
                 if (icon != null) ...[
@@ -42,34 +45,26 @@ class SettingsGroupCard extends StatelessWidget {
               ],
             ),
           ),
-          Card(
+          LiquidGlass(
+            variant: LiquidGlassVariant.surface,
+            borderRadius: 22,
+            blurSigma: 18,
             margin: const EdgeInsets.symmetric(horizontal: 14),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: colorScheme.outlineVariant,
-                width: 0.6,
-              ),
-            ),
-            clipBehavior: Clip.none,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    children[i],
-                    if (i < children.length - 1)
-                      Divider(
-                        height: 0.8,
-                        thickness: 0.8,
-                        indent: 52,
-                        endIndent: 16,
-                        color: colorScheme.outlineVariant,
-                      ),
-                  ],
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  children[i],
+                  if (i < children.length - 1)
+                    Divider(
+                      height: 0.6,
+                      thickness: 0.6,
+                      indent: 52,
+                      endIndent: 16,
+                      color: isDark ? AppColors.white10 : AppColors.black10,
+                    ),
                 ],
-              ),
+              ],
             ),
           ),
         ],

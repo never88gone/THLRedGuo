@@ -32,7 +32,7 @@ class AnchorDramaItemTile extends StatelessWidget {
         borderRadius: 12,
         child: Material(
           key: ValueKey('anchor-drama-${drama.id}'),
-          color: isDark ? AppColors.darkCard : scheme.surfaceContainerHighest,
+          color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
           borderRadius: BorderRadius.circular(12),

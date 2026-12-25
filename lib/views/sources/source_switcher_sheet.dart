@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/views/sources/source_gate_dialog.dart';
@@ -24,17 +25,8 @@ Future<SourceSite?> showSourceSwitcherSheet(
   ValueChanged<SourceSite>? onSelect,
   bool autoApply = true,
 }) =>
-    showModalBottomSheet<SourceSite>(
+    showLiquidGlassModalBottomSheet<SourceSite>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Theme.of(context).brightness == Brightness.dark
-          ? AppColors.darkSurface
-          : AppColors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (sheetContext) => _SourceSwitcherContent(
         store: store,
         repository: repository,
@@ -167,7 +159,7 @@ class _SourceSwitcherContent extends StatelessWidget {
                         elevation: 0,
                         color: selected
                             ? AppColors.accentSubtle12
-                            : (isDark ? AppColors.darkCard : AppColors.greyLight),
+                            : (isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
@@ -181,7 +173,7 @@ class _SourceSwitcherContent extends StatelessWidget {
                         leading: CircleAvatar(
                           backgroundColor: selected
                               ? AppColors.hongguoRed
-                              : AppColors.darkSurfaceHighest,
+                              : AppColors.glassCapsuleDarkTop,
                           foregroundColor: selected
                               ? AppColors.white
                               : AppColors.hongguoRed,

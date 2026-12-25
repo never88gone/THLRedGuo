@@ -157,7 +157,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? AppColors.darkSurfaceHighest
+                      ? AppColors.glassCapsuleDarkTop
                       : colors.surfaceContainer,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
@@ -332,7 +332,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                                 runner.result.contains('通过')
                             ? AppColors.green.withValues(alpha: 0.12)
                             : (isDark
-                                  ? AppColors.darkSurfaceElevated
+                                  ? AppColors.glassSurfaceDarkTop
                                   : colors.surfaceContainerLow)),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(

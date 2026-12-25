@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/liquid_glass.dart';
 
 /// 播放器顶部应用与返回栏（符合手机端与桌面端交互规范）
 class PlayerTopBarView extends StatelessWidget {
@@ -37,22 +38,21 @@ class PlayerTopBarView extends StatelessWidget {
     bool highlighted = false,
   }) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 2),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: highlighted ? AppColors.hongguoRed : AppColors.black35,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: highlighted ? AppColors.hongguoRed : AppColors.white15,
-          width: 0.8,
-        ),
-      ),
+    child: LiquidGlass(
+      variant: highlighted
+          ? LiquidGlassVariant.accent
+          : LiquidGlassVariant.overlay,
+      borderRadius: 999,
+      blurSigma: 18,
+      tintColor: highlighted ? AppColors.hongguoRed : null,
+      borderColor: highlighted ? AppColors.glassRimAccentTop : null,
       child: IconButton(
         key: key,
         tooltip: tooltip,
         constraints: const BoxConstraints.tightFor(width: 42, height: 42),
         padding: EdgeInsets.zero,
         onPressed: onPressed,
-        icon: Icon(icon, color: AppColors.white),
+        icon: Icon(icon, color: AppColors.white, size: 20),
       ),
     ),
   );
@@ -60,7 +60,9 @@ class PlayerTopBarView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final useSafeArea = applySafeArea ?? fullscreen;
-    final mediaPadding = useSafeArea ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
+    final mediaPadding = useSafeArea
+        ? MediaQuery.paddingOf(context)
+        : EdgeInsets.zero;
     final topPadding = mediaPadding.top;
     final double extraTop = topPadding > 0
         ? (topPadding + (compact ? 4.0 : 8.0))
@@ -70,7 +72,11 @@ class PlayerTopBarView extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: Padding(
-        padding: EdgeInsets.only(top: extraTop, left: leftPadding, right: rightPadding),
+        padding: EdgeInsets.only(
+          top: extraTop,
+          left: leftPadding,
+          right: rightPadding,
+        ),
         child: Row(
           children: [
             _iconButton(
@@ -90,12 +96,7 @@ class PlayerTopBarView extends StatelessWidget {
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: AppColors.white,
-                  shadows: [
-                    Shadow(
-                      blurRadius: 6,
-                      color: AppColors.black,
-                    ),
-                  ],
+                  shadows: [Shadow(blurRadius: 6, color: AppColors.black)],
                 ),
               ),
             ),
