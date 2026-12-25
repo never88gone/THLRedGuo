@@ -102,4 +102,43 @@ final class TVThemeAppearanceTests: XCTestCase {
         let config = THLRedLookConfiguration()
         XCTAssertFalse(config.showLaunchSplash)
     }
+
+    func testLibraryTabPresentationReflectsLoginAndAccountMetadata() {
+        let guestLibrary = TVAppTab.library.presentation(
+            loggedIn: false,
+            nickname: "剧迷小糖",
+            avatar: "https://example.com/avatar.png"
+        )
+        XCTAssertEqual(guestLibrary.title, "我的")
+        XCTAssertEqual(guestLibrary.systemIcon, TVAppTab.library.icon)
+        XCTAssertNil(guestLibrary.avatarURL)
+        XCTAssertFalse(guestLibrary.isAccountAvatar)
+
+        let loggedInWithProfile = TVAppTab.library.presentation(
+            loggedIn: true,
+            nickname: "  剧迷小糖  ",
+            avatar: "//example.com/avatar.png"
+        )
+        XCTAssertEqual(loggedInWithProfile.title, "剧迷小糖")
+        XCTAssertEqual(loggedInWithProfile.avatarURL?.absoluteString, "https://example.com/avatar.png")
+        XCTAssertTrue(loggedInWithProfile.isAccountAvatar)
+
+        let loggedInBlankProfile = TVAppTab.library.presentation(
+            loggedIn: true,
+            nickname: "   ",
+            avatar: "invalid-url"
+        )
+        XCTAssertEqual(loggedInBlankProfile.title, "红果用户")
+        XCTAssertNil(loggedInBlankProfile.avatarURL)
+        XCTAssertTrue(loggedInBlankProfile.isAccountAvatar)
+
+        let catalogPresentation = TVAppTab.catalog.presentation(
+            loggedIn: true,
+            nickname: "剧迷小糖",
+            avatar: "https://example.com/avatar.png"
+        )
+        XCTAssertEqual(catalogPresentation.title, "发现")
+        XCTAssertFalse(catalogPresentation.isAccountAvatar)
+        XCTAssertNil(catalogPresentation.avatarURL)
+    }
 }

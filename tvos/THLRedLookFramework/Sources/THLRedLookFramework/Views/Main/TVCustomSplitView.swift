@@ -43,7 +43,7 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
 
                     HStack(alignment: .top, spacing: 0) {
                         sidebar()
-                            .frame(width: 264)
+                            .frame(width: 280)
                             .tvLiquidGlass(.elevated, cornerRadius: 28)
                             .padding(.leading, 36)
                             .padding(.top, 32)
