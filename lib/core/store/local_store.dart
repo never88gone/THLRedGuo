@@ -1669,7 +1669,11 @@ class LocalStore extends ChangeNotifier {
     if (utf8.encode(content).length > 8 * 1024 * 1024) {
       throw const FormatException('备份文件过大');
     }
-    final data = jsonDecode(content) as Map<String, dynamic>;
+    final raw = jsonDecode(content) as Map<String, dynamic>;
+    final data =
+        raw['format'] == 'thl_redlook_backup' && raw['version'] == 1
+        ? _normalizeHarmonyBackup(raw)
+        : raw;
     if (data['schema'] != 1 || data['app'] != 'zhenguojian') {
       throw const FormatException('不支持的备份格式');
     }
@@ -1736,6 +1740,199 @@ class LocalStore extends ChangeNotifier {
       }
     }
     return data;
+  }
+
+  Map<String, dynamic> _normalizeHarmonyBackup(Map<String, dynamic> raw) {
+    Map<String, dynamic> mapHarmonyDrama(Map<String, dynamic> item) {
+      final rawId = (item['id'] ?? '').toString().trim();
+      final rawSource = (item['source'] ?? 'hongguo').toString().trim();
+      final source = rawSource.isEmpty ? 'hongguo' : rawSource;
+      final cleanId = rawId.contains(':') ? rawId.split(':').last : rawId;
+      final id = rawId.contains(':') ? rawId : '$source:$cleanId';
+      return {
+        'metadataSchema': 1,
+        'id': id,
+        'source': source,
+        'sourceId': cleanId,
+        'title': (item['title'] ?? '短剧').toString(),
+        'description': (item['intro'] ?? item['description'] ?? '').toString(),
+        'cover': (item['coverUrl'] ?? item['cover'] ?? '').toString(),
+        'episodes': intValue(item['episodeCount'] ?? item['episodes']),
+        'category': (item['category'] ?? '').toString(),
+        'vip': null,
+        'heat': (item['heat'] ?? '').toString(),
+        'views': '',
+        'onlineDate': (item['onlineDate'] ?? '').toString(),
+        'tags': (item['tags'] is List)
+            ? (item['tags'] as List).whereType<String>().toList()
+            : const <String>[],
+        'releaseStatus': (item['releaseStatus'] ?? '').toString(),
+        if (item['contentType'] != null)
+          'contentType': intValue(item['contentType']),
+        if (item['itemType'] != null) 'itemType': intValue(item['itemType']),
+      };
+    }
+
+    final rawHistory = raw['history'] is List
+        ? raw['history'] as List
+        : const [];
+    final history = <Map<String, dynamic>>[];
+    for (final row in rawHistory.take(300)) {
+      if (row is! Map) continue;
+      final item = Map<String, dynamic>.from(row);
+      final dramaId = (item['dramaId'] ?? item['id'] ?? '').toString().trim();
+      if (dramaId.isEmpty) continue;
+      final updatedAtMs = intValue(item['updatedAt']);
+      final updatedAt = updatedAtMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true)
+                .toIso8601String()
+          : DateTime(2000).toUtc().toIso8601String();
+      final rawSource = dramaId.contains(':')
+          ? dramaId.split(':').first
+          : 'hongguo';
+      final posMs = (item['positionMs'] as num?)?.toDouble() ?? 0;
+      final durMs = (item['durationMs'] as num?)?.toDouble() ?? 0;
+      history.add({
+        'drama': mapHarmonyDrama({
+          'id': dramaId,
+          'source': rawSource,
+          'title': item['dramaTitle'] ?? item['title'] ?? '短剧',
+          'coverUrl': item['coverUrl'] ?? item['cover'] ?? '',
+        }),
+        'episode': intValue(item['episodeIndex'] ?? item['episode']),
+        'position': posMs / 1000.0,
+        'duration': durMs / 1000.0,
+        'updatedAt': updatedAt,
+      });
+    }
+
+    final rawFavorites = raw['favorites'] is List
+        ? raw['favorites'] as List
+        : const [];
+    final favorites = <Map<String, dynamic>>[];
+    final seenFav = <String>{};
+    for (final row in rawFavorites.take(20000)) {
+      if (row is! Map) continue;
+      final item = Map<String, dynamic>.from(row);
+      final mapped = mapHarmonyDrama(item);
+      final id = mapped['id'] as String;
+      if (id.isEmpty || id.endsWith(':') || !seenFav.add(id)) continue;
+      favorites.add(mapped);
+    }
+
+    final rawSearches = raw['recentSearches'] is List
+        ? raw['recentSearches'] as List
+        : const [];
+    final searches = rawSearches
+        .whereType<String>()
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty && s.runes.length <= 80)
+        .take(20)
+        .toList();
+
+    final settings = raw['settings'] is Map
+        ? Map<String, dynamic>.from(raw['settings'] as Map)
+        : const <String, dynamic>{};
+    final rawTheme = (settings['themeMode'] ?? '').toString();
+    final mappedTheme = switch (rawTheme) {
+      'light' || '浅色模式' => 'light',
+      'dark' || '深色模式' => 'dark',
+      'system' || '跟随系统' || '跟随系统深浅色' => 'system',
+      _ => themeMode,
+    };
+    final rawSpeed = (settings['speed'] as num?)?.toDouble() ?? 1.0;
+    final safeSpeed = playbackSpeeds.contains(rawSpeed) ? rawSpeed : 1.0;
+    final rawQuality = intValue(settings['quality']);
+    final safeQuality = rawQuality >= 0 && rawQuality <= 4320 ? rawQuality : 0;
+    final rawFill = (settings['fillStyle'] ?? 'black').toString();
+    final safeFill = {'black', 'theme', 'cover'}.contains(rawFill)
+        ? rawFill
+        : 'black';
+    final playback = <String, dynamic>{
+      'speed': safeSpeed,
+      'quality': safeQuality,
+      if (settings['autoAdvance'] is bool)
+        'autoAdvance': settings['autoAdvance'],
+      if (settings['pictureInPicture'] is bool)
+        'pictureInPicture': settings['pictureInPicture'],
+      if (settings['danmaku'] is bool) 'danmaku': settings['danmaku'],
+      if (settings['backgroundAudio'] is bool)
+        'backgroundAudio': settings['backgroundAudio'],
+      if (settings['episodeTransition'] is bool)
+        'episodeTransition': settings['episodeTransition'],
+      if (settings['quietEpisodeAdvance'] is bool)
+        'quietEpisodeAdvance': settings['quietEpisodeAdvance'],
+      if (settings['verticalEpisodeSwipe'] is bool)
+        'verticalEpisodeSwipe': settings['verticalEpisodeSwipe'],
+      'fillStyle': safeFill,
+    };
+
+    final effectiveProfiles = _profiles.isEmpty
+        ? const [LocalProfile(id: 'default', name: '管理员', admin: true)]
+        : _profiles;
+
+    return {
+      'schema': 1,
+      'app': 'zhenguojian',
+      'sourcePlatform': 'harmonyos',
+      'profiles': effectiveProfiles.map((p) => p.toJson()).toList(),
+      'displayMode': displayMode,
+      'themeMode': mappedTheme,
+      'keepScreenOn': keepScreenOn,
+      'autoExport': autoExport,
+      'exportPosters': exportPosters,
+      'forceLogin': forceLogin,
+      'libraries': {
+        for (final profile in effectiveProfiles)
+          profile.id: profile.admin
+              ? {
+                  'history': history,
+                  'favorites': favorites,
+                  'followStates': <String, dynamic>{},
+                  'seriesCandidates': <dynamic>[],
+                  'mediaHistory': <String, dynamic>{},
+                  'source': _string(_key('source', profile.id)) ?? '',
+                  'hideVip': _bool(_key('hideVip', profile.id)) ?? true,
+                  'playback': playback,
+                  'downloadPreferences': jsonDecode(
+                    _string(_key('downloadPreferences', profile.id)) ?? '{}',
+                  ),
+                  'catalogView': jsonDecode(
+                    _string(_key('catalogView', profile.id)) ?? '{}',
+                  ),
+                  'recentSearches': searches,
+                }
+              : {
+                  'history': readJsonList(_string(_key('history', profile.id))),
+                  'favorites': readJsonList(
+                    _string(_key('favorites', profile.id)),
+                  ),
+                  'followStates': jsonDecode(
+                    _string(_key('followStates', profile.id)) ?? '{}',
+                  ),
+                  'seriesCandidates': readJsonList(
+                    _string(_key('seriesCandidates', profile.id)),
+                  ),
+                  'mediaHistory': jsonDecode(
+                    _string(_key('mediaHistory', profile.id)) ?? '{}',
+                  ),
+                  'source': _string(_key('source', profile.id)) ?? '',
+                  'hideVip': _bool(_key('hideVip', profile.id)) ?? true,
+                  'playback': jsonDecode(
+                    _string(_key('playback', profile.id)) ?? '{}',
+                  ),
+                  'downloadPreferences': jsonDecode(
+                    _string(_key('downloadPreferences', profile.id)) ?? '{}',
+                  ),
+                  'catalogView': jsonDecode(
+                    _string(_key('catalogView', profile.id)) ?? '{}',
+                  ),
+                  'recentSearches': jsonDecode(
+                    _string(_key('recentSearches', profile.id)) ?? '[]',
+                  ),
+                },
+      },
+    };
   }
 
   Future<void> _installBackup(Map<String, dynamic> data) async {

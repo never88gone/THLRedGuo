@@ -215,6 +215,11 @@ struct BackupSettingsPage {
               .fontColor(AppColors.hongguoRed)
               .lineHeight(18)
 
+            Text('说明：本地备份与 WebDAV 仅含本地记录，不含红果账号云端历史与追剧；已支持导入安卓 / iOS / 桌面端备份 JSON。')
+              .fontSize(11.5)
+              .fontColor(AppColors.textSecondary)
+              .lineHeight(17)
+
             Text(`最近本地导出: ${this.formatTimestamp(this.stats.lastBackupTimeMs)}`)
               .fontSize(11.5)
               .fontColor(AppColors.textSecondary)
@@ -301,7 +306,7 @@ struct BackupSettingsPage {
               .fontWeight(FontWeight.Bold)
               .fontColor(AppColors.textPrimary)
 
-            Text('选择先前导出的 .json 文件或直接从剪贴板导入，按更新时间与当前本地记录自动合并，不会丢失已有进度。')
+            Text('选择先前导出的 .json 文件（含安卓 / iOS / 桌面端导出的备份）或直接从剪贴板导入，按更新时间与当前本地记录自动合并，不会丢失已有进度。')
               .fontSize(12)
               .fontColor(AppColors.textSecondary)
               .lineHeight(18)
