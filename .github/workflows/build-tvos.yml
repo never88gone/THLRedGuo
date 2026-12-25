@@ -25,6 +25,14 @@ on:
         type: boolean
         required: false
         default: false
+      macos_runner:
+        description: 'macOS 构建环境（默认 macos-26）'
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - xcode-27
+          - macos-26-intel
 
 permissions:
   contents: read
@@ -39,7 +47,7 @@ env:
 jobs:
   tvos:
     name: Apple tvOS 大屏原生自动化打包
-    runs-on: xcode-27
+    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
