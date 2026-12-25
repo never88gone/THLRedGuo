@@ -1,10 +1,40 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'source_diagnostics.dart';
+
+class DiagnosticSourceTarget {
+  const DiagnosticSourceTarget({
+    required this.sourceId,
+    required this.sourceName,
+    required this.script,
+    this.version = '',
+    this.origin = '',
+  });
+
+  final String sourceId;
+  final String sourceName;
+  final String script;
+  final String version;
+  final String origin;
+
+  String get displayLabel {
+    final name = sourceName.trim();
+    if (name.isEmpty) return sourceId.isEmpty ? '当前数据源' : sourceId;
+    if (sourceId.isEmpty || name == sourceId) return name;
+    return '$name ($sourceId)';
+  }
+
+  String get sha256Hex =>
+      script.isEmpty ? '' : sha256.convert(utf8.encode(script)).toString();
+}
 
 class SourceDiagnosticRunner extends ChangeNotifier {
   static final shared = SourceDiagnosticRunner();
@@ -12,14 +42,101 @@ class SourceDiagnosticRunner extends ChangeNotifier {
     this.diagnostics,
     this.runtimeFactory,
     this.scriptLoader,
+    this.sourceResolver,
   });
   final SourceDiagnostics? diagnostics;
   final CatPawJsRuntime Function(SourceDiagnostics, String)? runtimeFactory;
   final Future<String> Function()? scriptLoader;
+  final Future<DiagnosticSourceTarget?> Function()? sourceResolver;
   bool running = false;
   String result = '尚未检测';
   int successCount = 0;
   int failureCount = 0;
+
+  Future<DiagnosticSourceTarget> _resolveTarget() async {
+    if (scriptLoader != null) {
+      final script = await scriptLoader!();
+      return DiagnosticSourceTarget(
+        sourceId: 'custom',
+        sourceName: '当前数据源',
+        script: script,
+      );
+    }
+    if (sourceResolver != null) {
+      final target = await sourceResolver!();
+      if (target == null || target.script.trim().isEmpty) {
+        throw const CatPawSourceFailure(
+          '当前尚未导入或激活任何可用数据源，请先在「数据源管理」中导入后重试',
+          code: 'SOURCE_UNAVAILABLE',
+        );
+      }
+      return target;
+    }
+
+    final service = JsSourceService.current;
+    final activeId = service?.activeSourceId.trim() ?? '';
+    final activeMeta = service?.activeSource;
+
+    if (DartCoreEngine.instance.isInitialized) {
+      try {
+        final inspect = await DartCoreEngine.instance.dispatch({
+          'action': 'jsSource.inspect',
+          'source': activeId,
+        });
+        final inspectedId =
+            (inspect['sourceId'] as String?)?.trim() ?? activeId;
+        final script = inspect['script'] as String? ?? '';
+        final meta = inspect['meta'] as Map?;
+        final name =
+            (meta?['name'] as String?)?.trim() ??
+            activeMeta?.name.trim() ??
+            inspectedId;
+        final version =
+            (meta?['version'] as String?)?.trim() ??
+            activeMeta?.version.trim() ??
+            '';
+        final origin = (inspect['origin'] as String?)?.trim() ?? '';
+        if (inspectedId.isNotEmpty && script.trim().isNotEmpty) {
+          return DiagnosticSourceTarget(
+            sourceId: inspectedId,
+            sourceName: name,
+            script: script,
+            version: version,
+            origin: origin,
+          );
+        }
+        if (service != null && service.sources.isEmpty) {
+          throw const CatPawSourceFailure(
+            '当前尚未导入任何数据源，请先在「数据源管理」中导入后重试',
+            code: 'SOURCE_UNAVAILABLE',
+          );
+        }
+      } catch (e) {
+        if (e is CatPawSourceFailure) rethrow;
+      }
+    }
+
+    final presetId = activeId.isNotEmpty ? activeId : 'hongguo';
+    final preset = findPresetSource(presetId);
+    if (preset != null) {
+      try {
+        final script = await preset.loadScript();
+        if (script.trim().isNotEmpty) {
+          return DiagnosticSourceTarget(
+            sourceId: preset.id,
+            sourceName: preset.name,
+            script: script,
+            origin: 'bundled',
+          );
+        }
+      } catch (_) {}
+    }
+
+    throw const CatPawSourceFailure(
+      '当前未内置且尚未导入任何可用数据源，请先在「数据源管理」中导入后重试',
+      code: 'SOURCE_UNAVAILABLE',
+    );
+  }
 
   Future<void> run() async {
     if (running) return;
@@ -32,25 +149,26 @@ class SourceDiagnosticRunner extends ChangeNotifier {
     final recorder = diagnostics ?? SourceDiagnostics.shared;
     final network = recorder.refreshNetworkEgress(force: true);
     final context = '主动检测 ${DateTime.now().toUtc().toIso8601String()}';
-    final runtime =
-        runtimeFactory?.call(recorder, context) ??
-        CatPawJsRuntime(null, recorder, context);
+    CatPawJsRuntime? runtime;
 
     var currentStage = 'JS 脚本与引擎初始化';
     final stopwatch = Stopwatch()..start();
 
     try {
-      // 1. JS 脚本加载与引擎初始化
+      // 1. 解析当前激活数据源并初始化 JS 引擎
       currentStage = 'JS 脚本与引擎初始化';
       stopwatch.reset();
       stopwatch.start();
-      final script =
-          await (scriptLoader?.call() ??
-              kPresetJsSources
-                  .firstWhere((s) => s.id == 'hongguo')
-                  .loadScript());
-      await runtime.init(script);
+      final target = await _resolveTarget();
+      final isOfficialSource = target.sourceId == 'hongguo';
+      runtime =
+          runtimeFactory?.call(recorder, context) ??
+          CatPawJsRuntime(null, recorder, context, isOfficialSource);
+      await runtime.init(target.script);
       successCount++;
+      final hashShort = target.sha256Hex.length >= 12
+          ? target.sha256Hex.substring(0, 12)
+          : target.sha256Hex;
       recorder.add(
         SourceDiagnosticEntry(
           at: DateTime.now().toUtc(),
@@ -58,6 +176,8 @@ class SourceDiagnosticRunner extends ChangeNotifier {
           stage: currentStage,
           elapsedMs: stopwatch.elapsedMilliseconds,
           count: 1,
+          sessionStatus:
+              '${target.displayLabel}${hashShort.isNotEmpty ? ' · SHA256 $hashShort' : ''}',
         ),
       );
 
@@ -109,7 +229,6 @@ class SourceDiagnosticRunner extends ChangeNotifier {
         stopwatch.reset();
         stopwatch.start();
 
-        // 优先筛选标注有完整集数的短剧作为健康探测样本
         final candidates = <String>[];
         for (final item in first.list) {
           final id = item['vod_id']?.toString() ?? '';
@@ -169,9 +288,12 @@ class SourceDiagnosticRunner extends ChangeNotifier {
       stopwatch.reset();
       final playUrl = detailResult?.vod['vod_play_url']?.toString() ?? '';
       final firstEpisode = playUrl.split(r'$$$').first.split('#').first.trim();
-      final episodeId = firstEpisode
-          .substring(firstEpisode.indexOf(r'$') + 1)
-          .trim();
+      final dollarIndex = firstEpisode.indexOf(r'$');
+      final episodeId =
+          (dollarIndex >= 0
+                  ? firstEpisode.substring(dollarIndex + 1)
+                  : firstEpisode)
+              .trim();
       if (sampleVodId.isEmpty || episodeId.isEmpty) {
         throw CatPawSourceFailure.playback('MISSING_EPISODE');
       }
@@ -192,7 +314,8 @@ class SourceDiagnosticRunner extends ChangeNotifier {
         ),
       );
 
-      result = '检测完成：脚本、搜索${first.hasMore ? '、分页' : ''}、详情、播放解析通过';
+      result =
+          '检测完成（${target.displayLabel}）：脚本、搜索${first.hasMore ? '、分页' : ''}、详情、播放解析通过';
     } catch (error) {
       failureCount++;
       final analysis = SourceDiagnostics.analyzeError(error);
@@ -214,7 +337,7 @@ class SourceDiagnosticRunner extends ChangeNotifier {
     } finally {
       await network.catchError((Object _) {});
       try {
-        runtime.dispose();
+        runtime?.dispose();
       } catch (_) {}
       running = false;
       notifyListeners();

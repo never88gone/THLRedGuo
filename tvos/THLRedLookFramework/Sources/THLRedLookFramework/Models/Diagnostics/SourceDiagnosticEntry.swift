@@ -26,7 +26,7 @@ public struct SourceDiagnosticEntry: Identifiable {
     public var declaredBodyBytes: Int?
 
     public var failed: Bool {
-        !errorCode.isEmpty || category != .unknown && category != .invalidResponse
+        !errorCode.isEmpty || (status > 0 && status != 200) || (category != .unknown && category != .invalidResponse)
     }
 
     public var text: String {

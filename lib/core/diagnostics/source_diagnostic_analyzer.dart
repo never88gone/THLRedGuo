@@ -114,10 +114,11 @@ class SourceDiagnosticAnalyzer {
       final msg = (dyn.message as Object?)?.toString() ?? '';
       if (c == 'SOURCE_INIT_FAILED' ||
           c == 'SOURCE_CONFIGURATION_MISSING' ||
+          c == 'SOURCE_UNAVAILABLE' ||
           c.startsWith('LOCAL_PROFILE_')) {
         return DiagnosticAnalysisResult(
           category: 'CONFIGURATION',
-          title: '数据源配置不可用',
+          title: c == 'SOURCE_UNAVAILABLE' ? '未导入可用数据源' : '数据源配置不可用',
           message: msg,
           advice: adviceForCode(c),
           code: c,
@@ -423,15 +424,33 @@ class SourceDiagnosticAnalyzer {
             (tab) =>
                 tab['tab_type'] == 29 || ['剧集', '短剧'].contains(tab['title']),
           );
-          final hasVideos = tabs.whereType<Map>().any(
-            (tab) => (tab['data'] is List ? tab['data'] as List : [])
-                .whereType<Map>()
-                .any(
-                  (row) =>
-                      row['video_data'] is List &&
-                      (row['video_data'] as List).isNotEmpty,
-                ),
-          );
+          final hasVideos = tabs.whereType<Map>().any((tab) {
+            bool hasCellVideo(dynamic row) {
+              if (row is! Map) return false;
+              if (row['video_data'] is List &&
+                  (row['video_data'] as List).isNotEmpty) {
+                return true;
+              }
+              if (row['subscribe_items'] is List &&
+                  (row['subscribe_items'] as List).isNotEmpty) {
+                return true;
+              }
+              return false;
+            }
+
+            final rows = tab['data'] is List ? tab['data'] as List : const [];
+            if (rows.any(hasCellVideo)) return true;
+            final sections = tab['section_data'] is List
+                ? tab['section_data'] as List
+                : const [];
+            return sections.whereType<Map>().any(
+              (sec) =>
+                  (sec['cell_datas'] is List
+                          ? sec['cell_datas'] as List
+                          : const [])
+                      .any(hasCellVideo),
+            );
+          });
           if (!hasDrama && !hasVideos) {
             return DiagnosticAnalysisResult(
               category: 'DATA_PARSE',
@@ -473,6 +492,7 @@ class SourceDiagnosticAnalyzer {
     }
     return switch (code) {
       'SOURCE_INIT_FAILED' => '数据源初始化失败，请核对应用和数据源版本并导出诊断报告。',
+      'SOURCE_UNAVAILABLE' => '当前尚未导入或激活可用数据源，请在「数据源管理」中导入后重试。',
       'SOURCE_CONFIGURATION_MISSING' => '数据源缺少播放配置，请导出诊断报告并注明应用构建号。',
       'LOCAL_PROFILE_REQUIRED' ||
       'LOCAL_PROFILE_INVALID' => '请更新 JS 数据源后重试，持续失败时导出诊断报告。',

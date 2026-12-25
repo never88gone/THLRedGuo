@@ -10,6 +10,7 @@ import 'package:THLRedLook/core/diagnostics/source_diagnostics.dart';
 import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
 import 'package:THLRedLook/core/js/js_source_presets.dart';
+import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/diagnostics/diagnostic_entry_card.dart';
 import 'package:THLRedLook/views/diagnostics/diagnostic_stat_pill.dart';
@@ -29,7 +30,11 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
   late final Future<void> _metadata;
   bool _exporting = false;
   bool _resettingGuest = false;
-  String sourceHash = '--------';
+  String sourceId = '';
+  String sourceName = '数据源状态读取中';
+  String sourceVersion = '';
+  String sourceOrigin = '';
+  String sourceHash = '';
 
   @override
   void initState() {
@@ -50,17 +55,96 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
       }
     }
 
-    try {
-      final asset = kPresetJsSources
-          .firstWhere((s) => s.id == 'hongguo')
-          .assetPath;
-      final bytes = await rootBundle.load(asset);
+    final service = JsSourceService.current;
+    final activeId = service?.activeSourceId.trim() ?? '';
+    final activeMeta = service?.activeSource;
+
+    if (DartCoreEngine.instance.isInitialized) {
+      try {
+        final inspect = await DartCoreEngine.instance.dispatch({
+          'action': 'jsSource.inspect',
+          'source': activeId,
+        });
+        final inspectedId =
+            (inspect['sourceId'] as String?)?.trim() ?? activeId;
+        final meta = inspect['meta'] as Map?;
+        final inspectedName =
+            (meta?['name'] as String?)?.trim() ?? activeMeta?.name.trim() ?? '';
+        final inspectedVersion =
+            (meta?['version'] as String?)?.trim() ??
+            activeMeta?.version.trim() ??
+            '';
+        final inspectedHash = (inspect['sha256'] as String?)?.trim() ?? '';
+        final inspectedOrigin = (inspect['origin'] as String?)?.trim() ?? '';
+        if (mounted) {
+          setState(() {
+            sourceId = inspectedId;
+            sourceName = inspectedName.isNotEmpty
+                ? inspectedName
+                : (inspectedId.isNotEmpty ? inspectedId : '未导入数据源');
+            sourceVersion = inspectedVersion;
+            sourceOrigin = inspectedOrigin.isNotEmpty
+                ? inspectedOrigin
+                : (inspectedId.isEmpty ? 'none' : 'custom');
+            sourceHash = inspectedHash;
+          });
+        }
+        return;
+      } catch (_) {}
+    }
+
+    if (service != null && activeId.isNotEmpty) {
       if (mounted) {
         setState(() {
-          sourceHash = sha256.convert(Uint8List.sublistView(bytes)).toString();
+          sourceId = activeId;
+          sourceName = activeMeta?.name.trim().isNotEmpty == true
+              ? activeMeta!.name.trim()
+              : activeId;
+          sourceVersion = activeMeta?.version.trim() ?? '';
+          sourceOrigin = activeId == 'hongguo' ? 'imported' : 'custom';
         });
       }
+      if (activeId != 'hongguo') return;
+    } else if (service != null && service.sources.isEmpty) {
+      if (mounted) {
+        setState(() {
+          sourceId = '';
+          sourceName = '未导入数据源';
+          sourceVersion = '';
+          sourceOrigin = 'none';
+          sourceHash = '';
+        });
+      }
+      return;
+    }
+
+    try {
+      final preset = findPresetSource('hongguo');
+      if (preset != null) {
+        final bytes = await rootBundle.load(preset.assetPath);
+        if (mounted) {
+          setState(() {
+            sourceId = preset.id;
+            sourceName = preset.name;
+            sourceOrigin = 'bundled';
+            sourceHash = sha256
+                .convert(Uint8List.sublistView(bytes))
+                .toString();
+          });
+        }
+        return;
+      }
     } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        sourceId = '';
+        sourceName = '未内置 / 未导入数据源';
+        sourceVersion = '';
+        sourceOrigin = 'none';
+        sourceHash = '';
+      });
+    }
   }
 
   Future<void> _resetGuestSession() async {
@@ -87,13 +171,18 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
     }
   }
 
+  String _buildReportText() => recorder.report(
+    version: version,
+    sourceHash: sourceHash,
+    sourceId: sourceId,
+    sourceName: sourceName,
+    sourceVersion: sourceVersion,
+    sourceOrigin: sourceOrigin,
+  );
+
   Future<void> _copy() async {
     await _metadata;
-    await Clipboard.setData(
-      ClipboardData(
-        text: recorder.report(version: version, sourceHash: sourceHash),
-      ),
-    );
+    await Clipboard.setData(ClipboardData(text: _buildReportText()));
     if (mounted) {
       ScaffoldMessenger.of(
         context,
@@ -106,9 +195,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
     setState(() => _exporting = true);
     try {
       await _metadata;
-      final completed = await DiagnosticLogExporter.export(
-        recorder.report(version: version, sourceHash: sourceHash),
-      );
+      final completed = await DiagnosticLogExporter.export(_buildReportText());
       if (mounted && completed) {
         ScaffoldMessenger.of(
           context,
@@ -123,6 +210,36 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
+  }
+
+  String get _sourceHeaderTitle {
+    if (sourceId.isEmpty) return sourceName;
+    if (sourceName.isEmpty || sourceName == sourceId) return sourceId;
+    return '$sourceName ($sourceId)';
+  }
+
+  String get _sourceBadgeText {
+    final originLabel = switch (sourceOrigin) {
+      'bundled' => '内置',
+      'imported' => '导入',
+      'custom' => '自定义',
+      _ => '未导入',
+    };
+    if (sourceHash.isEmpty) {
+      return sourceOrigin == 'none' ? '未内置 · 尚未导入' : '$originLabel · 指纹未读取';
+    }
+    final shortHash = sourceHash.length >= 12
+        ? sourceHash.substring(0, 12)
+        : sourceHash;
+    final ver = sourceVersion.isNotEmpty ? 'v$sourceVersion · ' : '';
+    return '$originLabel · ${ver}SHA256 $shortHash';
+  }
+
+  bool get _showGuestResetAction {
+    if (sourceId == 'hongguo') return true;
+    final service = JsSourceService.current;
+    if (service == null) return true;
+    return service.sources.any((s) => s.id == 'hongguo');
   }
 
   @override
@@ -184,7 +301,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '红果官方数据源',
+                              _sourceHeaderTitle,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -207,7 +324,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                             ),
                           ),
                           child: Text(
-                            '内置 SHA256 ${sourceHash.length >= 12 ? sourceHash.substring(0, 12) : sourceHash}',
+                            _sourceBadgeText,
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.hongguoRed,
@@ -219,7 +336,7 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '应用版本 $version · 保留最近 60 条脱敏记录。主动检测使用内置数据源和当前会话。排查播放问题时，请先复现，再导出报告。报告不会自动上传。',
+                      '应用版本 $version · 保留最近 60 条脱敏记录。主动检测使用当前激活数据源与运行时会话。排查播放问题时，请先复现，再导出报告。报告不会自动上传。',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -298,14 +415,15 @@ class _SourceDiagnosticsPageState extends State<SourceDiagnosticsPage> {
                         : const Icon(Icons.ios_share_rounded, size: 18),
                     label: Text(_exporting ? '导出中…' : '导出日志'),
                   ),
-                  TextButton.icon(
-                    key: const ValueKey('source-diagnostics-reset-guest'),
-                    onPressed: (runner.running || _resettingGuest)
-                        ? null
-                        : _resetGuestSession,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(_resettingGuest ? '重置中…' : '重置游客会话'),
-                  ),
+                  if (_showGuestResetAction)
+                    TextButton.icon(
+                      key: const ValueKey('source-diagnostics-reset-guest'),
+                      onPressed: (runner.running || _resettingGuest)
+                          ? null
+                          : _resetGuestSession,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(_resettingGuest ? '重置中…' : '重置游客会话'),
+                    ),
                   TextButton.icon(
                     onPressed: runner.running ? null : recorder.clear,
                     icon: const Icon(Icons.delete_sweep_rounded, size: 18),

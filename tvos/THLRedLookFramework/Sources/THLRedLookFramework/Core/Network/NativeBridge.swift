@@ -225,10 +225,25 @@ public actor NativeBridge {
         let hasPlayEntry = context.evaluateScript("typeof spider !== 'undefined' && typeof spider.play === 'function'")?.toBool() == true
         let ready = scriptException == nil && (!isHongguoContext || hasPlayEntry)
 
-        if sourceId == "hongguo" {
-            let isBundled = !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent
-            diagnostics.registerSourceRuntime(context: diagnosticContext, script: script, ready: ready,
-                                              importedVersion: !isBundled ? sourceRegistry.installedSources[sourceId]?["version"] as? String : nil)
+        if sourceId != "__official_account" {
+            let meta = sourceRegistry.installedSources[sourceId]
+            let isBundled = sourceId == "hongguo" && !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent
+            let origin = sourceId == "hongguo" ? (isBundled ? "bundled" : "imported") : "custom"
+            let sourceName = (meta?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? sourceId
+            let importedVersion: String? = (sourceId != "hongguo" || !isBundled) ? (meta?["version"] as? String) : nil
+            let signingBridgeReady: Bool? = sourceId == "hongguo"
+                ? (context.evaluateScript("typeof globalThis.__native_hongguo_signing_config === 'function'")?.toBool() == true)
+                : nil
+            diagnostics.registerSourceRuntime(
+                context: diagnosticContext,
+                script: script,
+                ready: ready,
+                importedVersion: importedVersion,
+                sourceId: sourceId,
+                sourceName: sourceName,
+                origin: origin,
+                signingBridgeReady: signingBridgeReady
+            )
         }
         guard ready else {
             let detail = scriptException ?? "官方脚本缺少核心入口"
@@ -370,10 +385,32 @@ public actor NativeBridge {
         case "jsSource.setActive":
             let source = payload["source"] as? String ?? ""
             let ok = sourceRegistry.setActiveSourceId(source)
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: sourceRegistry.activeSourceId))
             return ["ok": ok, "active": sourceRegistry.activeSourceId]
 
         case "jsSource.getActive":
             return ["active": sourceRegistry.activeSourceId, "meta": sourceRegistry.installedSources[sourceRegistry.activeSourceId] ?? [:]]
+
+        case "jsSource.inspect":
+            let requested = (payload["source"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let targetId = requested.isEmpty ? sourceRegistry.activeSourceId : requested
+            let profile = buildActiveProfile(for: targetId)
+            diagnostics.updateActiveSourceProfile(profile)
+            let ready = !targetId.isEmpty && getOrCreateContext(sourceId: targetId) != nil
+            let updatedProfile = buildActiveProfile(for: targetId)
+            diagnostics.updateActiveSourceProfile(updatedProfile)
+            return [
+                "active": sourceRegistry.activeSourceId,
+                "sourceId": updatedProfile.sourceId,
+                "sourceName": updatedProfile.sourceName,
+                "version": updatedProfile.version,
+                "origin": updatedProfile.origin,
+                "sha256": updatedProfile.sha256,
+                "hasBuiltIn": SourceDiagnostics.hasBuiltInOfficialSource,
+                "runtimeReady": ready,
+                "signingBridgeReady": updatedProfile.signingBridgeReady as Any,
+                "meta": sourceRegistry.installedSources[targetId] ?? [:]
+            ]
 
         case "jsSource.saveAndLoad":
             let script = payload["script"] as? String ?? ""
@@ -387,10 +424,12 @@ public actor NativeBridge {
                     jsContexts.removeValue(forKey: key)
                 }
             }
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: active))
             return ["ok": true, "active": active]
 
         case "jsSource.scan":
             sourceRegistry.scanSourcesDirectory()
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: sourceRegistry.activeSourceId))
             return ["ok": true, "count": sourceRegistry.installedSources.count]
 
         case "jsSource.remove":
@@ -400,11 +439,13 @@ public actor NativeBridge {
             if sourceId == "hongguo" {
                 jsContexts.removeValue(forKey: "__official_account")
             }
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: result.active))
             return ["ok": true, "removed": result.removed, "active": result.active]
 
         case "jsSource.clearAll":
             jsContexts.removeAll()
             let active = sourceRegistry.clearAll()
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: active))
             return ["ok": true, "active": active]
 
         case "jsSource.resetOfficial":
@@ -413,6 +454,7 @@ public actor NativeBridge {
             URLCache.shared.removeAllCachedResponses()
             jsContexts.removeAll()
             let active = sourceRegistry.resetOfficial()
+            diagnostics.updateActiveSourceProfile(buildActiveProfile(for: active))
             return ["ok": true, "active": active]
 
         case "categories":
@@ -630,5 +672,29 @@ public actor NativeBridge {
         var retry = payload
         retry["guestSynchronizationAttempted"] = true
         return try await request(action: "resolve", payload: retry)
+    }
+
+    private func buildActiveProfile(for sourceId: String) -> ActiveSourceDiagnosticProfile {
+        let trimmed = sourceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let script = sourceRegistry.getScript(sourceId: trimmed), !script.isEmpty else {
+            return ActiveSourceDiagnosticProfile(sourceId: "", sourceName: "", version: "", origin: "none", sha256: "", signingBridgeReady: nil)
+        }
+        let meta = sourceRegistry.installedSources[trimmed]
+        let name = (meta?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? trimmed
+        let version = (meta?["version"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let isBundled = trimmed == "hongguo" && !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent
+        let origin = trimmed == "hongguo" ? (isBundled ? "bundled" : "imported") : "custom"
+        let sha = SourceDiagnostics.fingerprint(script)
+        let signingReady: Bool? = trimmed == "hongguo"
+            ? (jsContexts[trimmed]?.evaluateScript("typeof globalThis.__native_hongguo_signing_config === 'function'")?.toBool() ?? (JSPolyfillService.isTrustedHongguoSource(sourceId: trimmed, script: script) && THLRedLookSDK.configuration.signingConfigProvider?() != nil))
+            : nil
+        return ActiveSourceDiagnosticProfile(
+            sourceId: trimmed,
+            sourceName: name.isEmpty ? trimmed : name,
+            version: version,
+            origin: origin,
+            sha256: sha,
+            signingBridgeReady: signingReady
+        )
     }
 }

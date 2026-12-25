@@ -105,6 +105,8 @@ abstract class AppRepository {
   Future<List<JsSourceMeta>> jsSourceList() async => const [];
   Future<bool> jsSourceSetActive(String sourceId) async => false;
   Future<String> jsSourceGetActive() async => '';
+  Future<Map<String, dynamic>> jsSourceInspect([String? sourceId]) async =>
+      const {};
   Future<bool> jsSourceLoad(String script, String fileName) async => false;
   Future<bool> jsSourceSaveAndLoad(String script, String fileName) async =>
       false;
@@ -826,6 +828,15 @@ class NativeRepository extends AppRepository {
   Future<String> jsSourceGetActive() async {
     final result = await _call({'action': 'jsSource.getActive'});
     return result['active'] as String? ?? '';
+  }
+
+  @override
+  Future<Map<String, dynamic>> jsSourceInspect([String? sourceId]) async {
+    final result = await _call({
+      'action': 'jsSource.inspect',
+      'source': sourceId ?? '',
+    });
+    return Map<String, dynamic>.from(result);
   }
 
   @override

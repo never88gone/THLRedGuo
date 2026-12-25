@@ -66,25 +66,23 @@ class SourceDiagnostics extends ChangeNotifier {
     Object error, {
     String url = '',
     bool timedOut = false,
-  }) =>
-      SourceDiagnosticAnalyzer.analyzeError(
-        error,
-        url: url,
-        timedOut: timedOut,
-      );
+  }) => SourceDiagnosticAnalyzer.analyzeError(
+    error,
+    url: url,
+    timedOut: timedOut,
+  );
 
   static DiagnosticAnalysisResult analyzeHttpResponse(
     int status,
     String body, {
     String url = '',
     String stage = '',
-  }) =>
-      SourceDiagnosticAnalyzer.analyzeHttpResponse(
-        status,
-        body,
-        url: url,
-        stage: stage,
-      );
+  }) => SourceDiagnosticAnalyzer.analyzeHttpResponse(
+    status,
+    body,
+    url: url,
+    stage: stage,
+  );
 
   static String networkCode(Object error, {bool timedOut = false}) =>
       SourceDiagnosticAnalyzer.networkCode(error, timedOut: timedOut);
@@ -193,11 +191,23 @@ class SourceDiagnostics extends ChangeNotifier {
     return entry;
   }
 
-  String report({required String version, required String sourceHash}) =>
-      SourceDiagnosticRedactor.generateReport(
-        entries: _entries,
-        version: version,
-        sourceHash: sourceHash,
-        networkEgress: networkEgress,
-      );
+  String report({
+    required String version,
+    required String sourceHash,
+    String sourceId = 'hongguo',
+    String sourceName = '',
+    String sourceVersion = '',
+    String sourceOrigin = '',
+    String runtimeStatus = '',
+  }) => SourceDiagnosticRedactor.generateReport(
+    entries: _entries,
+    version: version,
+    sourceHash: sourceHash,
+    sourceId: sourceId,
+    sourceName: sourceName,
+    sourceVersion: sourceVersion,
+    sourceOrigin: sourceOrigin,
+    runtimeStatus: runtimeStatus,
+    networkEgress: networkEgress,
+  );
 }

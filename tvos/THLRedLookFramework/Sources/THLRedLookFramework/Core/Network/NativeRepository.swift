@@ -304,6 +304,10 @@ public final class NativeRepository: DramaSourceProviderProtocol, PlaybackStream
         return resp["active"] as? String ?? ""
     }
 
+    public func jsSourceInspect(sourceId: String = "") async throws -> [String: Any] {
+        return try await bridge.request(action: "jsSource.inspect", payload: ["source": sourceId])
+    }
+
     public func jsSourceSaveAndLoad(script: String, fileName: String, autoSelect: Bool = true) async throws -> Bool {
         let resp = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["script": script, "fileName": fileName, "autoSelect": autoSelect])
         let active = resp["active"] as? String

@@ -106,6 +106,12 @@ public final class SourceDiagnosticsExporter {
 
     public static func advice(_ entry: SourceDiagnosticEntry) -> String {
         if !entry.suggestion.isEmpty { return entry.suggestion }
+        if entry.errorCode == "SOURCE_UNAVAILABLE" {
+            return "当前尚未导入或激活可用数据源，请先在「设置 -> 站源管理」中导入后重试。"
+        }
+        if entry.errorCode == "SOURCE_INIT_FAILED" {
+            return "数据源初始化失败，请检查 JS 插件兼容性或重新导入数据源后导出诊断报告。"
+        }
         if entry.errorCode == "SOURCE_CONFIGURATION_MISSING" {
             return "数据源缺少播放配置，请导出诊断报告并注明应用构建号。"
         }
@@ -143,7 +149,8 @@ public final class SourceDiagnosticsExporter {
         runtimeStatus: String,
         runtimeLines: [String] = [],
         networkEgress: NetworkEgressResult?,
-        entries: [SourceDiagnosticEntry]
+        entries: [SourceDiagnosticEntry],
+        activeProfile: ActiveSourceDiagnosticProfile? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("==================================================")
@@ -152,8 +159,21 @@ public final class SourceDiagnosticsExporter {
         lines.append("【基础环境】")
         lines.append("· 应用版本: \(version)")
         lines.append("· 操作系统: tvOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
-        lines.append("· 数据源名称: hongguo (官方内置规范源)")
-        lines.append("· 源指纹 SHA256: \(sourceHash)")
+        if let activeProfile {
+            if activeProfile.sourceId.isEmpty {
+                lines.append("· 当前数据源: 未内置 / 尚未导入数据源")
+            } else {
+                let ver = activeProfile.version.isEmpty ? "" : " v\(activeProfile.version)"
+                let fp = activeProfile.sha256.isEmpty ? "未读取" : activeProfile.sha256
+                lines.append("· 当前数据源: \(activeProfile.displayName)\(ver) (\(activeProfile.originLabel))")
+                lines.append("· 当前源指纹 SHA256: \(fp)")
+            }
+        } else if !sourceHash.isEmpty {
+            lines.append("· 数据源名称: hongguo (官方内置规范源)")
+            lines.append("· 源指纹 SHA256: \(sourceHash)")
+        } else {
+            lines.append("· 当前数据源: 未内置 / 尚未导入数据源")
+        }
         lines.append("· 数据源版本: \(sourceRevision)")
         lines.append("· 运行源状态: \(runtimeStatus)")
         lines.append(contentsOf: runtimeLines.map { "  - " + $0 })
@@ -222,13 +242,21 @@ public final class SourceDiagnosticsExporter {
         try? content.write(to: logFile, atomically: true, encoding: .utf8)
     }
 
-    public static func qrText(entries: [SourceDiagnosticEntry], version: String, sourceHash: String, egressIp: String? = nil) -> String {
+    public static func qrText(
+        entries: [SourceDiagnosticEntry],
+        version: String,
+        sourceHash: String,
+        egressIp: String? = nil,
+        sourceId: String? = nil
+    ) -> String {
         let failures = entries.filter(\.failed)
+        let sourceTag = (sourceId?.isEmpty == false) ? " source=\(sourceId!)" : ""
+        let shaTag = sourceHash.isEmpty ? "none" : String(sourceHash.prefix(8))
         if failures.isEmpty {
-            return "THL:OK version=\(version) sha256=\(sourceHash.prefix(8)) egress=\(egressIp ?? "none")"
+            return "THL:OK version=\(version)\(sourceTag) sha256=\(shaTag) egress=\(egressIp ?? "none")"
         }
         let categories = Set(failures.map { $0.category.tag }).sorted().joined(separator: ",")
-        return "THL:FAIL version=\(version) categories=\(categories) count=\(failures.count) egress=\(egressIp ?? "none")"
+        return "THL:FAIL version=\(version)\(sourceTag) sha256=\(shaTag) categories=\(categories) count=\(failures.count) egress=\(egressIp ?? "none")"
     }
 
     public static func recordEntry(
@@ -322,15 +350,24 @@ public final class SourceDiagnosticsExporter {
                         }
                         entry.searchTabsSummary = "分类列表[\(tabs.count)]: [" + tabDescs.joined(separator: ", ") + "]"
                         if !hasDrama {
-                            entry.searchTabsSummary += " (缺少 29:剧集 分类)"
-                            let videoCount = tabs.reduce(0) { total, tab in
-                                total + ((tab["data"] as? [[String: Any]]) ?? []).reduce(0) { $0 + (($1["video_data"] as? [Any])?.count ?? 0) }
+                            func hasRowVideos(_ row: [String: Any]) -> Bool {
+                                if let v = row["video_data"] as? [Any], !v.isEmpty { return true }
+                                if let s = row["subscribe_items"] as? [Any], !s.isEmpty { return true }
+                                return false
                             }
-                            entry.suggestion = "HTTP 与业务码正常，但缺少短剧分类。请扫码导出报告，对比同一设备不同网络的结果；仅凭此响应无法确定是否存在地区限制。"
+                            let videoCount = tabs.reduce(0) { total, tab in
+                                let direct = ((tab["data"] as? [[String: Any]]) ?? []).filter(hasRowVideos).count
+                                let sectioned = ((tab["section_data"] as? [[String: Any]]) ?? []).reduce(0) { acc, sec in
+                                    acc + ((sec["cell_datas"] as? [[String: Any]]) ?? []).filter(hasRowVideos).count
+                                }
+                                return total + direct + sectioned
+                            }
                             if videoCount == 0 {
+                                entry.searchTabsSummary += " (缺少 29:剧集 分类)"
                                 entry.category = DiagnosticCategory.invalidResponse
                                 entry.errorCode = "SEARCH_TAB_MISSING"
                                 entry.errorDetail = "官方搜索未提供短剧分类，返回的分类中也没有短剧数据"
+                                entry.suggestion = "HTTP 与业务码正常，但缺少短剧分类。请扫码导出报告，对比同一设备不同网络的结果；仅凭此响应无法确定是否存在地区限制。"
                             }
                         }
                     } else {

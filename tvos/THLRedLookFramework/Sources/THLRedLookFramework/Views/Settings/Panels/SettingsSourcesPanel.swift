@@ -57,11 +57,14 @@ public struct SettingsSourcesPanel: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("应用 " + SourceDiagnostics.version + " · " + SourceDiagnostics.sourceRevision)
+                Text("应用 " + SourceDiagnostics.version + " · " + sourceDiagnostics.activeSourceRevision)
                     .font(.system(size: 29)).accessibilityIdentifier("settings.sourceRevision")
-                Text(SourceDiagnostics.sourceBundleStatus + " · " + sourceDiagnostics.sourceRuntimeStatus)
+                Text(sourceDiagnostics.activeSourceBundleStatus + " · " + sourceDiagnostics.sourceRuntimeStatus)
                     .font(.system(size: 25)).foregroundStyle(TVColors.secondary)
                     .accessibilityIdentifier("settings.sourceRuntime")
+            }
+            .task(id: jsService.activeSourceId) {
+                _ = try? await NativeRepository.shared.jsSourceInspect(sourceId: jsService.activeSourceId)
             }
 
             #if !THL_APPSTORE_NO_BUILTIN_SOURCE

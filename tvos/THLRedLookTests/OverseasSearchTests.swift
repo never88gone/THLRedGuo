@@ -803,4 +803,81 @@ final class NetworkEgressTests: XCTestCase {
         XCTAssertFalse(result.countryCode.isEmpty)
         print("THL_EGRESS_LIVE validIP=\(!result.ip.isEmpty) countryCode=\(result.countryCode) provider=\(result.provider)")
     }
+
+    func testCustomSourceDiagnosticsInspectRunnerAndReport() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let customScript = """
+        var spider = {
+            meta: { id: 'custom_drama', name: '第三方测试源', version: '2.1.0' },
+            init: function() {},
+            search: async function() {
+                return {
+                    list: [
+                        { vod_id: 'upcoming_1', vod_name: '待上线预告', vod_remarks: '待上线', vod_episodes: 0, vod_release_status: 'upcoming' },
+                        { vod_id: 'real_2', vod_name: '正常短剧', vod_remarks: '全30集', vod_episodes: 30 }
+                    ],
+                    hasMore: false
+                };
+            },
+            detail: async function(id) {
+                if (id === 'upcoming_1') return { vod_play_url: '' };
+                return { vod_id: id, vod_play_url: '第1集$ep_001#第2集$ep_002' };
+            },
+            play: async function(flag, id) {
+                return { url: 'https://stream.example.invalid/' + id + '.mp4', quality: 1080 };
+            }
+        };
+        """
+        let expectedSha = SourceDiagnostics.fingerprint(customScript)
+        let recorder = SourceDiagnostics()
+        let bridge = NativeBridge(baseDirectory: directory, diagnostics: recorder, diagnosticContext: "合成多源", persistentDeviceSession: false)
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: [
+            "script": customScript,
+            "fileName": "custom_drama.js",
+            "autoSelect": true
+        ])
+
+        let runner = await SourceDiagnosticRunner(
+            bridgeProvider: { _, _ in bridge },
+            activeSourceProvider: { "custom_drama" }
+        )
+        await runner.run(recorder: recorder)
+
+        let resultText = await runner.result
+        XCTAssertTrue(resultText.contains("检测完成（第三方测试源 (custom_drama)）"), resultText)
+        XCTAssertEqual(recorder.activeSourceProfile?.sourceId, "custom_drama")
+        XCTAssertEqual(recorder.activeSourceProfile?.sha256, expectedSha)
+        XCTAssertEqual(recorder.sourceRuntimeStatus, "自定义 JS 运行正常")
+        XCTAssertTrue(recorder.report.contains("第三方测试源 (custom_drama) v2.1.0 (自定义源)"))
+        XCTAssertTrue(recorder.report.contains(expectedSha))
+        XCTAssertTrue(recorder.qrText.contains("source=custom_drama"))
+        XCTAssertTrue(recorder.qrText.contains("sha256=\(expectedSha.prefix(8))"))
+
+        let missingRecorder = SourceDiagnostics()
+        let emptyBridge = NativeBridge(baseDirectory: directory, diagnostics: missingRecorder, diagnosticContext: "无源诊断", persistentDeviceSession: false)
+        let missingRunner = await SourceDiagnosticRunner(
+            bridgeProvider: { _, _ in emptyBridge },
+            activeSourceProvider: { "missing_plugin" }
+        )
+        await missingRunner.run(recorder: missingRecorder)
+        let missingResult = await missingRunner.result
+        XCTAssertTrue(missingResult.contains("尚未导入"), missingResult)
+        XCTAssertTrue(missingRecorder.entries.contains { $0.failed && $0.errorCode == "SOURCE_UNAVAILABLE" })
+        missingRecorder.updateActiveSourceProfile(ActiveSourceDiagnosticProfile())
+        XCTAssertTrue(missingRecorder.report.contains("未内置 / 尚未导入数据源"))
+        XCTAssertFalse(missingRecorder.report.contains("e3b0c44298fc"))
+    }
+
+    func testTabType11SectionDataAndHttpStatusFailure() {
+        let entry = SourceDiagnosticEntry(context: "测试", stage: "搜索", status: 502)
+        XCTAssertTrue(entry.failed)
+
+        let recorder = SourceDiagnostics()
+        let body = #"{"code":0,"search_tabs":[{"tab_type":11,"title":"综合","section_data":[{"cell_datas":[{"video_data":[{"series_id":"7345678901234567000","title":"合成剧"}]}]}]}]}"#
+        recorder.record(url: URL(string: "https://reading.snssdk.com/reading/bookapi/search/tab/v?tab_type=11")!, context: "并行搜索", elapsedMs: 12, status: 200, body: body)
+        XCTAssertFalse(recorder.entries.last?.failed ?? true)
+    }
 }

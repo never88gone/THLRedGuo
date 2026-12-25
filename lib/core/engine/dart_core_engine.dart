@@ -409,6 +409,32 @@ class DartCoreEngine {
       case 'jsSource.getActive':
         final activeMeta = _installedSources[_activeSourceId];
         return {'active': _activeSourceId, 'meta': activeMeta?.toJson()};
+      case 'jsSource.inspect':
+        final requested = (input['source'] as String? ?? '').trim();
+        final targetId = requested.isNotEmpty ? requested : _activeSourceId;
+        final meta = _installedSources[targetId];
+        final script = _sourceScripts[targetId] ?? '';
+        final hash = script.isEmpty
+            ? ''
+            : sha256.convert(utf8.encode(script)).toString();
+        final builtInScript = await _loadBuiltInScriptFileOnly();
+        final origin = targetId.isEmpty || script.isEmpty
+            ? 'none'
+            : (targetId == 'hongguo' &&
+                      builtInScript != null &&
+                      builtInScript == script
+                  ? 'bundled'
+                  : (targetId == 'hongguo' ? 'imported' : 'custom'));
+        return {
+          'active': _activeSourceId,
+          'sourceId': targetId,
+          'hasBuiltIn':
+              builtInScript != null && builtInScript.trim().isNotEmpty,
+          'meta': meta?.toJson(),
+          'script': script,
+          'sha256': hash,
+          'origin': origin,
+        };
       case 'jsSource.load':
         final script = input['script'] as String? ?? '';
         final fileName = input['fileName'] as String? ?? 'custom.js';
@@ -774,7 +800,7 @@ class DartCoreEngine {
     }
   }
 
-  Future<String?> _loadBuiltInHongguoScript() async {
+  Future<String?> _loadBuiltInScriptFileOnly() async {
     try {
       final bundled = await rootBundle.loadString('assets/sources/hongguo.js');
       if (bundled.trim().isNotEmpty) return bundled;
@@ -786,6 +812,12 @@ class DartCoreEngine {
         if (content.trim().isNotEmpty) return content;
       }
     } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _loadBuiltInHongguoScript() async {
+    final builtIn = await _loadBuiltInScriptFileOnly();
+    if (builtIn != null) return builtIn;
     return _sourceScripts['hongguo'];
   }
 
