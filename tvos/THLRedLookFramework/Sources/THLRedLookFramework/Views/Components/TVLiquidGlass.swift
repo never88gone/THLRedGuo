@@ -118,9 +118,9 @@ public struct TVLiquidGlassSurface<S: InsettableShape>: View {
             return TVTheme.focusedBorderWidth
         }
         if isSelected || effectiveVariant == .accent || effectiveVariant == .prominent {
-            return 1.6
+            return 1.15
         }
-        return 1.15
+        return 0.85
     }
 
     public var body: some View {
@@ -147,7 +147,7 @@ public struct TVLiquidGlassSurface<S: InsettableShape>: View {
                 )
 
             GeometryReader { geo in
-                let glossHeight = min(max(geo.size.height * 0.42, 6), 28)
+                let glossHeight = min(max(geo.size.height * 0.28, 4), 16)
                 VStack(spacing: 0) {
                     LinearGradient(
                         colors: [glossColor, glossColor.opacity(0)],

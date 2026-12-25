@@ -43,13 +43,32 @@ struct TVEpisodeButtonLabel: View {
                     .padding(8)
             }
         }
-        .tvLiquidGlass(
-            isCurrent ? (isFocused ? .prominent : .accent) : .surface,
-            cornerRadius: 14,
-            isFocused: isFocused,
-            isSelected: isCurrent
+        .background(
+            Group {
+                if isFocused {
+                    TVLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                        variant: isCurrent ? .prominent : .focused,
+                        isFocused: true,
+                        isSelected: isCurrent
+                    )
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(isCurrent ? TVColors.primary.opacity(0.14) : TVColors.subtleSurfaceHigh)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isCurrent ? TVColors.primary.opacity(0.65) : TVColors.borderSubtle, lineWidth: isCurrent ? 1.5 : 0.85)
+                        )
+                }
+            }
         )
-        .scaleEffect(isFocused ? 1.08 : 1.0)
+        .shadow(
+            color: isFocused ? (isCurrent ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : .clear,
+            radius: isFocused ? 14 : 0,
+            x: 0,
+            y: isFocused ? 4 : 0
+        )
+        .scaleEffect(isFocused ? 1.07 : 1.0)
         .animation(TVTheme.focusSpringAnimation, value: isFocused)
         .padding(.horizontal, 2)
         .padding(.vertical, 2)

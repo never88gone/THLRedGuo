@@ -39,7 +39,25 @@ public struct TVQualitySelectionDrawer: View {
                                 }
                                 .padding(.horizontal, 24).padding(.vertical, 18)
                                 .foregroundStyle(TVColors.pureWhite)
-                                .tvLiquidGlass(selected ? .prominent : .overlay, cornerRadius: 14, isFocused: focused, isSelected: selected)
+                                .background(
+                                    Group {
+                                        if focused || selected {
+                                            TVLiquidGlassSurface(
+                                                shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                                variant: selected ? .prominent : .focused,
+                                                isFocused: focused,
+                                                isSelected: selected
+                                            )
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(TVColors.white.opacity(0.08))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                                )
+                                        }
+                                    }
+                                )
                                 .scaleEffect(focused ? TVTheme.defaultScale : 1.0)
                                 .animation(TVTheme.focusSpringAnimation, value: focused)
                                 .focusEffectDisabled()

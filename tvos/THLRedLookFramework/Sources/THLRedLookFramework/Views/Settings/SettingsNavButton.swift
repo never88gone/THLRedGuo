@@ -55,13 +55,30 @@ public struct SettingsNavButton: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
-            .tvLiquidGlass(
-                isFocused ? .prominent : (isSelected ? .accent : .surface),
-                cornerRadius: 18,
-                isFocused: isFocused,
-                isSelected: isSelected
+            .background(
+                Group {
+                    if isFocused {
+                        TVLiquidGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                            variant: .prominent,
+                            isFocused: true,
+                            isSelected: true
+                        )
+                    } else if isSelected {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(TVColors.primary.opacity(0.10))
+                    } else {
+                        Color.clear
+                    }
+                }
             )
-            .scaleEffect(isFocused ? 1.04 : 1.0)
+            .shadow(
+                color: isFocused ? TVColors.glassGlowFocused : .clear,
+                radius: isFocused ? 12 : 0,
+                x: 0,
+                y: isFocused ? 4 : 0
+            )
+            .scaleEffect(isFocused ? 1.03 : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .padding(.horizontal, 8)

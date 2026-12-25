@@ -62,12 +62,32 @@ struct TVCapsuleButtonLabel: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .tvLiquidGlassCapsule(
-                isSelected ? .prominent : .capsule,
-                isFocused: isFocused,
-                isSelected: isSelected
+            .background(
+                Group {
+                    if isFocused || isSelected {
+                        TVLiquidGlassSurface(
+                            shape: Capsule(),
+                            variant: isSelected ? .prominent : .focused,
+                            isFocused: isFocused,
+                            isSelected: isSelected
+                        )
+                    } else {
+                        Capsule()
+                            .fill(TVColors.subtleSurfaceHigh)
+                            .overlay(
+                                Capsule()
+                                    .stroke(TVColors.borderSubtle, lineWidth: 0.85)
+                            )
+                    }
+                }
             )
-            .scaleEffect(isFocused ? (isCompact ? 1.05 : 1.08) : 1.0)
+            .shadow(
+                color: isFocused ? (isSelected ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : (isSelected ? TVColors.glassGlowAccent : .clear),
+                radius: isFocused ? (isCompact ? 10 : 14) : (isSelected ? 8 : 0),
+                x: 0,
+                y: isFocused ? 4 : 2
+            )
+            .scaleEffect(isFocused ? (isCompact ? 1.05 : 1.07) : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
             .onChange(of: isFocused) { focused in
                 if focused {

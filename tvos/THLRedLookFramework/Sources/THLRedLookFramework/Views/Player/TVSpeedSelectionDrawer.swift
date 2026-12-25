@@ -73,7 +73,25 @@ public struct TVSpeedSelectionDrawer: View {
                             }
                             .padding(.horizontal, 28)
                             .padding(.vertical, 18)
-                            .tvLiquidGlass(isSelected ? .prominent : .overlay, cornerRadius: 14, isFocused: isFocused, isSelected: isSelected)
+                            .background(
+                                Group {
+                                    if isFocused || isSelected {
+                                        TVLiquidGlassSurface(
+                                            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                            variant: isSelected ? .prominent : .focused,
+                                            isFocused: isFocused,
+                                            isSelected: isSelected
+                                        )
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(TVColors.white.opacity(0.08))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                            )
+                                    }
+                                }
+                            )
                             .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
                             .animation(TVTheme.focusSpringAnimation, value: isFocused)
                             .focusEffectDisabled()

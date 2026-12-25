@@ -24,13 +24,32 @@ struct TVButtonLabel: View {
         .padding(.horizontal, title.isEmpty ? 26 : 34)
         .padding(.vertical, 18)
         .frame(minHeight: 66)
-        .tvLiquidGlass(
-            isProminent ? .prominent : .surface,
-            cornerRadius: 16,
-            isFocused: effectiveFocused,
-            isSelected: isProminent
+        .background(
+            Group {
+                if effectiveFocused || isProminent {
+                    TVLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                        variant: isProminent ? .prominent : .focused,
+                        isFocused: effectiveFocused,
+                        isSelected: isProminent
+                    )
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(TVColors.buttonNeutral)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(TVColors.borderSubtle, lineWidth: 1)
+                        )
+                }
+            }
         )
-        .scaleEffect(effectiveFocused ? 1.08 : 1.0)
+        .shadow(
+            color: effectiveFocused ? (isProminent ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : (isProminent ? TVColors.glassGlowAccent : .clear),
+            radius: effectiveFocused ? 16 : (isProminent ? 10 : 0),
+            x: 0,
+            y: effectiveFocused ? 5 : 2
+        )
+        .scaleEffect(effectiveFocused ? 1.06 : 1.0)
         .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)
     }
 }

@@ -74,11 +74,30 @@ public struct TVEpisodeDrawer: View {
                                         }
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 76)
-                                    .tvLiquidGlass(
-                                        isCurrent ? .prominent : .overlay,
-                                        cornerRadius: 14,
-                                        isFocused: isEpFocused,
-                                        isSelected: isCurrent
+                                    .background(
+                                        Group {
+                                            if isEpFocused || isCurrent {
+                                                TVLiquidGlassSurface(
+                                                    shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                                    variant: isCurrent ? .prominent : .focused,
+                                                    isFocused: isEpFocused,
+                                                    isSelected: isCurrent
+                                                )
+                                            } else {
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .fill(TVColors.white.opacity(0.08))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                            .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                                    )
+                                            }
+                                        }
+                                    )
+                                    .shadow(
+                                        color: isEpFocused ? TVColors.glassGlowFocused : .clear,
+                                        radius: isEpFocused ? 12 : 0,
+                                        x: 0,
+                                        y: isEpFocused ? 4 : 0
                                     )
                                     .scaleEffect(isEpFocused ? TVTheme.defaultScale : 1.0)
                                     .animation(TVTheme.focusSpringAnimation, value: isEpFocused)

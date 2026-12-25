@@ -115,7 +115,25 @@ public struct TVPlayerTopInfoBar: View {
             }
             .padding(.horizontal, title.isEmpty ? 20 : 28)
             .padding(.vertical, 14)
-            .tvLiquidGlass(.overlay, cornerRadius: 14, isFocused: isFocused)
+            .background(
+                Group {
+                    if isFocused {
+                        TVLiquidGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                            variant: .focused,
+                            isFocused: true,
+                            isSelected: false
+                        )
+                    } else {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(TVColors.white.opacity(0.09))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(TVColors.white.opacity(0.10), lineWidth: 0.75)
+                            )
+                    }
+                }
+            )
             .foregroundColor(TVColors.pureWhite)
             .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)

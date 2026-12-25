@@ -39,7 +39,7 @@ struct DramaCardLabel: View {
                             .foregroundColor(TVColors.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .tvLiquidGlass(.overlay, cornerRadius: 8, showShadow: false)
+                            .background(TVColors.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         Spacer()
                     }
                     .padding(8)
@@ -78,11 +78,26 @@ struct DramaCardLabel: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
         }
-        .padding(8)
-        .tvLiquidGlass(
-            effectiveFocused ? .focused : .surface,
-            cornerRadius: 18,
-            isFocused: effectiveFocused
+        .padding(6)
+        .background(
+            Group {
+                if effectiveFocused {
+                    TVLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                        variant: .focused,
+                        isFocused: true,
+                        isSelected: false
+                    )
+                } else {
+                    Color.clear
+                }
+            }
+        )
+        .shadow(
+            color: effectiveFocused ? TVTheme.focusedShadowColor : .clear,
+            radius: effectiveFocused ? TVTheme.focusedShadowRadius : 0,
+            x: 0,
+            y: effectiveFocused ? 6 : 0
         )
         .scaleEffect(effectiveFocused ? TVTheme.cardScale : 1.0)
         .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)

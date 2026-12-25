@@ -45,11 +45,30 @@ struct TVSeasonCapsuleCardLabel: View {
         }
         .padding(.horizontal, isFocused ? 12 : 10)
         .padding(.vertical, isFocused ? 8 : 6)
-        .tvLiquidGlass(
-            item.isCurrent ? (isFocused ? .prominent : .accent) : .surface,
-            cornerRadius: 12,
-            isFocused: isFocused,
-            isSelected: item.isCurrent
+        .background(
+            Group {
+                if isFocused {
+                    TVLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                        variant: item.isCurrent ? .prominent : .focused,
+                        isFocused: true,
+                        isSelected: item.isCurrent
+                    )
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(item.isCurrent ? TVColors.primary.opacity(0.14) : TVColors.subtleSurfaceHigh)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(item.isCurrent ? TVColors.primary.opacity(0.65) : TVColors.borderSubtle, lineWidth: item.isCurrent ? 1.5 : 0.85)
+                        )
+                }
+            }
+        )
+        .shadow(
+            color: isFocused ? (item.isCurrent ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : .clear,
+            radius: isFocused ? 12 : 0,
+            x: 0,
+            y: isFocused ? 4 : 0
         )
         .scaleEffect(isFocused ? 1.06 : 1.0)
         .animation(TVTheme.focusSpringAnimation, value: isFocused)

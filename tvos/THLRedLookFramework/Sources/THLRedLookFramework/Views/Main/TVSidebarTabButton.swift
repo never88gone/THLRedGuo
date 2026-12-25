@@ -60,13 +60,30 @@ public struct TVSidebarTabButton: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
             .frame(minHeight: 68)
-            .tvLiquidGlass(
-                isFocused ? .prominent : (isSelected ? .accent : .surface),
-                cornerRadius: 18,
-                isFocused: isFocused,
-                isSelected: isSelected
+            .background(
+                Group {
+                    if isFocused {
+                        TVLiquidGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                            variant: .prominent,
+                            isFocused: true,
+                            isSelected: true
+                        )
+                    } else if isSelected {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(TVColors.primary.opacity(0.12))
+                    } else {
+                        Color.clear
+                    }
+                }
             )
-            .scaleEffect(isFocused ? 1.05 : 1.0)
+            .shadow(
+                color: isFocused ? TVColors.glassGlowFocused : .clear,
+                radius: isFocused ? 14 : 0,
+                x: 0,
+                y: isFocused ? 4 : 0
+            )
+            .scaleEffect(isFocused ? 1.04 : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
