@@ -23,14 +23,14 @@ class AppBottomNavigation extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      minimum: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: LiquidGlass(
         variant: LiquidGlassVariant.elevated,
-        borderRadius: 32,
-        blurSigma: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        borderRadius: 30,
+        blurSigma: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         child: SizedBox(
-          height: 58,
+          height: 54,
           child: Row(
             children: [
               for (final (index, destination) in destinations.indexed)
@@ -49,33 +49,15 @@ class AppBottomNavigation extends StatelessWidget {
                           onTap: () => onDestinationSelected(index),
                           borderRadius: BorderRadius.circular(24),
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
+                            duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOutCubic,
                             margin: const EdgeInsets.symmetric(horizontal: 2),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(24),
-                              gradient: index == selectedIndex
-                                  ? LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: isDark
-                                          ? const [
-                                              AppColors.glassAccentTop,
-                                              AppColors.glassAccentBottom,
-                                            ]
-                                          : const [
-                                              AppColors.glassAccentLightTop,
-                                              AppColors.glassAccentLightBottom,
-                                            ],
-                                    )
-                                  : null,
-                              border: index == selectedIndex
-                                  ? Border.all(
-                                      color: isDark
-                                          ? AppColors.glassRimAccentTop
-                                          : AppColors.accentBorder40,
-                                      width: 0.9,
-                                    )
+                              color: index == selectedIndex
+                                  ? (isDark
+                                        ? AppColors.glassAccentTop
+                                        : AppColors.glassAccentLightTop)
                                   : null,
                             ),
                             child: Center(
@@ -84,7 +66,7 @@ class AppBottomNavigation extends StatelessWidget {
                                 children: [
                                   IconTheme(
                                     data: IconThemeData(
-                                      size: index == selectedIndex ? 23 : 21,
+                                      size: 21,
                                       color: index == selectedIndex
                                           ? AppColors.hongguoRed
                                           : (isDark
@@ -106,7 +88,7 @@ class AppBottomNavigation extends StatelessWidget {
                                       fontSize: 10.5,
                                       height: 1.1,
                                       fontWeight: index == selectedIndex
-                                          ? FontWeight.w700
+                                          ? FontWeight.w600
                                           : FontWeight.w500,
                                       color: index == selectedIndex
                                           ? AppColors.hongguoRed

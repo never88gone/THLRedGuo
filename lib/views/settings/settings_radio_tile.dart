@@ -86,39 +86,23 @@ class _SettingsRadioTileState extends State<SettingsRadioTile> {
               margin: const EdgeInsets.only(bottom: 10),
               padding: widget.contentPadding,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: _focused || widget.selected
-                      ? (isDark
-                            ? const [
-                                AppColors.glassAccentTop,
-                                AppColors.glassAccentBottom,
-                              ]
-                            : const [
-                                AppColors.glassAccentLightTop,
-                                AppColors.glassAccentLightBottom,
-                              ])
-                      : (isDark
-                            ? const [
-                                AppColors.glassSurfaceDarkTop,
-                                AppColors.glassSurfaceDarkBottom,
-                              ]
-                            : const [
-                                AppColors.glassSurfaceLightTop,
-                                AppColors.glassSurfaceLightBottom,
-                              ]),
-                ),
-                borderRadius: BorderRadius.circular(20),
+                color: _focused || widget.selected
+                    ? (isDark
+                          ? AppColors.glassAccentTop
+                          : AppColors.glassAccentLightTop)
+                    : (isDark
+                          ? AppColors.glassSurfaceDarkTop
+                          : AppColors.glassSurfaceLightTop),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: _focused
                       ? AppColors.hongguoRed
                       : widget.selected
-                      ? AppColors.glassRimAccentTop
+                      ? AppColors.hongguoRed.withValues(alpha: 0.55)
                       : (isDark
-                            ? AppColors.glassRimDarkTop
-                            : AppColors.glassRimLightBottom),
-                  width: _focused ? 2.4 : (widget.selected ? 1.2 : 0.85),
+                            ? AppColors.white08
+                            : AppColors.black10),
+                  width: _focused ? 2.2 : (widget.selected ? 1.0 : 0.5),
                 ),
               ),
               child: Row(

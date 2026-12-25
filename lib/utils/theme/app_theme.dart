@@ -128,29 +128,26 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: dark
-            ? AppColors.glassCapsuleDarkTop
-            : AppColors.glassCapsuleLightTop,
+            ? AppColors.glassSurfaceDarkTop
+            : AppColors.glassSurfaceLightTop,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 14,
+          horizontal: 18,
+          vertical: 13,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: BorderSide(
-            color: dark ? AppColors.glassRimDarkMid : AppColors.glassRimLightBottom,
-            width: 0.9,
-          ),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
           borderSide: BorderSide(
-            color: dark ? AppColors.glassRimDarkMid : AppColors.glassRimLightBottom,
-            width: 0.9,
+            color: dark ? AppColors.white08 : AppColors.black10,
+            width: 0.5,
           ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(24),
-          borderSide: BorderSide(color: accent, width: 1.4),
+          borderSide: BorderSide(color: accent, width: 1.2),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -166,12 +163,12 @@ abstract final class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           elevation: 0,
           backgroundColor: dark
-              ? AppColors.glassCapsuleDarkTop
-              : AppColors.glassCapsuleLightTop,
+              ? AppColors.glassSurfaceDarkTop
+              : AppColors.glassSurfaceLightTop,
           foregroundColor: scheme.onSurface,
           side: BorderSide(
-            color: dark ? AppColors.glassRimDarkTop : AppColors.glassRimLightBottom,
-            width: 0.9,
+            color: dark ? AppColors.white10 : AppColors.black10,
+            width: 0.6,
           ),
         ),
       ),
@@ -179,12 +176,10 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          backgroundColor: dark
-              ? AppColors.white06
-              : AppColors.white40,
+          backgroundColor: AppColors.transparent,
           side: BorderSide(
-            color: dark ? AppColors.glassRimDarkTop : AppColors.glassRimLightBottom,
-            width: 0.9,
+            color: dark ? AppColors.white15 : AppColors.black12,
+            width: 0.8,
           ),
         ),
       ),
@@ -195,12 +190,10 @@ abstract final class AppTheme {
         surfaceTintColor: AppColors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(
-            color: dark
-                ? AppColors.glassRimDarkTop
-                : AppColors.glassRimLightBottom,
-            width: 0.9,
+            color: dark ? AppColors.white08 : AppColors.black10,
+            width: 0.5,
           ),
         ),
       ),
@@ -222,12 +215,10 @@ abstract final class AppTheme {
         surfaceTintColor: AppColors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(24),
           side: BorderSide(
-            color: dark
-                ? AppColors.glassRimDarkTop
-                : AppColors.glassRimLightTop,
-            width: 1.0,
+            color: dark ? AppColors.white12 : AppColors.black10,
+            width: 0.6,
           ),
         ),
       ),
@@ -238,12 +229,10 @@ abstract final class AppTheme {
         surfaceTintColor: AppColors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(
-            color: dark
-                ? AppColors.glassRimDarkTop
-                : AppColors.glassRimLightBottom,
-            width: 0.9,
+            color: dark ? AppColors.white12 : AppColors.black10,
+            width: 0.6,
           ),
         ),
       ),

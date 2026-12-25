@@ -43,13 +43,14 @@ class PlayerTopBarView extends StatelessWidget {
           ? LiquidGlassVariant.accent
           : LiquidGlassVariant.overlay,
       borderRadius: 999,
-      blurSigma: 18,
+      blurSigma: 14,
+      showShadow: false,
       tintColor: highlighted ? AppColors.hongguoRed : null,
-      borderColor: highlighted ? AppColors.glassRimAccentTop : null,
+      borderColor: highlighted ? AppColors.transparent : null,
       child: IconButton(
         key: key,
         tooltip: tooltip,
-        constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
         padding: EdgeInsets.zero,
         onPressed: onPressed,
         icon: Icon(icon, color: AppColors.white, size: 20),

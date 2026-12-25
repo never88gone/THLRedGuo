@@ -17,7 +17,7 @@ class LiquidGlass extends StatelessWidget {
     this.margin,
     this.blurSigma,
     this.enableBlur = true,
-    this.showGloss = true,
+    this.showGloss = false,
     this.showShadow = true,
     this.borderWidth,
     this.borderColor,
@@ -61,11 +61,11 @@ class LiquidGlass extends StatelessWidget {
     final effectiveBorderWidth =
         borderWidth ??
         switch (variant) {
-          LiquidGlassVariant.elevated => 1.0,
-          LiquidGlassVariant.capsule => 1.0,
-          LiquidGlassVariant.overlay => 0.9,
-          LiquidGlassVariant.accent => 1.1,
-          LiquidGlassVariant.surface => 0.85,
+          LiquidGlassVariant.elevated => 0.7,
+          LiquidGlassVariant.capsule => 0.65,
+          LiquidGlassVariant.overlay => 0.65,
+          LiquidGlassVariant.accent => 0.7,
+          LiquidGlassVariant.surface => 0.6,
         };
 
     final fillGradient = _fillGradient(isDark);
@@ -198,43 +198,29 @@ class LiquidGlass extends StatelessWidget {
     LiquidGlassVariant.elevated => [
       BoxShadow(
         color: isDark ? AppColors.glassShadowDark : AppColors.glassShadowLight,
-        blurRadius: isDark ? 28 : 22,
-        spreadRadius: -2,
-        offset: const Offset(0, 10),
+        blurRadius: isDark ? 20 : 18,
+        spreadRadius: -4,
+        offset: const Offset(0, 8),
       ),
     ],
     LiquidGlassVariant.capsule => [
       BoxShadow(
         color: isDark ? AppColors.glassShadowDark : AppColors.glassShadowLight,
-        blurRadius: isDark ? 20 : 14,
-        spreadRadius: -2,
-        offset: const Offset(0, 6),
-      ),
-    ],
-    LiquidGlassVariant.accent => const [
-      BoxShadow(
-        color: AppColors.shadowPillGlow,
-        blurRadius: 14,
-        spreadRadius: -2,
-        offset: Offset(0, 4),
-      ),
-    ],
-    LiquidGlassVariant.overlay => const [
-      BoxShadow(
-        color: AppColors.black38,
-        blurRadius: 20,
-        spreadRadius: -2,
-        offset: Offset(0, 6),
-      ),
-    ],
-    LiquidGlassVariant.surface => [
-      BoxShadow(
-        color: isDark ? AppColors.black30 : AppColors.glassShadowLight,
-        blurRadius: isDark ? 16 : 12,
-        spreadRadius: -2,
+        blurRadius: isDark ? 14 : 12,
+        spreadRadius: -4,
         offset: const Offset(0, 4),
       ),
     ],
+    LiquidGlassVariant.accent => const [],
+    LiquidGlassVariant.overlay => const [
+      BoxShadow(
+        color: AppColors.black25,
+        blurRadius: 16,
+        spreadRadius: -4,
+        offset: Offset(0, 4),
+      ),
+    ],
+    LiquidGlassVariant.surface => const [],
   };
 }
 
@@ -306,58 +292,13 @@ class LiquidGlassAmbientBackdrop extends StatelessWidget {
     final baseColor = isDark
         ? AppColors.glassAmbientBaseDark
         : AppColors.glassAmbientBaseLight;
-    final warmColor = isDark
-        ? AppColors.glassAmbientWarmDark
-        : AppColors.glassAmbientWarmLight;
-    final coolColor = isDark
-        ? AppColors.glassAmbientCoolDark
-        : AppColors.glassAmbientCoolLight;
-    final softColor = isDark
-        ? AppColors.glassAmbientSoftDark
-        : AppColors.glassAmbientSoftLight;
 
     return Stack(
       fit: StackFit.passthrough,
       children: [
         Positioned.fill(
           child: IgnorePointer(
-            child: RepaintBoundary(
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: baseColor),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(0.88, -0.82),
-                          radius: 0.95,
-                          colors: [warmColor, AppColors.transparent],
-                        ),
-                      ),
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(-0.85, 0.65),
-                          radius: 1.05,
-                          colors: [coolColor, AppColors.transparent],
-                        ),
-                      ),
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(-0.2, -0.65),
-                          radius: 0.8,
-                          colors: [softColor, AppColors.transparent],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: ColoredBox(color: baseColor),
           ),
         ),
         child,

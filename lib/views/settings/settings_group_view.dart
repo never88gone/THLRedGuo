@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
-import 'package:THLRedLook/views/common/liquid_glass.dart';
 
 class SettingsGroupCard extends StatelessWidget {
   const SettingsGroupCard({
@@ -45,23 +44,32 @@ class SettingsGroupCard extends StatelessWidget {
               ],
             ),
           ),
-          LiquidGlass(
-            variant: LiquidGlassVariant.surface,
-            borderRadius: 22,
-            blurSigma: 18,
+          Container(
             margin: const EdgeInsets.symmetric(horizontal: 14),
             padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? AppColors.glassSurfaceDarkTop
+                  : AppColors.glassSurfaceLightTop,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isDark
+                    ? AppColors.white08
+                    : AppColors.black10,
+                width: 0.5,
+              ),
+            ),
             child: Column(
               children: [
                 for (var i = 0; i < children.length; i++) ...[
                   children[i],
                   if (i < children.length - 1)
                     Divider(
-                      height: 0.6,
-                      thickness: 0.6,
+                      height: 0.5,
+                      thickness: 0.5,
                       indent: 52,
                       endIndent: 16,
-                      color: isDark ? AppColors.white10 : AppColors.black10,
+                      color: isDark ? AppColors.white08 : AppColors.black10,
                     ),
                 ],
               ],

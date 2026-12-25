@@ -166,28 +166,10 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
       ];
     }
 
-    // 背景色与边框色彩
-    final Color bgColor;
-    final Color borderColor;
-    final double borderWidth;
-
-    if (widget.isPrimary) {
-      bgColor = _isHovered && widget.isDesktop
-          ? AppColors.playerCenterMainBgHover
-          : AppColors.playerCenterMainBg;
-      borderColor = _isHovered && widget.isDesktop
-          ? AppColors.playerCenterMainBorderHover
-          : AppColors.playerCenterMainBorder;
-      borderWidth = _isHovered && widget.isDesktop ? 1.2 : 1.0;
-    } else {
-      bgColor = _isHovered && widget.isDesktop
-          ? AppColors.playerCenterSkipBgHover
-          : AppColors.playerCenterSkipBg;
-      borderColor = _isHovered && widget.isDesktop
-          ? AppColors.playerCenterSkipBorderHover
-          : AppColors.playerCenterSkipBorder;
-      borderWidth = _isHovered && widget.isDesktop ? 1.0 : 0.8;
-    }
+    // 背景色
+    final Color bgColor = _isHovered && widget.isDesktop
+        ? AppColors.playerCenterSkipBgHover
+        : AppColors.playerCenterSkipBg;
 
     final television = AppLayout.isTelevision(context);
     final lightweight =
@@ -198,23 +180,13 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
       width: widget.size,
       height: widget.size,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: widget.isPrimary
-              ? [
-                  AppColors.glassOverlayTop.withValues(alpha: 0.85),
-                  AppColors.glassOverlayBottom.withValues(alpha: 0.72),
-                ]
-              : [
-                  bgColor.withValues(alpha: lightweight ? 0.78 : 0.68),
-                  AppColors.glassOverlayBottom,
-                ],
-        ),
+        color: widget.isPrimary
+            ? AppColors.glassOverlayTop
+            : bgColor.withValues(alpha: lightweight ? 0.65 : 0.5),
         shape: BoxShape.circle,
         border: Border.all(
-          color: widget.isPrimary ? AppColors.glassRimOverlayTop : borderColor,
-          width: widget.isPrimary ? 1.2 : borderWidth,
+          color: AppColors.whiteWithAlpha(widget.isPrimary ? 0.16 : 0.10),
+          width: 0.7,
         ),
       ),
       alignment: Alignment.center,

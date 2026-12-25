@@ -89,7 +89,8 @@ class HomeAppBarView extends StatelessWidget implements PreferredSizeWidget {
                 child: LiquidGlass(
                   variant: LiquidGlassVariant.capsule,
                   borderRadius: 999,
-                  blurSigma: 20,
+                  blurSigma: 16,
+                  showShadow: false,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
