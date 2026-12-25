@@ -119,11 +119,11 @@ export struct SettingsPage {
         { text: '跟随系统深浅色', color: AppColors.textPrimary },
         { text: '红果品牌红主题', color: AppColors.hongguoRed }
       ]
-    }, (err, data) => {
+    }, async (err, data) => {
       if (!err) {
         const themes = [THEME_LIGHT, THEME_DARK, THEME_SYSTEM, THEME_BRAND];
         const chosen = themes[data.index] || THEME_DARK;
-        this.updateTextPref('themeMode', chosen);
+        await this.updateTextPref('themeMode', chosen);
         AppTheme.apply(chosen, true);
         promptAction.showToast({ message: `主题已应用: ${chosen}` });
       }

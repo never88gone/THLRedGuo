@@ -853,6 +853,7 @@ struct PlayerPage {
           })
           .width(this.getSurfaceWidth())
           .height(this.getSurfaceHeight())
+          .visibility(this.isAudioOnly ? Visibility.Hidden : Visibility.Visible)
           .opacity(this.isAudioOnly ? 0 : 1)
           .backgroundColor(AppColors.transparent)
 
@@ -983,34 +984,41 @@ struct PlayerPage {
         }
 
         if (this.isAudioOnly) {
-          Column({ space: 10 }) {
-            Text('🎧 后台听剧模式运行中')
-              .fontSize(14)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(AppColors.white)
+          Column() {
+            Column({ space: 10 }) {
+              Text('🎧 后台听剧模式运行中')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(AppColors.textPrimary)
 
-            Text(`${this.dramaTitle} · 第 ${this.currentEpisodeIndex} 集`)
-              .fontSize(12)
-              .fontColor(AppColors.textSecondary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(`${this.dramaTitle} · 第 ${this.currentEpisodeIndex} 集`)
+                .fontSize(12)
+                .fontColor(AppColors.textSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-            Button('恢复视频画面')
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(AppColors.white)
-              .backgroundColor(AppColors.hongguoRed)
-              .height(34)
-              .padding({ left: 18, right: 18 })
-              .borderRadius(17)
-              .onClick(() => {
-                this.isAudioOnly = false;
-                this.resetControlsTimer();
-              })
+              Button('恢复视频画面')
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(AppColors.white)
+                .backgroundColor(AppColors.hongguoRed)
+                .height(34)
+                .padding({ left: 18, right: 18 })
+                .borderRadius(17)
+                .onClick(() => {
+                  this.isAudioOnly = false;
+                  this.resetControlsTimer();
+                })
+            }
+            .padding(20)
+            .backgroundColor(AppColors.bgCard)
+            .border({ width: 1, color: AppColors.whiteAlpha12 })
+            .borderRadius(16)
           }
-          .padding(16)
-          .backgroundColor(AppColors.maskDark65)
-          .borderRadius(16)
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(AppColors.black)
           .zIndex(5)
         }
 

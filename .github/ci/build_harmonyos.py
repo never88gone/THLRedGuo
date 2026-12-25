@@ -357,7 +357,8 @@ def main():
                 if not target_hap:
                     raise SystemExit("错误：未在构建输出目录找到生成的 .hap 文件！")
 
-                hap_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-signed.hap'
+                hap_suffix = 'signed' if is_signed else 'unsigned'
+                hap_dest = output_dir / f'{variant.slug}-1.0.0-harmonyos-{hap_suffix}.hap'
                 export_artifact(target_hap, hap_dest, checksums, f"HAP ({'已签名' if is_signed else '未签名'})")
 
             if options.format in ('app', 'both'):

@@ -435,7 +435,7 @@ export struct AccountPage {
               Text(tab.label)
                 .fontSize(this.currentTab === tab.index ? 12.5 : 12)
                 .fontWeight(this.currentTab === tab.index ? FontWeight.Bold : FontWeight.Normal)
-                .fontColor(this.currentTab === tab.index ? AppColors.white : AppColors.textSecondary)
+                .fontColor(this.currentTab === tab.index ? AppColors.hongguoRed : AppColors.textSecondary)
                 .padding({ left: 12, right: 12, top: 5, bottom: 5 })
             }
             .backgroundColor(this.currentTab === tab.index ? AppColors.hongguoRedAlpha20 : AppColors.transparent)

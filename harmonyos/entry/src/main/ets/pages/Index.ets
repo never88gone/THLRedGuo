@@ -202,6 +202,7 @@ struct Index {
           }
           .barHeight(this.isWideRail() ? 0 : 66)
           .barBackgroundColor(this.themeVersion >= 0 ? AppColors.bottomNavBg : AppColors.bottomNavBg)
+          .scrollable(false)
           .animationDuration(200)
           .onChange((index: number) => {
             this.currentIndex = index;

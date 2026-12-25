@@ -175,12 +175,21 @@ jobs:
           echo "准备上传 HarmonyOS HAP 产物至 Release: $tag"
           ls -la release/
 
+          latest_hap=$(basename "$(ls release/*.hap | head -n1)")
+          if [[ "$latest_hap" == *unsigned.hap ]]; then
+            release_note="## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布
+
+> 注意：当前仓库未配置公开发布签名证书，产物 \`${latest_hap}\` 为**未签名 HAP**，侧载安装前需使用本地签名工具（如 DevEco Studio / 小白调试助手）自签名；正式签名版通过华为应用市场内部测试分发。"
+          else
+            release_note="## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布"
+          fi
+
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "更新已有 Release: $tag 资产"
             # 清理 Release 中残留的历史旧 HAP 包，确保 Release 中只保留最新的单个 HAP 包
             existing_haps=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name | endswith(".hap")) | .name' || true)
             for old_hap in $existing_haps; do
-              if [ "$old_hap" != "THLRedLook-1.0.0-harmonyos-signed.hap" ]; then
+              if [ "$old_hap" != "$latest_hap" ]; then
                 echo "清理旧 HAP 包: $old_hap"
                 gh release delete-asset "$tag" "$old_hap" -y || true
               fi
@@ -190,6 +199,6 @@ jobs:
             echo "创建新 Release: $tag (Target: ${{ github.sha }})"
             gh release create "$tag" release/* \
               --title "糖葫芦Haw v${base_version}" \
-              --notes "## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布" \
+              --notes "$release_note" \
               --target "${{ github.sha }}"
           fi

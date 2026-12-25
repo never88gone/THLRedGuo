@@ -41,6 +41,8 @@ export struct VideoFeedPage {
   @State danmakuAreaRatio: number = 0.55;
   @State verticalEpisodeSwipe: boolean = true;
   @State danmakuItems: DanmakuItem[] = [];
+  @State viewportWidthVp: number = 390;
+  @State viewportHeightVp: number = 780;
 
   private swiperController: SwiperController = new SwiperController();
   private playerController: PlayerController = new PlayerController();
@@ -377,6 +379,20 @@ export struct VideoFeedPage {
     });
   }
 
+  private getSurfaceWidth(ratio: number): number {
+    const vw = this.viewportWidthVp > 0 ? this.viewportWidthVp : 390;
+    const vh = this.viewportHeightVp > 0 ? this.viewportHeightVp : 780;
+    const r = ratio > 0 ? ratio : 9 / 16;
+    return vw / vh > r ? vh * r : vw;
+  }
+
+  private getSurfaceHeight(ratio: number): number {
+    const vw = this.viewportWidthVp > 0 ? this.viewportWidthVp : 390;
+    const vh = this.viewportHeightVp > 0 ? this.viewportHeightVp : 780;
+    const r = ratio > 0 ? ratio : 9 / 16;
+    return vw / vh > r ? vh : vw / r;
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.isLoading && this.feedItems.length === 0) {
@@ -407,8 +423,8 @@ export struct VideoFeedPage {
                         this.playItemAtIndex(this.currentIndex);
                       }
                     })
-                    .aspectRatio(this.videoRatio > 0 ? this.videoRatio : 9 / 16)
-                    .width('100%')
+                    .width(this.getSurfaceWidth(this.videoRatio > 0 ? this.videoRatio : 9 / 16))
+                    .height(this.getSurfaceHeight(this.videoRatio > 0 ? this.videoRatio : 9 / 16))
                     .backgroundColor(AppColors.black)
 
                   DanmakuOverlayView({
@@ -430,8 +446,8 @@ export struct VideoFeedPage {
               } else {
                 Stack({ alignContent: Alignment.Center }) {
                   Image(drama.coverUrl)
-                    .aspectRatio(9 / 16)
-                    .width('100%')
+                    .width(this.getSurfaceWidth(9 / 16))
+                    .height(this.getSurfaceHeight(9 / 16))
                     .objectFit(ImageFit.Contain)
                 }
                 .width('100%')
@@ -675,5 +691,13 @@ export struct VideoFeedPage {
     .width('100%')
     .height('100%')
     .backgroundColor(AppColors.black)
+    .onAreaChange((_oldVal: Area, newVal: Area) => {
+      const w = Number(newVal.width || 0);
+      const h = Number(newVal.height || 0);
+      if (w > 0 && h > 0) {
+        this.viewportWidthVp = w;
+        this.viewportHeightVp = h;
+      }
+    })
   }
 }
