@@ -155,7 +155,6 @@ public final class SourceDiagnosticsExporter {
         lines.append("· 数据源名称: hongguo (官方内置规范源)")
         lines.append("· 源指纹 SHA256: \(sourceHash)")
         lines.append("· 数据源版本: \(sourceRevision)")
-        lines.append("· 签名方式: JS 内置签名 v04.10.03")
         lines.append("· 运行源状态: \(runtimeStatus)")
         lines.append(contentsOf: runtimeLines.map { "  - " + $0 })
         lines.append("· 系统地区: \(Locale.current.identifier) · 时区: \(TimeZone.current.identifier)")

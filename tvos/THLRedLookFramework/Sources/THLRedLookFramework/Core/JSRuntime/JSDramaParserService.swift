@@ -27,6 +27,17 @@ final class JSDramaParserService {
         return "spider.\(method).apply(spider, \(String(decoding: data, as: UTF8.self)))"
     }
 
+    func normalizeSeriesId(dramaDict: [String: Any], dramaId: String, sourceId: String) -> String {
+        let explicit = (dramaDict["sourceId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let raw = explicit.isEmpty ? dramaId.trimmingCharacters(in: .whitespacesAndNewlines) : explicit
+        let lastSegment = (raw.contains(":") ? (raw.components(separatedBy: ":").last ?? raw) : raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = sourceId.trimmingCharacters(in: .whitespacesAndNewlines) + "_"
+        if !sourceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && lastSegment.hasPrefix(prefix) {
+            return String(lastSegment.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return lastSegment
+    }
+
     func mapVodToDrama(vod: [String: Any], sourceId: String) -> [String: Any] {
         let vid = vod["vod_id"] as? String ?? "\(vod["id"] ?? UUID().uuidString)"
         let title = (vod["vod_name"] as? String) ?? (vod["title"] as? String) ?? "短剧 \(vid)"
@@ -237,19 +248,56 @@ final class JSDramaParserService {
         targetSrc: String,
         dramaDict: [String: Any],
         dramaId: String,
+        httpTrace: HttpTraceHolder? = nil,
         evalAsync: (JSContext, String) async -> [String: Any]?
     ) async throws -> [String: Any] {
-        let rawSourceId = (dramaDict["sourceId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let cleanCandidate = rawSourceId.isEmpty ? dramaId : rawSourceId
-        let cleanId = cleanCandidate.contains(":") ? (cleanCandidate.components(separatedBy: ":").last ?? cleanCandidate) : cleanCandidate
+        let cleanId = normalizeSeriesId(dramaDict: dramaDict, dramaId: dramaId, sourceId: targetSrc)
         let scriptExpr = try spiderExpression("detail", [cleanId])
         let evaluated = await evalAsync(ctx, scriptExpr)
         guard let res = evaluated, res["ok"] as? Bool == true else {
             let errMsg = evaluated?["error"] as? String ?? "详情解析无响应或异常"
-            let errCat = DiagnosticCategory(rawValue: evaluated?["category"] as? String ?? "") ?? (errMsg.contains("网络") ? .dnsError : .jsError)
-            let advice = SourceDiagnostics.advice(SourceDiagnosticEntry(context: diagnosticContext, stage: "详情解析", category: errCat, errorDetail: errMsg))
-            diagnostics.add(SourceDiagnosticEntry(context: diagnosticContext, stage: "详情解析", errorCode: errCat.tag, category: errCat, errorDetail: errMsg, suggestion: advice))
-            throw NSError(domain: "CatPawOpen", code: -1, userInfo: [NSLocalizedDescriptionKey: "【\(errCat.tag)】\(errMsg)"])
+            let rawCode = SourceDiagnostics.safeCode(evaluated?["code"])
+            let rawCat = evaluated?["category"] as? String ?? ""
+            let errCat: DiagnosticCategory
+            if rawCode.hasPrefix("LOCAL_PROFILE_") || rawCode == "SOURCE_CONFIGURATION_MISSING" || rawCode == "SOURCE_INIT_FAILED" {
+                errCat = .configuration
+            } else if let parsedCat = DiagnosticCategory(rawValue: rawCat), rawCat != "js_error" {
+                errCat = parsedCat
+            } else if ["DETAIL_REJECTED", "BUSINESS_REJECTED", "SECURITY_BLOCKED"].contains(rawCode) {
+                errCat = .businessRejected
+            } else if ["EMPTY_RESPONSE", "RESPONSE_NOT_UTF8", "INVALID_RESPONSE", "MISSING_EPISODE"].contains(rawCode) {
+                errCat = .invalidResponse
+            } else if rawCode.hasPrefix("TIMEOUT") || rawCode == "ETIMEDOUT" {
+                errCat = .networkTimeout
+            } else if rawCode.hasPrefix("DNS") || errMsg.contains("网络") || errMsg.contains("DNS") {
+                errCat = .dnsError
+            } else if rawCode.hasPrefix("HTTP_") {
+                errCat = .httpError
+            } else {
+                errCat = .jsError
+            }
+            let advice = SourceDiagnostics.advice(SourceDiagnosticEntry(context: diagnosticContext, stage: "详情解析", errorCode: rawCode, category: errCat, errorDetail: errMsg))
+            let trace = httpTrace?.snapshot
+            diagnostics.add(SourceDiagnosticEntry(
+                context: diagnosticContext,
+                stage: "详情解析",
+                host: URL(string: trace?.url ?? "")?.host ?? "",
+                url: trace?.url ?? "",
+                method: trace?.method ?? "GET",
+                logId: trace?.logId ?? "",
+                status: trace?.status ?? 0,
+                errorCode: rawCode.isEmpty ? errCat.tag : rawCode,
+                category: errCat,
+                errorDetail: errMsg,
+                suggestion: advice,
+                responseSnippet: trace?.snippet ?? ""
+            ))
+            throw NSError(domain: "CatPawOpen", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "【\(errCat.tag)】\(errMsg)",
+                "diagnosticCode": rawCode.isEmpty ? errCat.tag : rawCode,
+                "diagnosticCategory": errCat.rawValue,
+                "diagnosticAdvice": advice
+            ])
         }
 
         var freshDrama = dramaDict

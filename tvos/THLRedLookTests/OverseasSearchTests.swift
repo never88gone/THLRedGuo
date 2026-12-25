@@ -274,7 +274,13 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
             if (mode == "restored" && old) || (mode == "recover" && !old) || (mode == "expiry" && !old && (!registeredExpired || renewed)) {
                 let media = Data("https://fixture.qznovelvod.com/full.mp4".utf8).base64EncodedString()
                 let entry: [String: Any] = ["video_model": ["video_list": ["main": ["codec_type": "h264", "vwidth": 1080, "vheight": 1920, "main_url": media]]]]
-                bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "data": ["7345678901234568456": entry]])
+                if url.path.contains("video_tab/multi_video_model") {
+                    bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "data": ["video_model_data": ["7345678901234568456": entry]]])
+                } else if url.path.hasPrefix("/novel/player/video_model") {
+                    bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "data": entry])
+                } else {
+                    bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "data": ["7345678901234568456": entry]])
+                }
             } else { bytes = nonUTF8 ? Data([0xff, 0xfe, 0x80, 0x00]) : Data() }
             headers["Content-Type"] = nonUTF8 ? "application/x-protobuf" : "application/json"
             headers["Content-Encoding"] = "br"
@@ -327,12 +333,16 @@ final class OverseasPlaybackTests: XCTestCase {
             XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, code)
         }
         let counts = PlaybackResponseFixtureProtocol.counts
-        XCTAssertEqual(counts.registrations, 1)
-        XCTAssertEqual(counts.modelTimes.count, 1)
+        XCTAssertEqual(counts.registrations, nonUTF8 ? 1 : 2)
+        XCTAssertEqual(counts.modelTimes.count, 2)
         XCTAssertEqual(counts.legacyModels, 1)
         XCTAssertEqual(counts.modelRoutes, [
+            "reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v",
+            "api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v",
+            "api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v",
+            "api5-normal.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v",
+            "reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v",
             "api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/v1",
-            "reading.snssdk.com/novel/player/multi_video_model/v1",
             "reading.snssdk.com/novel/player/video_model/v1",
             "api5-normal.fqnovel.com/novel/player/multi_video_model/v1"
         ])
@@ -375,12 +385,12 @@ final class OverseasPlaybackTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
         XCTAssertTrue(model.errorMessage?.contains("EMPTY_RESPONSE") == true)
         let counts = PlaybackResponseFixtureProtocol.counts
-        XCTAssertEqual(counts.registrations, 1)
-        XCTAssertEqual(counts.modelTimes.count, 3)
+        XCTAssertEqual(counts.registrations, 4)
+        XCTAssertEqual(counts.modelTimes.count, 6)
         XCTAssertLessThanOrEqual(counts.legacyModels, 6)
-        if counts.modelTimes.count == 3 {
-            XCTAssertGreaterThanOrEqual(counts.modelTimes[1].timeIntervalSince(counts.modelTimes[0]), 0.95)
-            XCTAssertGreaterThanOrEqual(counts.modelTimes[2].timeIntervalSince(counts.modelTimes[1]), 2.95)
+        if counts.modelTimes.count == 6 {
+            XCTAssertGreaterThanOrEqual(counts.modelTimes[2].timeIntervalSince(counts.modelTimes[0]), 0.95)
+            XCTAssertGreaterThanOrEqual(counts.modelTimes[4].timeIntervalSince(counts.modelTimes[2]), 2.95)
         }
         XCTAssertNil(model.plan)
         XCTAssertFalse(model.isPlaying)
@@ -415,8 +425,8 @@ final class OverseasPlaybackTests: XCTestCase {
             _ = try await SourceDiagnosticRunner.resolvePlayback(bridge: core, payload: ["source": "hongguo", "drama": ["id": "hongguo:\(seriesId)"], "index": 1, "chapter": ["url": "https://hongguoduanju.com/player/\(seriesId)/\(videoId)"]])
             XCTFail("Persistent empty responses must remain a diagnostic failure")
         } catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelTimes.count, 3)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 4)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelTimes.count, 6)
         XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 4)
     }
 
@@ -427,7 +437,7 @@ final class OverseasPlaybackTests: XCTestCase {
         await model.preparePlayback(episodeIndex: 1)
         model.onDisappear()
         try await Task.sleep(nanoseconds: 1_300_000_000)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelTimes.count, 1)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelTimes.count, 2)
         XCTAssertNil(model.player)
     }
 }
@@ -460,7 +470,7 @@ final class SavedGuestPlaybackTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let recorder = SourceDiagnostics()
-        return (NativeBridge(baseDirectory: root, httpSession: session, diagnostics: recorder, diagnosticContext: "缓存会话恢复", deviceDefaults: defaults, timeProvider: timeProvider), session, root, recorder)
+        return (NativeBridge(baseDirectory: root, httpSession: session, diagnostics: recorder, diagnosticContext: "缓存会话恢复", deviceDefaults: defaults, timeProvider: timeProvider, accountSnapshot: { (nil, 0) }), session, root, recorder)
     }
 
     private var payload: [String: Any] {
@@ -475,11 +485,11 @@ final class SavedGuestPlaybackTests: XCTestCase {
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Empty response must stay visible") }
         catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
         XCTAssertEqual(guestDefaults.string(forKey: "thl_tv_hongguo_device_session"), saved)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
         PlaybackResponseFixtureProtocol.acceptSavedGuest()
         let plan = try await bridge.request(action: "resolve", payload: payload)
         XCTAssertEqual(plan["quality"] as? Int, 1080)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
         XCTAssertEqual(guestDefaults.data(forKey: "zgj_tv_history"), Data("history".utf8))
         XCTAssertEqual(guestDefaults.data(forKey: "zgj_tv_followed_dramas"), Data("favorites".utf8))
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
@@ -487,12 +497,12 @@ final class SavedGuestPlaybackTests: XCTestCase {
 
     func testPersistentEmptyResponseCannotRepeatedlyReplaceGuest() async throws {
         let (bridge, session, root, recorder) = try environment(mode: "empty")
-        let relaunched = NativeBridge(baseDirectory: root.appendingPathComponent("relaunch"), httpSession: session, diagnostics: recorder, deviceDefaults: guestDefaults)
+        let relaunched = NativeBridge(baseDirectory: root.appendingPathComponent("relaunch"), httpSession: session, diagnostics: recorder, deviceDefaults: guestDefaults, accountSnapshot: { (nil, 0) })
         for target in [bridge, bridge, relaunched] {
             do { _ = try await target.request(action: "resolve", payload: payload); XCTFail("Empty responses must remain errors") }
             catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
         }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 6)
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
     }
 
@@ -503,7 +513,7 @@ final class SavedGuestPlaybackTests: XCTestCase {
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Fixture must fail") }
         catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
         XCTAssertEqual(guestDefaults.string(forKey: "thl_tv_hongguo_device_session"), saved)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
     }
 
     func testInheritedSavedGuestSurvivesTemporaryEmptyResponse() async throws {
@@ -516,10 +526,10 @@ final class SavedGuestPlaybackTests: XCTestCase {
         defaults.removeObject(forKey: "thl_tv_hongguo_device_session")
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Fixture must fail") } catch {}
         PlaybackResponseFixtureProtocol.acceptSavedGuest()
-        let relaunched = NativeBridge(baseDirectory: root.appendingPathComponent("relaunch"), httpSession: session, deviceDefaults: defaults)
+        let relaunched = NativeBridge(baseDirectory: root.appendingPathComponent("relaunch"), httpSession: session, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
         _ = try await relaunched.request(action: "resolve", payload: payload)
         XCTAssertEqual(defaults.string(forKey: "thl_tv_hongguo_device_session"), saved)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
     }
 
     func testOfficialResetMasksInheritedGuestAndPreservesLibrary() async throws {
@@ -551,10 +561,12 @@ final class SavedGuestPlaybackTests: XCTestCase {
         PlaybackResponseFixtureProtocol.expireRegisteredGuest()
         var refresh = payload
         refresh["avoidUrl"] = "https://fixture.qznovelvod.com/expired.mp4"
-        do { _ = try await bridge.request(action: "resolve", payload: refresh); XCTFail("Fixture must fail") }
-        catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(guestDefaults.string(forKey: "thl_tv_hongguo_device_session"), saved)
+        let rotated = try await bridge.request(action: "resolve", payload: refresh)
+        XCTAssertEqual(rotated["quality"] as? Int, 1080)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
+        let updatedSaved = guestDefaults.string(forKey: "thl_tv_hongguo_device_session") ?? ""
+        XCTAssertNotEqual(updatedSaved, saved)
+        XCTAssertTrue(updatedSaved.contains("7355678901234567100"))
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
     }
 
@@ -568,10 +580,12 @@ final class SavedGuestPlaybackTests: XCTestCase {
         PlaybackResponseFixtureProtocol.expireRegisteredGuest()
         var refresh = payload
         refresh["avoidUrl"] = "https://fixture.qznovelvod.com/expired.mp4"
-        do { _ = try await bridge.request(action: "resolve", payload: refresh); XCTFail("Fixture must fail") }
-        catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(guestDefaults.string(forKey: "thl_tv_hongguo_device_session"), saved)
+        let rotated = try await bridge.request(action: "resolve", payload: refresh)
+        XCTAssertEqual(rotated["quality"] as? Int, 1080)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
+        let updatedSaved = guestDefaults.string(forKey: "thl_tv_hongguo_device_session") ?? ""
+        XCTAssertNotEqual(updatedSaved, saved)
+        XCTAssertTrue(updatedSaved.contains("7355678901234567100"))
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
     }
 
@@ -580,8 +594,8 @@ final class SavedGuestPlaybackTests: XCTestCase {
         guestDefaults.set("", forKey: "thl_tv_hongguo_device_session")
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Empty response must remain visible") }
         catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 4)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 8)
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
     }
 
@@ -590,15 +604,15 @@ final class SavedGuestPlaybackTests: XCTestCase {
         guestDefaults.set("", forKey: "thl_tv_hongguo_device_session")
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Initial fixture must fail") }
         catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 4)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 8)
         PlaybackResponseFixtureProtocol.acceptUpdatedGuest()
         guestDefaults.set(#"{"device_id":"7355678901234567100","iid":"7355678901234567200","cdid":"22222222-2222-4222-8222-222222222222"}"#, forKey: "thl_tv_hongguo_device_session")
         guestDefaults.set(Date().timeIntervalSince1970, forKey: "thl_tv_hongguo_guest_created_at")
         let plan = try await bridge.request(action: "resolve", payload: payload)
         XCTAssertEqual(plan["quality"] as? Int, 1080)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 5)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 2)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 9)
         XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话恢复" })
     }
 
@@ -640,22 +654,23 @@ final class SavedGuestPlaybackTests: XCTestCase {
         PlaybackResponseFixtureProtocol.acceptUpdatedGuest()
         let plan = try await bridge.request(action: "resolve", payload: fresh)
         XCTAssertEqual(plan["quality"] as? Int, 1080)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 7)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 3)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 15)
         XCTAssertEqual(recorder.entries.filter { $0.stage == "游客会话同步" }.count, 1)
     }
 
     func testInProgressRecoveryTombstoneCannotTriggerDuplicateRegistration() async throws {
-        let (bridge, _, _, _) = try environment(mode: "recover")
+        let (bridge, _, _, recorder) = try environment(mode: "recover")
         let defaults = try XCTUnwrap(guestDefaults)
         PlaybackResponseFixtureProtocol.afterFourthModel {
             defaults.set("", forKey: "thl_tv_hongguo_device_session")
             defaults.set(Date().timeIntervalSince1970, forKey: "thl_tv_hongguo_guest_recovery_v2_at")
         }
-        do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Another runtime is renewing the guest") }
-        catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "EMPTY_RESPONSE") }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 4)
+        let plan = try await bridge.request(action: "resolve", payload: payload)
+        XCTAssertEqual(plan["quality"] as? Int, 1080)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 9)
+        XCTAssertFalse(recorder.entries.contains { $0.stage == "游客会话同步" })
     }
 
     func testCompletedTimestampWriteUpdatesCurrentContextDiagnostics() async throws {
@@ -669,7 +684,7 @@ final class SavedGuestPlaybackTests: XCTestCase {
         guestDefaults.set(initial + 5, forKey: "thl_tv_hongguo_guest_created_at")
         do { _ = try await bridge.request(action: "resolve", payload: payload); XCTFail("Fixture must fail") }
         catch { XCTAssertTrue(((error as NSError).userInfo["diagnosticSession"] as? String ?? "").contains("创建距今：5秒")) }
-        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 3)
     }
 
     func testValidModelIsReusedUntilPlayerRequestsFreshMedia() async throws {

@@ -34,10 +34,14 @@ public actor NativeBridge {
     private let executionQueue = DispatchQueue(label: "com.never88gone.redlook.bridge.worker", qos: .userInitiated)
     #endif
 
-    public func applyLocalPlaybackProfileChange() {
-        jsContexts.removeValue(forKey: "hongguo")
+    private func resetPlaybackCounters() {
         successfulPlaybackResolves = 0
         lastSuccessfulPlaybackAt = nil
+    }
+
+    public func applyLocalPlaybackProfileChange() {
+        jsContexts.removeValue(forKey: "hongguo")
+        resetPlaybackCounters()
     }
 
     public func syncSourcesFromDisk(activeSourceId: String? = nil) async {
@@ -91,8 +95,20 @@ public actor NativeBridge {
         let baseDir = baseDirectory ?? cachesDir.appendingPathComponent("THLRedLook_Data")
         #endif
         self.sourceRegistry = JSSourceRegistry(sourcesDirURL: baseDir.appendingPathComponent("sources"))
-        self.polyfillService = JSPolyfillService(httpSession: self.httpSession, diagnostics: diagnostics, diagnosticContext: diagnosticContext, persistentDeviceSession: persistentDeviceSession, deviceDefaults: deviceDefaults, timeProvider: timeProvider, playbackProfileLoader: playbackProfileLoader, accountSnapshot: accountSnapshot)
+        self.polyfillService = JSPolyfillService(
+            httpSession: self.httpSession,
+            diagnostics: diagnostics,
+            diagnosticContext: diagnosticContext,
+            persistentDeviceSession: persistentDeviceSession,
+            deviceDefaults: deviceDefaults,
+            timeProvider: timeProvider,
+            playbackProfileLoader: playbackProfileLoader,
+            accountSnapshot: accountSnapshot
+        )
         self.dramaParser = JSDramaParserService(diagnostics: diagnostics, diagnosticContext: diagnosticContext, timeProvider: timeProvider, deviceDefaults: deviceDefaults, persistentDeviceSession: persistentDeviceSession)
+        self.polyfillService.setOnGuestSessionUpdated { [weak self] in
+            Task { await self?.resetPlaybackCounters() }
+        }
     }
 
     /// 保证核心正规初始化严格就绪
@@ -128,7 +144,7 @@ public actor NativeBridge {
     public func accountRequest(_ action: String, payload: [String: String] = [:]) async throws -> [String: Any] {
         let context = try prepareTrustedAccountContext()
         let expression = try dramaParser.spiderExpression("accountRequest", [action, payload])
-        guard let response = await evalAsync(context: context, scriptExpr: expression) else { throw HongguoAccountError.invalid }
+        guard let response = await evalAsync(context: context, scriptExpr: expression, timeoutSeconds: 25.0) else { throw HongguoAccountError.invalid }
         guard response["ok"] as? Bool == true, let result = response["data"] as? [String: Any] else {
             let detail = response["error"] as? String ?? ""
             let code = detail.contains("buildAccountRequest") ? "ACCOUNT_BUILDER_UNAVAILABLE" :
@@ -201,16 +217,33 @@ public actor NativeBridge {
         guard let context = JSContext() else { return nil }
 
         polyfillService.setupContext(context: context, sourceId: sourceId, script: script, httpTrace: httpTrace)
+        context.exception = nil
         context.evaluateScript(script)
 
-        if sourceId == "hongguo", JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script), context.exception == nil {
-            polyfillService.refreshSigningCache(context)
-        }
+        let scriptException = context.exception?.toString()
+        let isHongguoContext = (sourceId == "hongguo" || sourceId == "__official_account")
+        let hasPlayEntry = context.evaluateScript("typeof spider !== 'undefined' && typeof spider.play === 'function'")?.toBool() == true
+        let ready = scriptException == nil && (!isHongguoContext || hasPlayEntry)
+
         if sourceId == "hongguo" {
-            let ready = context.exception == nil && context.evaluateScript("typeof spider !== 'undefined' && typeof spider.play === 'function'")?.toBool() == true
             let isBundled = !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent
             diagnostics.registerSourceRuntime(context: diagnosticContext, script: script, ready: ready,
                                               importedVersion: !isBundled ? sourceRegistry.installedSources[sourceId]?["version"] as? String : nil)
+        }
+        guard ready else {
+            let detail = scriptException ?? "官方脚本缺少核心入口"
+            diagnostics.add(SourceDiagnosticEntry(
+                context: diagnosticContext,
+                stage: "数据源初始化",
+                errorCode: "SOURCE_INIT_FAILED",
+                category: .configuration,
+                errorDetail: SourceDiagnostics.redact(detail),
+                suggestion: SourceDiagnostics.advice(SourceDiagnosticEntry(context: diagnosticContext, stage: "数据源初始化", errorCode: "SOURCE_INIT_FAILED", category: .configuration))
+            ))
+            return nil
+        }
+        if sourceId == "hongguo", JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script) {
+            polyfillService.refreshSigningCache(context)
         }
         context.evaluateScript("if (typeof spider !== 'undefined' && typeof spider.init === 'function') { spider.init({}); }")
 
@@ -219,68 +252,92 @@ public actor NativeBridge {
     }
 
     /// 在 JS 运行时中异步评估 Promise 并等待结果
-    func evalAsync(context: JSContext, scriptExpr: String) async -> [String: Any]? {
+    func evalAsync(context: JSContext, scriptExpr: String, timeoutSeconds: TimeInterval = 15.0) async -> [String: Any]? {
         let expectedAccountRevision = accountSnapshot().revision
         let doneKey = "__done_\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
         let snapshotGetter = self.accountSnapshot
         let worker = executionQueue
+        let polyfill = self.polyfillService
+        let token = EvalCancellationToken()
 
-        return await withCheckedContinuation { continuation in
-            let isResumed = NSLock()
-            var resumed = false
-            func safeResume(_ value: [String: Any]?) {
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let isResumed = NSLock()
+                var resumed = false
+                var timeoutWorkItem: DispatchWorkItem?
+                func safeResume(_ value: [String: Any]?) {
+                    isResumed.lock()
+                    guard !resumed else { isResumed.unlock(); return }
+                    resumed = true
+                    timeoutWorkItem?.cancel()
+                    isResumed.unlock()
+                    worker.async {
+                        polyfill.bindCancellationToken(nil, for: context)
+                        context.setObject(nil, forKeyedSubscript: doneKey as NSString)
+                    }
+                    if expectedAccountRevision != snapshotGetter().revision {
+                        continuation.resume(returning: ["ok": false, "error": "账号已切换，请重试", "code": "CANCELLED"])
+                    } else {
+                        continuation.resume(returning: value)
+                    }
+                }
+
+                let workItem = DispatchWorkItem {
+                    token.cancel()
+                    worker.async { context.evaluateScript("globalThis.__hongguoCancelled = true;") }
+                    safeResume(["ok": false, "error": "JS 执行无响应或超时", "code": "TIMEOUT"])
+                }
                 isResumed.lock()
-                guard !resumed else { isResumed.unlock(); return }
-                resumed = true
+                timeoutWorkItem = workItem
                 isResumed.unlock()
-                worker.async { context.setObject(nil, forKeyedSubscript: doneKey as NSString) }
-                if expectedAccountRevision != snapshotGetter().revision {
-                    continuation.resume(returning: nil)
-                } else {
-                    continuation.resume(returning: value)
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeoutSeconds, execute: workItem)
+
+                executionQueue.async {
+                    if token.isCancelled || Task.isCancelled {
+                        token.cancel()
+                        safeResume(["ok": false, "error": "已取消请求", "code": "CANCELLED"])
+                        return
+                    }
+                    polyfill.bindCancellationToken(token, for: context)
+                    let onDone: @convention(block) (String) -> Void = { jsonStr in
+                        var resultData: [String: Any]? = nil
+                        if let data = jsonStr.data(using: .utf8),
+                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                            resultData = obj
+                        }
+                        safeResume(resultData)
+                    }
+                    context.setObject(onDone, forKeyedSubscript: doneKey as NSString)
+
+                    let wrapper = """
+                    globalThis.__hongguoCancelled = false;
+                    (async function() {
+                        try {
+                            var res = await (\(scriptExpr));
+                            \(doneKey)(JSON.stringify({ ok: true, data: res }));
+                        } catch (err) {
+                            var errMsg = err ? (err.message || String(err)) : "未知错误";
+                            var errStack = err && err.stack ? String(err.stack) : "";
+                            var errCat = err && err.category ? String(err.category) : "js_error";
+                            var errCode = err && err.code ? String(err.code) : "JS_EXECUTION";
+                            \(doneKey)(JSON.stringify({
+                                ok: false,
+                                error: errMsg,
+                                stack: errStack,
+                                category: errCat,
+                                code: errCode
+                            }));
+                        } finally {
+                            globalThis.__hongguoCancelled = false;
+                        }
+                    })();
+                    """
+                    context.evaluateScript(wrapper)
                 }
             }
-
-            DispatchQueue.global().asyncAfter(deadline: .now() + 15.0) {
-                safeResume(["ok": false, "error": "JS 执行无响应或超时", "code": "TIMEOUT"])
-            }
-
-            executionQueue.async {
-                let onDone: @convention(block) (String) -> Void = { jsonStr in
-                    var resultData: [String: Any]? = nil
-                    if let data = jsonStr.data(using: .utf8),
-                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                        resultData = obj
-                    }
-                    safeResume(resultData)
-                }
-                context.setObject(onDone, forKeyedSubscript: doneKey as NSString)
-
-                let wrapper = """
-                globalThis.__hongguoCancelled = false;
-                (async function() {
-                    try {
-                        var res = await (\(scriptExpr));
-                        \(doneKey)(JSON.stringify({ ok: true, data: res }));
-                    } catch (err) {
-                        var errMsg = err ? (err.message || String(err)) : "未知错误";
-                        var errStack = err && err.stack ? String(err.stack) : "";
-                        var errCat = err && err.category ? String(err.category) : "js_error";
-                        var errCode = err && err.code ? String(err.code) : "JS_EXECUTION";
-                        \(doneKey)(JSON.stringify({
-                            ok: false,
-                            error: errMsg,
-                            stack: errStack,
-                            category: errCat,
-                            code: errCode
-                        }));
-                    } finally {
-                        globalThis.__hongguoCancelled = false;
-                    }
-                })();
-                """
-                context.evaluateScript(wrapper)
-            }
+        } onCancel: {
+            token.cancel()
+            worker.async { context.evaluateScript("globalThis.__hongguoCancelled = true;") }
         }
     }
 
@@ -322,12 +379,14 @@ public actor NativeBridge {
             let script = payload["script"] as? String ?? ""
             let fileName = payload["fileName"] as? String ?? "custom.js"
             let autoSelect = (payload["autoSelect"] as? Bool) ?? true
+            let previousScripts = sourceRegistry.sourceScripts
             let active = try sourceRegistry.saveAndLoad(script: script, fileName: fileName, autoSelect: autoSelect)
-            jsContexts.removeValue(forKey: active)
             let baseId = fileName.replacingOccurrences(of: ".js", with: "")
-            jsContexts.removeValue(forKey: baseId)
-            jsContexts.removeValue(forKey: "hongguo")
-            jsContexts.removeValue(forKey: "__official_account")
+            for key in Set([active, baseId, "hongguo", "__official_account"]) {
+                if previousScripts[key] != sourceRegistry.getScript(sourceId: key) {
+                    jsContexts.removeValue(forKey: key)
+                }
+            }
             return ["ok": true, "active": active]
 
         case "jsSource.scan":
@@ -358,22 +417,34 @@ public actor NativeBridge {
 
         case "categories":
             let targetSrc = (payload["source"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sourceRegistry.activeSourceId
-            guard !targetSrc.isEmpty, let ctx = getOrCreateContext(sourceId: targetSrc) else {
+            guard !targetSrc.isEmpty else {
+                return ["items": [["id": "all", "name": "全部"]]]
+            }
+            guard let ctx = getOrCreateContext(sourceId: targetSrc) else {
+                if sourceRegistry.getScript(sourceId: targetSrc) != nil {
+                    throw SourceAPIError.sourceUnavailable("数据源初始化失败，请导出诊断报告（SOURCE_INIT_FAILED）")
+                }
                 return ["items": [["id": "all", "name": "全部"]]]
             }
             return try await dramaParser.parseCategories(ctx: ctx, targetSrc: targetSrc) { [weak self] c, expr in
                 guard let self else { return nil }
-                return await self.evalAsync(context: c, scriptExpr: expr)
+                return await self.evalAsync(context: c, scriptExpr: expr, timeoutSeconds: 40.0)
             }
 
         case "catalog":
             let targetSrc = (payload["source"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? sourceRegistry.activeSourceId
-            guard !targetSrc.isEmpty, let ctx = getOrCreateContext(sourceId: targetSrc) else {
+            guard !targetSrc.isEmpty else {
+                return ["items": [], "hasMore": false, "page": 1]
+            }
+            guard let ctx = getOrCreateContext(sourceId: targetSrc) else {
+                if sourceRegistry.getScript(sourceId: targetSrc) != nil {
+                    throw SourceAPIError.sourceUnavailable("数据源初始化失败，请导出诊断报告（SOURCE_INIT_FAILED）")
+                }
                 return ["items": [], "hasMore": false, "page": 1]
             }
             return try await dramaParser.parseCatalog(ctx: ctx, targetSrc: targetSrc, payload: payload, httpTrace: httpTrace) { [weak self] c, expr in
                 guard let self else { return nil }
-                return await self.evalAsync(context: c, scriptExpr: expr)
+                return await self.evalAsync(context: c, scriptExpr: expr, timeoutSeconds: 40.0)
             }
 
         case "search":
@@ -383,7 +454,7 @@ public actor NativeBridge {
                 return ["items": []]
             }
             let scriptExpr = try dramaParser.spiderExpression("search", [query, false, 1])
-            let res = await evalAsync(context: ctx, scriptExpr: scriptExpr)
+            let res = await evalAsync(context: ctx, scriptExpr: scriptExpr, timeoutSeconds: 30.0)
             var dramas: [[String: Any]] = []
             let list = (res?["data"] as? [String: Any])?["list"] as? [[String: Any]] ?? (res?["data"] as? [[String: Any]]) ?? []
             for vod in list { dramas.append(dramaParser.mapVodToDrama(vod: vod, sourceId: targetSrc)) }
@@ -398,11 +469,15 @@ public actor NativeBridge {
                 ?? (dramaDict["source"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? sourceRegistry.activeSourceId
             guard !targetSrc.isEmpty, let ctx = getOrCreateContext(sourceId: targetSrc) else {
-                throw NSError(domain: "CatPawOpen", code: -1, userInfo: [NSLocalizedDescriptionKey: "数据源未就绪"])
+                let isInitFailed = !targetSrc.isEmpty && sourceRegistry.getScript(sourceId: targetSrc) != nil
+                throw NSError(domain: "CatPawOpen", code: -1, userInfo: [
+                    NSLocalizedDescriptionKey: isInitFailed ? "数据源初始化失败，请导出诊断报告" : "数据源未就绪",
+                    "diagnosticCode": isInitFailed ? "SOURCE_INIT_FAILED" : "SOURCE_UNAVAILABLE"
+                ])
             }
-            return try await dramaParser.parseDetail(ctx: ctx, targetSrc: targetSrc, dramaDict: dramaDict, dramaId: dramaId) { [weak self] c, expr in
+            return try await dramaParser.parseDetail(ctx: ctx, targetSrc: targetSrc, dramaDict: dramaDict, dramaId: dramaId, httpTrace: httpTrace) { [weak self] c, expr in
                 guard let self else { return nil }
-                return await self.evalAsync(context: c, scriptExpr: expr)
+                return await self.evalAsync(context: c, scriptExpr: expr, timeoutSeconds: 40.0)
             }
 
         case "resolve":
@@ -413,10 +488,18 @@ public actor NativeBridge {
             let epIndex = payload["index"] as? Int ?? 1
             let dramaId = dramaDict["id"] as? String ?? "1"
             guard !targetSrc.isEmpty, let ctx = getOrCreateContext(sourceId: targetSrc) else {
-                throw dramaParser.playbackFailure(code: "SOURCE_UNAVAILABLE", message: "播放数据源尚未就绪", episode: epIndex, httpTrace: httpTrace, successfulPlaybackResolves: successfulPlaybackResolves, lastSuccessfulPlaybackAt: lastSuccessfulPlaybackAt)
+                let isInitFailed = !targetSrc.isEmpty && sourceRegistry.getScript(sourceId: targetSrc) != nil
+                throw dramaParser.playbackFailure(
+                    code: isInitFailed ? "SOURCE_INIT_FAILED" : "SOURCE_UNAVAILABLE",
+                    message: isInitFailed ? "数据源初始化失败，请导出诊断报告" : "播放数据源尚未就绪",
+                    episode: epIndex,
+                    httpTrace: httpTrace,
+                    successfulPlaybackResolves: successfulPlaybackResolves,
+                    lastSuccessfulPlaybackAt: lastSuccessfulPlaybackAt
+                )
             }
             let chapterDict = payload["chapter"] as? [String: Any]
-            let cleanSeriesId = (dramaDict["sourceId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (dramaId.contains(":") ? dramaId.components(separatedBy: ":").last ?? dramaId : dramaId)
+            let cleanSeriesId = dramaParser.normalizeSeriesId(dramaDict: dramaDict, dramaId: dramaId, sourceId: targetSrc)
             let rawUrl = (chapterDict?["url"] as? String) ?? "\(cleanSeriesId)_\(epIndex)"
             let flags: [[String: Any]] = [[
                 "quality": payload["quality"] as? Int ?? 0,
@@ -426,7 +509,7 @@ public actor NativeBridge {
             ]]
             let started = timeProvider()
             let scriptExpr = try dramaParser.spiderExpression("play", ["", rawUrl, flags])
-            let res = await evalAsync(context: ctx, scriptExpr: scriptExpr)
+            let res = await evalAsync(context: ctx, scriptExpr: scriptExpr, timeoutSeconds: 55.0)
             try Task.checkCancellation()
             let data = res?["data"] as? [String: Any]
             guard res?["ok"] as? Bool == true, let data, let url = data["url"] as? String, !url.isEmpty, !url.contains("example.com") else {
@@ -489,7 +572,8 @@ public actor NativeBridge {
             default: arguments = []
             }
             let expression = try dramaParser.spiderExpression(action, arguments)
-            let evaluated = await evalAsync(context: context, scriptExpr: expression)
+            let timeout: TimeInterval = (action == "feed" || action == "recommendations" || action == "rankings") ? 40.0 : 30.0
+            let evaluated = await evalAsync(context: context, scriptExpr: expression, timeoutSeconds: timeout)
             guard evaluated?["ok"] as? Bool == true, let result = evaluated?["data"] as? [String: Any] else {
                 let message = evaluated?["error"] as? String ?? "官方列表响应超时，请重试"
                 let code = SourceDiagnostics.safeCode(evaluated?["code"])
@@ -525,17 +609,23 @@ public actor NativeBridge {
     }
 
     private func tryGuestSyncRetry(targetSrc: String, code: String, payload: [String: Any], started: TimeInterval) async throws -> [String: Any]? {
-        guard targetSrc == "hongguo", persistentDeviceSession, code == "EMPTY_RESPONSE",
-              payload["guestSynchronizationAttempted"] as? Bool != true, !httpTrace.guestSnapshot.json.isEmpty else { return nil }
+        guard targetSrc == "hongguo", persistentDeviceSession,
+              accountSnapshot().record?.hasSession != true,
+              code == "EMPTY_RESPONSE",
+              payload["guestSynchronizationAttempted"] as? Bool != true,
+              !httpTrace.guestSnapshot.json.isEmpty else { return nil }
         let startDate = Date(timeIntervalSince1970: started)
         let failures = diagnostics.entries.filter { $0.context == diagnosticContext && $0.stage == "播放解析" && $0.at >= startDate }
-        guard failures.count == 4 else { return nil }
+        guard !failures.isEmpty else { return nil }
         let allEmpty = failures.allSatisfy { $0.status == 200 && $0.bodyBytes == 0 && $0.errorCode == "EMPTY_RESPONSE" }
         guard allEmpty, let latest = deviceDefaults.string(forKey: "thl_tv_hongguo_device_session") else { return nil }
         guard SavedGuestSession.valid(latest), latest != httpTrace.guestSnapshot.json else { return nil }
-        let latestCreated = deviceDefaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+        let rawLatestCreated = deviceDefaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+        let latestCreated = (rawLatestCreated > 0 && rawLatestCreated <= 4_102_444_800) ? rawLatestCreated : 0
         let guestCreated = httpTrace.guestSnapshot.createdAt
-        guard latestCreated <= 0 || guestCreated <= 0 || latestCreated >= guestCreated else { return nil }
+        if guestCreated > 0 {
+            guard latestCreated > guestCreated else { return nil }
+        }
         diagnostics.add(SourceDiagnosticEntry(context: diagnosticContext, stage: "游客会话同步", sessionStatus: "已载入其他请求更新的游客会话"))
         var retry = payload
         retry["guestSynchronizationAttempted"] = true
