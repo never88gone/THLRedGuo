@@ -10,6 +10,9 @@ class SourceDiagnosticEntry {
     this.method = 'GET',
     this.logId = '',
     this.status = 0,
+    this.hasMedusa,
+    this.bodyBytes,
+    this.declaredBodyBytes,
     this.businessCode = '',
     this.errorCode = '',
     this.elapsedMs = 0,
@@ -31,6 +34,9 @@ class SourceDiagnosticEntry {
   final String method;
   final String logId;
   final int status;
+  final bool? hasMedusa;
+  final int? bodyBytes;
+  final int? declaredBodyBytes;
   final String businessCode;
   final String errorCode;
   final int elapsedMs;
@@ -52,11 +58,23 @@ class SourceDiagnosticEntry {
       ? errorTitle
       : (errorCode.isNotEmpty ? errorCode : '正常');
 
+  String get modelSummary => hasMedusa == null
+      ? ''
+      : [
+          'X-Medusa 携带：${hasMedusa! ? '是' : '否'}',
+          '接收字节：${bodyBytes ?? '未知'}',
+          'Content-Length：${declaredBodyBytes ?? '未知'}',
+          '业务码：${businessCode.isEmpty ? '未取得' : businessCode}',
+        ].join(' · ');
+
   String get text => [
     '${at.toIso8601String()} [$context] $stage',
     if (host.isNotEmpty) host,
     if (status > 0) 'HTTP $status',
-    if (businessCode.isNotEmpty) '业务码 $businessCode',
+    if (hasMedusa != null)
+      modelSummary
+    else if (businessCode.isNotEmpty)
+      '业务码 $businessCode',
     if (errorTitle.isNotEmpty)
       '[$errorTitle]'
     else if (errorCode.isNotEmpty)
@@ -79,7 +97,11 @@ class SourceDiagnosticEntry {
       );
     }
     if (status > 0) buffer.writeln('    - HTTP 状态码: $status');
-    if (businessCode.isNotEmpty) buffer.writeln('    - 接口业务码: $businessCode');
+    if (hasMedusa != null) {
+      buffer.writeln('    - 取流请求: $modelSummary');
+    } else if (businessCode.isNotEmpty) {
+      buffer.writeln('    - 接口业务码: $businessCode');
+    }
     if (logId.isNotEmpty) buffer.writeln('    - LogID: $logId');
     if (sessionStatus.isNotEmpty) buffer.writeln('    - 会话状态: $sessionStatus');
     if (searchTabsSummary.isNotEmpty) {

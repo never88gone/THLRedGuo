@@ -712,6 +712,10 @@ globalThis.__native_save_device = function(json) {
     }
     _activeRequests++;
     String url = '';
+    bool? hasMedusa;
+    int modelStatus = 0;
+    Map<String, String> modelHeaders = const {};
+    int? modelBodyBytes;
     final clock = Stopwatch()..start();
     var timedOut = false;
     try {
@@ -791,18 +795,28 @@ globalThis.__native_save_device = function(json) {
         if (body != null && method != 'HEAD' && method != 'GET') {
           request.body = body;
         }
+        if (enableHongguoBindings &&
+            SourceDiagnostics.stageFor(uri) == '播放解析') {
+          hasMedusa = request.headers['x-medusa']?.trim().isNotEmpty ?? false;
+        }
         final response = await _httpClient
             .send(request)
             .timeout(Duration(milliseconds: timeoutMs));
+        if (hasMedusa != null) {
+          modelStatus = response.statusCode;
+          modelHeaders = response.headers;
+        }
         final bytes = BytesBuilder(copy: false);
         await for (final chunk in response.stream.timeout(
           Duration(milliseconds: timeoutMs),
         )) {
+          if (hasMedusa != null) modelBodyBytes = bytes.length + chunk.length;
           if (bytes.length + chunk.length > responseLimit) {
             throw const FormatException('接口响应超过限制');
           }
           bytes.add(chunk);
         }
+        if (hasMedusa != null) modelBodyBytes = bytes.length;
         resp = http.Response.bytes(
           bytes.takeBytes(),
           response.statusCode,
@@ -819,25 +833,29 @@ globalThis.__native_save_device = function(json) {
           _activeAccountRevision != account.revision) {
         throw const HongguoAccountFailure('账号已切换，请重试', 'CANCELLED');
       }
-      if (_isDisposed) {
-        return {'status': 0, 'headers': <String, String>{}, 'body': ''};
-      }
       final responseType = params['responseType']?.toString() ?? '';
       final wantsBase64 = responseType == 'base64';
       final wantsBlob = responseType == 'blob';
       final isBinary = wantsBase64 || wantsBlob;
-      final entry = enableHongguoBindings
+      final entry = enableHongguoBindings && (!_isDisposed || hasMedusa != null)
           ? diagnostics.record(
               url: url,
               context: diagnosticContext,
               elapsedMs: clock.elapsedMilliseconds,
               status: resp.statusCode,
-              body: isBinary ? '' : resp.body,
+              body: isBinary && hasMedusa != null
+                  ? utf8.decode(resp.bodyBytes, allowMalformed: true)
+                  : (isBinary ? '' : resp.body),
               headers: resp.headers,
+              hasMedusa: hasMedusa,
+              bodyBytes: modelBodyBytes,
               method: method,
               sessionStatus: _guestStatus,
             )
           : null;
+      if (_isDisposed) {
+        return {'status': 0, 'headers': <String, String>{}, 'body': ''};
+      }
       _trackResponse(entry, params['evaluation']);
       if (wantsBlob) {
         return {
@@ -865,6 +883,10 @@ globalThis.__native_save_device = function(json) {
         url: url,
         context: diagnosticContext,
         elapsedMs: clock.elapsedMilliseconds,
+        status: modelStatus,
+        headers: modelHeaders,
+        hasMedusa: hasMedusa,
+        bodyBytes: modelBodyBytes,
         errorCode: SourceDiagnostics.networkCode(e, timedOut: timedOut),
         error: e,
         timedOut: timedOut,

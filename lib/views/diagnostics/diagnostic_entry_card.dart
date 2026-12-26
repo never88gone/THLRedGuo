@@ -164,6 +164,13 @@ class DiagnosticEntryCard extends StatelessWidget {
               ),
             ],
 
+            if (entry.hasMedusa != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                entry.modelSummary,
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+              ),
+            ],
             if (entry.sessionStatus.isNotEmpty &&
                 (entry.stage.startsWith('搜索调用') ||
                     entry.stage.startsWith('播放取流') ||

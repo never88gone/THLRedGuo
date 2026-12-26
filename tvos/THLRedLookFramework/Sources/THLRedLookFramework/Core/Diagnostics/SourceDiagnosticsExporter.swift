@@ -212,11 +212,15 @@ public final class SourceDiagnosticsExporter {
                 if !entry.url.isEmpty { lines.append("    请求接口: \(entry.url)") }
                 if !entry.method.isEmpty { lines.append("    请求方法: \(entry.method)") }
                 if entry.status > 0 { lines.append("    HTTP状态: \(entry.status)") }
-                if let bytes = entry.bodyBytes { lines.append("    接收正文字节数: \(bytes)") }
+                if let modelSummary = entry.modelSummary {
+                    lines.append("    取流请求: \(modelSummary)")
+                } else {
+                    if let bytes = entry.bodyBytes { lines.append("    接收正文字节数: \(bytes)") }
+                    if let bytes = entry.declaredBodyBytes { lines.append("    Content-Length: \(bytes)") }
+                    if !entry.businessCode.isEmpty { lines.append("    业务状态: \(entry.businessCode)") }
+                }
                 if !entry.contentType.isEmpty { lines.append("    Content-Type: \(entry.contentType)") }
                 if !entry.contentEncoding.isEmpty { lines.append("    Content-Encoding: \(entry.contentEncoding)") }
-                if let bytes = entry.declaredBodyBytes { lines.append("    Content-Length: \(bytes)") }
-                if !entry.businessCode.isEmpty { lines.append("    业务状态: \(entry.businessCode)") }
                 if !entry.logId.isEmpty { lines.append("    字节 LogID: \(entry.logId)") }
                 if !entry.sessionStatus.isEmpty { lines.append("    会话状态: \(entry.sessionStatus)") }
                 if !entry.searchTabsSummary.isEmpty { lines.append("    搜索分类详情: \(entry.searchTabsSummary)") }
@@ -252,11 +256,23 @@ public final class SourceDiagnosticsExporter {
         let failures = entries.filter(\.failed)
         let sourceTag = (sourceId?.isEmpty == false) ? " source=\(sourceId!)" : ""
         let shaTag = sourceHash.isEmpty ? "none" : String(sourceHash.prefix(8))
-        if failures.isEmpty {
-            return "THL:OK version=\(version)\(sourceTag) sha256=\(shaTag) egress=\(egressIp ?? "none")"
+        var summary = "THL:\(failures.isEmpty ? "OK" : "FAIL") version=\(version)\(sourceTag) sha256=\(shaTag)"
+        if !failures.isEmpty {
+            let categories = Set(failures.map { $0.category.tag }).sorted().joined(separator: ",")
+            summary += " categories=\(categories) count=\(failures.count)"
         }
-        let categories = Set(failures.map { $0.category.tag }).sorted().joined(separator: ",")
-        return "THL:FAIL version=\(version)\(sourceTag) sha256=\(shaTag) categories=\(categories) count=\(failures.count) egress=\(egressIp ?? "none")"
+        summary += " egress=\(egressIp ?? "none")"
+        var recent = [String]()
+        var byteCount = summary.utf8.count
+        for entry in entries.reversed() {
+            guard let fields = entry.modelSummary else { continue }
+            let status = entry.status > 0 ? "HTTP \(entry.status)" : "未收到响应"
+            let row = "\n\(status) · \(fields)"
+            byteCount += row.utf8.count
+            guard byteCount <= 2200, recent.count < 8 else { break }
+            recent.append(row)
+        }
+        return summary + recent.reversed().joined()
     }
 
     public static func recordEntry(
@@ -268,6 +284,7 @@ public final class SourceDiagnosticsExporter {
         method: String = "GET",
         headers: [String: String] = [:],
         bodyBytes: Int? = nil,
+        hasMedusa: Bool? = nil,
         errorCode: String = "",
         error: Error? = nil
     ) -> SourceDiagnosticEntry? {
@@ -275,7 +292,10 @@ public final class SourceDiagnosticsExporter {
 
         let headers = headers.reduce(into: [String: String]()) { $0[$1.key.lowercased()] = $1.value }
         let logId = headers["x-tt-logid"] ?? headers["x-tt-traceid"] ?? headers["x-ss-req-ticket"] ?? ""
-        let responseSnippet = responseSummary(body)
+        let isModel = stage == "播放解析"
+        let responseSnippet = isModel ? "" : responseSummary(body)
+        let bytes = bodyBytes ?? body.utf8.count
+        let unknownLength = isModel && bytes == 0 && (error != nil || status == 0)
 
         var entry = SourceDiagnosticEntry(
             context: context,
@@ -289,16 +309,17 @@ public final class SourceDiagnosticsExporter {
             errorCode: safeCode(errorCode),
             elapsedMs: elapsedMs,
             responseSnippet: responseSnippet,
-            bodyBytes: bodyBytes ?? body.utf8.count,
+            bodyBytes: unknownLength ? nil : bytes,
             contentType: SourceDiagnostics.responseContentType(headers["content-type"] ?? ""),
             contentEncoding: SourceDiagnostics.responseEncoding(headers["content-encoding"] ?? ""),
-            declaredBodyBytes: Int(headers["content-length"] ?? "").flatMap { $0 >= 0 ? $0 : nil }
+            declaredBodyBytes: Int(headers["content-length"]?.trimmingCharacters(in: .whitespaces) ?? "").flatMap { $0 >= 0 ? $0 : nil }
         )
+        if isModel { entry.hasMedusa = hasMedusa }
 
         let classified = SourceDiagnostics.classify(error: error, httpStatus: status, body: body)
         if error != nil || status != 200 || !errorCode.isEmpty {
             entry.category = classified.category
-            entry.errorDetail = classified.reason
+            entry.errorDetail = isModel && error != nil ? classified.category.name : classified.reason
             entry.suggestion = classified.suggestion
             if entry.errorCode.isEmpty {
                 entry.errorCode = classified.category.tag
@@ -312,11 +333,16 @@ public final class SourceDiagnosticsExporter {
             entry.suggestion = advice(entry)
         }
 
+        var payload: [String: Any]?
+        if (isModel || (entry.errorCode.isEmpty && status == 200)),
+           body.utf8.count <= 2 * 1024 * 1024, let data = body.data(using: .utf8) {
+            payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let base = isModel ? payload?["BaseResp"] as? [String: Any] : nil
+            let code = payload?["code"] ?? payload?["Code"] ?? payload?["status_code"]
+            entry.businessCode = isModel ? SourceDiagnostics.safeCode(code ?? base?["StatusCode"]) : safeCode(code)
+        }
         if entry.errorCode.isEmpty && status == 200 {
-            if body.utf8.count <= 2 * 1024 * 1024, let data = body.data(using: .utf8),
-                let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            {
-                entry.businessCode = safeCode(parsed["code"] ?? parsed["Code"] ?? parsed["status_code"])
+            if let parsed = payload {
                 if !entry.businessCode.isEmpty && entry.businessCode != "0" {
                     entry.category = DiagnosticCategory.businessRejected
                     entry.errorCode = "BUSINESS_REJECTED"
@@ -383,7 +409,7 @@ public final class SourceDiagnosticsExporter {
                 let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if trimmedBody.isEmpty {
                     entry.errorCode = "EMPTY_RESPONSE"
-                    entry.errorDetail = "响应体为空"
+                    entry.errorDetail = body.isEmpty ? "响应体为空" : "响应正文仅包含空白字符"
                     entry.suggestion = advice(entry)
                 } else if trimmedBody.contains("<html") || trimmedBody.contains("<!doctype") {
                     entry.errorDetail = "接口返回了 HTML 网页而非 JSON 数据"

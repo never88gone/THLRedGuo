@@ -234,6 +234,9 @@ final class JSPolyfillService {
             }
 
             let semaphore = DispatchSemaphore(value: 0)
+            let isModel = SourceDiagnostics.stage(for: url) == "播放解析"
+            let hasMedusa = isModel && !(req.value(forHTTPHeaderField: "X-Medusa") ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let started = ProcessInfo.processInfo.systemUptime
             let result = NativeHTTPResult()
             let task = session.dataTask(with: req) { data, response, error in
@@ -247,17 +250,28 @@ final class JSPolyfillService {
             task.resume()
             let timedOut = semaphore.wait(timeout: .now() + timeout) == .timedOut
             if timedOut { task.cancel() }
-            if evalToken?.isCancelled == true {
+            let response = result.snapshot(timedOut: timedOut)
+            let cancelled = evalToken?.isCancelled == true
+            let accountChanged = accountBusiness && expectedAccountRevision != self.accountSnapshot().revision
+            if isModel || (!cancelled && !accountChanged) {
+                recorder.record(
+                    url: url, context: diagCtx,
+                    elapsedMs: Int((ProcessInfo.processInfo.systemUptime - started) * 1000),
+                    status: response.status, body: response.body, method: method,
+                    headers: response.headers, bodyBytes: response.bodyBytes,
+                    hasMedusa: isModel ? hasMedusa : nil, errorCode: response.error, error: response.rawError
+                )
+            }
+            if cancelled {
                 return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED", "category": "cancelled"]
             }
-            let response = result.snapshot(timedOut: timedOut)
-            if accountBusiness && expectedAccountRevision != self.accountSnapshot().revision {
+            if accountChanged {
                 return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED"]
             }
 
             var tabsDesc = ""
             var snippet = ""
-            if !response.body.isEmpty {
+            if !isModel && !response.body.isEmpty {
                 let trimmed = response.body.trimmingCharacters(in: .whitespacesAndNewlines)
                 snippet = SourceDiagnostics.responseSummary(trimmed)
                 if url.path.contains("/search/tab/v"),
@@ -279,18 +293,6 @@ final class JSPolyfillService {
                 tabsSummary: tabsDesc
             )
 
-            recorder.record(
-                url: url,
-                context: diagCtx,
-                elapsedMs: Int((ProcessInfo.processInfo.systemUptime - started) * 1000),
-                status: response.status,
-                body: response.body,
-                method: method,
-                headers: response.headers,
-                bodyBytes: response.bodyBytes,
-                errorCode: response.error,
-                error: response.rawError
-            )
             return [
                 "status": response.status,
                 "headers": response.headers,

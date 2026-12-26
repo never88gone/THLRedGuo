@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import JavaScriptCore
 @testable import THLRedLookFramework
 
 private final class SearchFixtureProtocol: URLProtocol {
@@ -297,6 +298,73 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
 
 @MainActor
 final class OverseasPlaybackTests: XCTestCase {
+    func testModelDiagnosticsRecordOnlyHeaderPresence() throws {
+        PlaybackResponseFixtureProtocol.configure()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PlaybackResponseFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let recorder = SourceDiagnostics()
+        let bridge = JSPolyfillService(httpSession: session, diagnostics: recorder, persistentDeviceSession: false,
+                                       playbackProfileLoader: { nil }, accountSnapshot: { (nil, 0) })
+        let context = try XCTUnwrap(JSContext())
+        bridge.setupContext(context: context, sourceId: "custom", script: "", httpTrace: HttpTraceHolder())
+        let url = "https://reading.snssdk.com/novel/player/video_model/v1/?token=private-query"
+        let fetch = try XCTUnwrap(context.objectForKeyedSubscript("__native_fetch"))
+        for fields in [["X-mEDusA": "private-header"], [:], ["x-medusa": " "]] {
+            _ = fetch.call(withArguments: [url, ["headers": fields]])
+        }
+        XCTAssertEqual(recorder.entries.map(\.hasMedusa), [true, false, false])
+        XCTAssertEqual(recorder.entries.map(\.bodyBytes), [0, 0, 0])
+        XCTAssertEqual(recorder.entries.map(\.declaredBodyBytes), [0, 0, 0])
+        XCTAssertTrue(recorder.entries.allSatisfy { $0.errorCode == "EMPTY_RESPONSE" && $0.businessCode.isEmpty })
+        let target = try XCTUnwrap(URL(string: url))
+        PlaybackResponseFixtureProtocol.configure(savedGuestMode: "recover")
+        _ = fetch.call(withArguments: [url, ["headers": ["X-Medusa": "private-marker"]]])
+        let success = try XCTUnwrap(recorder.entries.last)
+        XCTAssertEqual(success.hasMedusa, true)
+        XCTAssertEqual(success.businessCode, "0")
+        XCTAssertGreaterThan(success.bodyBytes ?? 0, 0)
+        XCTAssertFalse(success.failed)
+        PlaybackResponseFixtureProtocol.configure(nonUTF8: true)
+        _ = fetch.call(withArguments: [url, ["headers": [:]]])
+        let undecodable = try XCTUnwrap(recorder.entries.last)
+        XCTAssertEqual(undecodable.status, 200)
+        XCTAssertEqual(undecodable.bodyBytes, 4)
+        XCTAssertEqual(undecodable.declaredBodyBytes, 4)
+        XCTAssertEqual(undecodable.errorCode, "RESPONSE_NOT_UTF8")
+        XCTAssertTrue(undecodable.businessCode.isEmpty)
+        recorder.record(url: target, context: "拒绝", elapsedMs: 2, status: 403,
+                        body: #"{"status_code":104}"#, hasMedusa: false)
+        XCTAssertEqual(recorder.entries.last?.businessCode, "104")
+        XCTAssertTrue(recorder.entries.last?.failed == true)
+        let body = #"{"BaseResp":{"StatusCode":101000},"message":"private-body"}"#
+        recorder.record(url: target, context: "单集", elapsedMs: 1, status: 200, body: body,
+                        headers: ["Content-Length": "21"], bodyBytes: body.utf8.count, hasMedusa: true)
+        XCTAssertEqual(recorder.entries.last?.businessCode, "101000")
+        XCTAssertEqual(recorder.entries.last?.declaredBodyBytes, 21)
+        XCTAssertEqual(recorder.entries.last?.bodyBytes, body.utf8.count)
+        recorder.record(url: target, context: "超时", elapsedMs: 1, status: 0, body: "",
+                        bodyBytes: 0, hasMedusa: false, error: URLError(.timedOut))
+        XCTAssertNil(recorder.entries.last?.bodyBytes)
+        recorder.record(url: target, context: "中断", elapsedMs: 1, status: 200, body: "",
+                        headers: ["Content-Length": "20"], bodyBytes: 3, hasMedusa: false,
+                        error: URLError(.networkConnectionLost))
+        XCTAssertEqual(recorder.entries.last?.bodyBytes, 3)
+        XCTAssertEqual(recorder.entries.last?.declaredBodyBytes, 20)
+        XCTAssertNotEqual(recorder.entries.last?.errorCode, "EMPTY_RESPONSE")
+        let report = recorder.report
+        for text in ["X-Medusa 携带：是", "X-Medusa 携带：否", "接收字节：未知", "业务码：101000", "业务码：未取得"] {
+            XCTAssertTrue(report.contains(text))
+        }
+        XCTAssertFalse(report.contains("private-"))
+        let qr = recorder.qrText
+        XCTAssertFalse(qr.contains("private-"))
+        XCTAssertTrue(qr.contains("X-Medusa 携带：是"))
+        XCTAssertTrue(qr.contains("业务码：101000"))
+        XCTAssertLessThanOrEqual(qr.utf8.count, 2300)
+    }
+
     private let seriesId = "7345678901234567123"
     private let videoId = "7345678901234568456"
 

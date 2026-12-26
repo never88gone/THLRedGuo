@@ -614,6 +614,7 @@ public final class SourceDiagnostics: ObservableObject {
         method: String = "GET",
         headers: [String: String] = [:],
         bodyBytes: Int? = nil,
+        hasMedusa: Bool? = nil,
         errorCode: String = "",
         error: Error? = nil
     ) {
@@ -626,6 +627,7 @@ public final class SourceDiagnostics: ObservableObject {
             method: method,
             headers: headers,
             bodyBytes: bodyBytes,
+            hasMedusa: hasMedusa,
             errorCode: errorCode,
             error: error
         ) {

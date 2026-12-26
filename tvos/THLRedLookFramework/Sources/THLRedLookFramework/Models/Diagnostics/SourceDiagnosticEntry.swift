@@ -24,6 +24,17 @@ public struct SourceDiagnosticEntry: Identifiable {
     public var contentType = ""
     public var contentEncoding = ""
     public var declaredBodyBytes: Int?
+    public var hasMedusa: Bool?
+
+    public var modelSummary: String? {
+        guard let hasMedusa else { return nil }
+        return [
+            "X-Medusa 携带：\(hasMedusa ? "是" : "否")",
+            "接收字节：\(bodyBytes.map(String.init) ?? "未知")",
+            "Content-Length：\(declaredBodyBytes.map(String.init) ?? "未知")",
+            "业务码：\(businessCode.isEmpty ? "未取得" : businessCode)"
+        ].joined(separator: " · ")
+    }
 
     public var failed: Bool {
         !errorCode.isEmpty || (status > 0 && status != 200) || (category != .unknown && category != .invalidResponse)
@@ -34,7 +45,8 @@ public struct SourceDiagnosticEntry: Identifiable {
         if category != .unknown { parts.append("【\(category.tag)】") }
         if !host.isEmpty { parts.append(host) }
         if status > 0 { parts.append("HTTP \(status)") }
-        if !businessCode.isEmpty { parts.append("业务码 \(businessCode)") }
+        if let modelSummary { parts.append(modelSummary) }
+        else if !businessCode.isEmpty { parts.append("业务码 \(businessCode)") }
         if !logId.isEmpty { parts.append("LogID: \(logId)") }
         if !searchTabsSummary.isEmpty { parts.append(searchTabsSummary) }
         if !errorCode.isEmpty && errorCode != category.tag { parts.append(errorCode) }

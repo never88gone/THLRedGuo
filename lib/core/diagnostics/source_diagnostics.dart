@@ -115,6 +115,8 @@ class SourceDiagnostics extends ChangeNotifier {
     String errorCode = '',
     Object? error,
     Map<String, String> headers = const {},
+    bool? hasMedusa,
+    int? bodyBytes,
     String method = 'GET',
     String sessionStatus = '',
     bool timedOut = false,
@@ -131,9 +133,8 @@ class SourceDiagnostics extends ChangeNotifier {
         if (value is Map) structure = value;
       } catch (_) {}
     }
-    var code = safeCode(
-      structure?['code'] ?? structure?['Code'] ?? structure?['status_code'],
-    );
+    final isModel = stage == '播放解析';
+    var code = SourceDiagnosticAnalyzer.businessCode(structure, stage);
     var failure = safeCode(errorCode);
     DiagnosticAnalysisResult? analysis;
 
@@ -153,13 +154,14 @@ class SourceDiagnostics extends ChangeNotifier {
       if (res.code.isNotEmpty) {
         analysis = res;
         failure = res.code;
-        code = res.businessCode;
+        if (!isModel) code = res.businessCode;
       }
     }
 
     final responseHeaders = headers.map(
       (key, value) => MapEntry(key.toLowerCase(), value),
     );
+    final length = responseHeaders['content-length']?.trim() ?? '';
     final rawLogId =
         responseHeaders['x-tt-logid'] ??
         responseHeaders['x-tt-traceid'] ??
@@ -173,6 +175,11 @@ class SourceDiagnostics extends ChangeNotifier {
       url: desensitizeUrl(url),
       method: method,
       status: status,
+      hasMedusa: isModel ? hasMedusa : null,
+      bodyBytes: isModel ? bodyBytes : null,
+      declaredBodyBytes: isModel && RegExp(r'^[0-9]+$').hasMatch(length)
+          ? int.tryParse(length)
+          : null,
       businessCode: code,
       errorCode: failure,
       logId: RegExp(r'^[A-Za-z0-9_.:-]{1,160}$').hasMatch(rawLogId)
@@ -180,11 +187,13 @@ class SourceDiagnostics extends ChangeNotifier {
           : '',
       errorCategory: analysis?.category ?? '',
       errorTitle: analysis?.title ?? '',
-      errorMessage: redact(analysis?.message ?? ''),
+      errorMessage: isModel && error != null
+          ? analysis?.title ?? ''
+          : redact(analysis?.message ?? ''),
       advice: analysis?.advice ?? '',
       elapsedMs: elapsedMs,
-      responseSnippet: responseSummary(body),
-      searchTabsSummary: searchTabsSummary(structure),
+      responseSnippet: isModel ? '' : responseSummary(body),
+      searchTabsSummary: isModel ? '' : searchTabsSummary(structure),
       sessionStatus: sessionStatus,
     );
     add(entry);

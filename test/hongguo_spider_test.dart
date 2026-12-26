@@ -18,6 +18,163 @@ import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 
 void main() {
   final script = syntheticOfficialSource();
+  test('取流诊断逐次记录请求头存在性与响应字节数', () async {
+    const jsonBody = '{"code":0,"message":"成功"}';
+    var attempt = 0;
+    final client = MockClient((request) async {
+      switch (attempt++) {
+        case 0:
+          return http.Response.bytes(utf8.encode(jsonBody), 200);
+        case 1:
+          return http.Response('', 200, headers: {'Content-Length': '0'});
+        case 2:
+          return http.Response('{"status_code":104}', 403);
+        default:
+          throw const SocketException('private-failure');
+      }
+    });
+    addTearDown(client.close);
+    final recorder = SourceDiagnostics();
+    final runtime = CatPawJsRuntime(client, recorder, '诊断测试', false);
+    addTearDown(runtime.dispose);
+    await runtime.init('''
+      var spider = {play: async function() {
+        const url = 'https://reading.snssdk.com/novel/player/multi_video_model/v1/';
+        for (const headers of [{'X-mEDusA':'private-marker'}, {}, {'x-medusa':' '}, {}]) {
+          try { await fetch(url, {headers: headers}); } catch (_) {}
+        }
+        return {};
+      }};
+    ''');
+    await runtime.play('', '1');
+    final rows = recorder.entries.where((e) => e.stage == '播放解析').toList();
+    expect(rows.map((e) => e.hasMedusa), [true, false, false, false]);
+    expect(rows.first.bodyBytes, utf8.encode(jsonBody).length);
+    expect(rows.first.businessCode, '0');
+    expect(rows.first.failed, isFalse);
+    expect(rows[1].bodyBytes, 0);
+    expect(rows[1].declaredBodyBytes, 0);
+    expect(rows[1].businessCode, isEmpty);
+    expect(rows[1].errorCode, 'EMPTY_RESPONSE');
+    expect(rows[2].businessCode, '104');
+    expect(rows[2].errorCode, 'HTTP_403');
+    expect(rows.last.bodyBytes, isNull);
+    expect(rows.last.failed, isTrue);
+    final report = recorder.report(version: '1.0.0', sourceHash: 'test');
+    expect(report, isNot(contains('private-')));
+    expect(report, contains('业务码：0'));
+  });
+
+  test('取流响应中断时保留已收到的长度，不误记成空响应', () async {
+    final client = MockClient.streaming((request, body) async {
+      Stream<List<int>> interrupted() async* {
+        yield [1, 2, 3];
+        throw const SocketException('private-detail');
+      }
+
+      return http.StreamedResponse(
+        interrupted(),
+        200,
+        headers: {'content-length': '20'},
+      );
+    });
+    addTearDown(client.close);
+    final recorder = SourceDiagnostics();
+    final runtime = CatPawJsRuntime(client, recorder, '诊断测试', false);
+    addTearDown(runtime.dispose);
+    await runtime.init('''
+      var spider = {play: async function() {
+        try { await fetch('https://reading.snssdk.com/novel/player/video_model/v1/'); } catch (_) {}
+        return {};
+      }};
+    ''');
+    await runtime.play('', '1');
+    final row = recorder.entries.singleWhere((e) => e.stage == '播放解析');
+    expect(row.hasMedusa, isFalse);
+    expect(row.status, 200);
+    expect(row.bodyBytes, 3);
+    expect(row.declaredBodyBytes, 20);
+    expect(row.errorCode, 'CONNECTION');
+    expect(row.businessCode, isEmpty);
+    expect(row.toReportBlock(), isNot(contains('private-')));
+  });
+
+  test('播放请求区分空白、传输失败、声明长度和业务码，导出不含敏感值', () {
+    final recorder = SourceDiagnostics();
+    const url =
+        'https://reading.snssdk.com/novel/player/video_model/v1/?token=private-query';
+    const payload =
+        '{"BaseResp":{"StatusCode":101000},"message":"private-body"}';
+    final rejected = recorder.record(
+      url: url,
+      context: '单集',
+      elapsedMs: 4,
+      status: 200,
+      body: payload,
+      hasMedusa: true,
+      bodyBytes: utf8.encode(payload).length,
+      headers: {'Content-Length': '21', 'X-Medusa': 'private-value'},
+    )!;
+    expect(rejected.businessCode, '101000');
+    expect(rejected.errorCode, 'BUSINESS_REJECTED');
+    expect(rejected.bodyBytes, utf8.encode(payload).length);
+    expect(rejected.declaredBodyBytes, 21);
+    final blank = recorder.record(
+      url: url,
+      context: '批量',
+      elapsedMs: 2,
+      status: 200,
+      body: '   ',
+      bodyBytes: 3,
+      hasMedusa: false,
+      headers: {'content-length': '-1'},
+    )!;
+    expect(blank.errorMessage, contains('空白'));
+    expect(blank.errorMessage, isNot(contains('0 字节')));
+    expect(blank.declaredBodyBytes, isNull);
+    expect(blank.businessCode, isEmpty);
+    final failure = recorder.record(
+      url: url,
+      context: '超时',
+      elapsedMs: 2000,
+      timedOut: true,
+      error: const SocketException('timed out'),
+      hasMedusa: true,
+    )!;
+    expect(failure.bodyBytes, isNull);
+    final page = recorder.record(
+      url: url,
+      context: '单集',
+      elapsedMs: 1,
+      status: 200,
+      body: '<html>private-page</html>',
+      hasMedusa: false,
+      bodyBytes: 25,
+    )!;
+    expect(page.errorCode, 'INVALID_RESPONSE');
+    expect(page.businessCode, isEmpty);
+    recorder.record(
+      url: url,
+      context: '无效响应',
+      elapsedMs: 2,
+      status: 200,
+      body: 'private-invalid-json',
+      hasMedusa: false,
+      bodyBytes: 20,
+    );
+    final report = recorder.report(version: '1.0.0', sourceHash: 'test');
+    for (final expected in [
+      'X-Medusa 携带：是',
+      'X-Medusa 携带：否',
+      '业务码：101000',
+      '业务码：未取得',
+      '接收字节：未知',
+    ]) {
+      expect(report, contains(expected));
+    }
+    expect(report, isNot(contains('private-')));
+  });
+
   http.Response registration() => http.Response(
     '{"device_id_str":"7345678901234567100","install_id_str":"7345678901234567200"}',
     200,
@@ -844,7 +1001,8 @@ void main() {
         }
         return http.Response('', 404);
       });
-      final retryRuntime = CatPawJsRuntime(retryClient);
+      final retryDiagnostics = SourceDiagnostics();
+      final retryRuntime = CatPawJsRuntime(retryClient, retryDiagnostics);
       addTearDown(retryRuntime.dispose);
       addTearDown(retryClient.close);
       await retryRuntime.init(hongguoScript);
@@ -859,6 +1017,22 @@ void main() {
         'api5-normal.fqnovel.com',
       ]);
       expect(retryLog[4].medusa, 'synthetic-signature');
+      final entries = retryDiagnostics.entries.where((e) => e.stage == '播放解析');
+      expect(
+        entries.map((e) => e.hasMedusa),
+        retryLog.map((r) => r.medusa != null),
+      );
+      expect(
+        entries
+            .take(4)
+            .every((e) => e.bodyBytes == 0 && e.businessCode.isEmpty),
+        isTrue,
+      );
+      expect(entries.last.bodyBytes, greaterThan(0));
+      expect(
+        retryDiagnostics.report(version: '1.0.0', sourceHash: 'test'),
+        isNot(contains('synthetic-signature')),
+      );
     });
 
     test(

@@ -18,6 +18,18 @@ class SourceDiagnosticAnalyzer {
         : '';
   }
 
+  static String businessCode(Map? response, String stage) {
+    final base = stage == '播放解析' && response != null
+        ? response['BaseResp']
+        : null;
+    return safeCode(
+      response?['code'] ??
+          response?['Code'] ??
+          response?['status_code'] ??
+          (base is Map ? base['StatusCode'] : null),
+    );
+  }
+
   static String? stageFor(Uri uri) {
     if (uri.host == 'log.snssdk.com' &&
         uri.path == '/service/2/device_register/') {
@@ -347,8 +359,10 @@ class SourceDiagnosticAnalyzer {
       return DiagnosticAnalysisResult(
         category: 'DATA_PARSE',
         title: '接口响应为空',
-        message: '$target 返回 HTTP 200，但响应内容为空 (0 字节)',
-        advice: '目标端点返回了空响应，可能该接口已被服务商下线或需要特定请求签名。',
+        message: body.isEmpty
+            ? '$target 返回 HTTP 200，但响应内容为空 (0 字节)'
+            : '$target 返回 HTTP 200，响应正文仅包含空白字符',
+        advice: '请核对响应声明长度和接收字节数。仅凭空响应无法判断服务端原因。',
         code: 'EMPTY_RESPONSE',
       );
     }
@@ -361,6 +375,15 @@ class SourceDiagnosticAnalyzer {
             (trimmed.contains('<html') ||
                 trimmed.contains('<head') ||
                 trimmed.contains('<body')));
+    if (isHtml && stage == '播放解析' && !host.endsWith('hongguoduanju.com')) {
+      return const DiagnosticAnalysisResult(
+        category: 'DATA_PARSE',
+        title: '取流响应格式异常',
+        message: '取流接口返回了网页，未取得 JSON 数据',
+        advice: '请导出诊断报告，核对响应类型和接收字节数。',
+        code: 'INVALID_RESPONSE',
+      );
+    }
     if (isHtml && stage != '搜索') {
       return const DiagnosticAnalysisResult(
         category: '',
@@ -383,9 +406,7 @@ class SourceDiagnosticAnalyzer {
             code: 'INVALID_RESPONSE',
           );
         }
-        final code = safeCode(
-          parsed['code'] ?? parsed['Code'] ?? parsed['status_code'],
-        );
+        final code = businessCode(parsed, stage);
         if (code.isNotEmpty && code != '0') {
           return DiagnosticAnalysisResult(
             category: 'BUSINESS',
@@ -466,8 +487,9 @@ class SourceDiagnosticAnalyzer {
         return DiagnosticAnalysisResult(
           category: 'DATA_PARSE',
           title: 'JSON 解析异常',
-          message:
-              '响应内容无法解析为 JSON: ${SourceDiagnosticRedactor.sanitizeErrorMessage(e.toString())}',
+          message: stage == '播放解析'
+              ? '取流响应无法解析为 JSON'
+              : '响应内容无法解析为 JSON: ${SourceDiagnosticRedactor.sanitizeErrorMessage(e.toString())}',
           advice: '服务器可能返回了 HTML 错误页或加密内容，请复制报告反馈。',
           code: 'INVALID_RESPONSE',
         );
