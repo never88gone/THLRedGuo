@@ -183,8 +183,13 @@ public final class SearchViewModel: ObservableObject {
             let result = try await repository.loadCatalog(source: submittedSource, page: page + 1, query: submittedQuery)
             guard ticket == generation else { return }
             store.refreshDramas(result.items)
+            let lowerSource = submittedSource.lowercased()
             let existing = Set(searchResults.map(\.id))
-            searchResults.append(contentsOf: result.items.filter { !existing.contains($0.id) && $0.source.lowercased() == submittedSource.lowercased() })
+            searchResults.append(contentsOf: result.items.filter { drama in
+                guard !existing.contains(drama.id) else { return false }
+                let s = drama.source.lowercased()
+                return s.isEmpty || s == lowerSource
+            })
             page = result.page
             hasMore = result.hasMore
         } catch {

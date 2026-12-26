@@ -15,6 +15,8 @@ public struct SearchRootView: View {
         case suggestion(String)
         case history(String)
         case clearHistory
+        case emptyClear
+        case emptyRetry
         case drama(String)
     }
     @FocusState private var focusedTarget: SearchFocus?
@@ -52,13 +54,14 @@ public struct SearchRootView: View {
                     HStack(spacing: 20) {
                         HStack(spacing: 12) {
                             Image(systemName: "magnifyingglass")
-                                .foregroundColor(TVColors.gray)
-                                .font(.system(size: 22))
+                                .foregroundColor(focusedTarget == .query ? TVColors.primary : TVColors.textSecondary)
+                                .font(.system(size: 22, weight: .semibold))
 
                             TextField("输入剧名或关键词搜索...", text: Binding(
                                 get: { viewModel.query },
                                 set: { viewModel.onQueryChanged($0) }
                             ))
+                            .font(.system(size: 24, weight: .medium))
                             .focused($focusedTarget, equals: .query)
                             .accessibilityIdentifier("search.query")
                             .onMoveCommand { direction in
@@ -97,16 +100,16 @@ public struct SearchRootView: View {
                                                     ? AnyShapeStyle(TVColors.prominentGradient)
                                                     : AnyShapeStyle(TVColors.subtleSurfaceHigh)
                                             )
-                                            .frame(width: 34, height: 34)
+                                            .frame(width: 40, height: 40)
 
                                         Image(systemName: "xmark")
-                                            .font(.system(size: 15, weight: .bold))
+                                            .font(.system(size: 16, weight: .bold))
                                             .foregroundColor(isIconFocused ? TVColors.pureWhite : TVColors.textSecondary)
 
                                         if isIconFocused {
                                             Circle()
                                                 .stroke(TVColors.focusedBorderColor, lineWidth: 2.5)
-                                                .frame(width: 34, height: 34)
+                                                .frame(width: 40, height: 40)
                                         }
                                     }
                                     .scaleEffect(isIconFocused ? 1.15 : 1.0)
@@ -135,9 +138,7 @@ public struct SearchRootView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 14)
-                        .tvPanelStyle(cornerRadius: 14)
+                        .frame(minHeight: 66)
 
                         // 独立清空搜索按钮（有输入或已执行搜索时可见，一键清除文字与结果）
                         if !viewModel.query.isEmpty || viewModel.hasSearched {
@@ -305,14 +306,34 @@ public struct SearchRootView: View {
                                 .foregroundColor(TVColors.secondary)
 
                             HStack(spacing: 20) {
-                                TVButton(title: "清空重新搜索", icon: "arrow.counterclockwise", isProminent: true) {
+                                TVButton(
+                                    title: "清空重新搜索",
+                                    icon: "arrow.counterclockwise",
+                                    isProminent: true,
+                                    isExternalFocused: focusedTarget == .emptyClear,
+                                    onUpCommand: { focusedTarget = .query },
+                                    onLeftCommand: {
+                                        focusedTarget = nil
+                                        onRequestFocusTopNav?()
+                                    }
+                                ) {
                                     viewModel.clearSearch()
                                     focusedTarget = .query
                                 }
+                                .focused($focusedTarget, equals: .emptyClear)
+                                .accessibilityIdentifier("search.emptyClear")
+
                                 if viewModel.errorMessage != nil {
-                                    TVButton(title: "重试搜索", icon: "arrow.clockwise") {
+                                    TVButton(
+                                        title: "重试搜索",
+                                        icon: "arrow.clockwise",
+                                        isExternalFocused: focusedTarget == .emptyRetry,
+                                        onUpCommand: { focusedTarget = .query }
+                                    ) {
                                         Task { await viewModel.executeSearch() }
                                     }
+                                    .focused($focusedTarget, equals: .emptyRetry)
+                                    .accessibilityIdentifier("search.emptyRetry")
                                 }
                             }
                             .padding(.top, 12)
@@ -334,7 +355,11 @@ public struct SearchRootView: View {
                                                         focusedTarget = .query
                                                     }
                                                 }
-                                            }
+                                            },
+                                            onLeftCommand: (index % columns.count == 0) ? {
+                                                focusedTarget = nil
+                                                onRequestFocusTopNav?()
+                                            } : nil
                                         ) {
                                             returningDramaId = drama.id
                                             selectedDrama = drama
@@ -350,7 +375,7 @@ public struct SearchRootView: View {
                                     }
                                 }
                                 .padding(.horizontal, 48)
-                                .padding(.vertical, 24)
+                                .padding(.vertical, 30)
 
                                 if let message = viewModel.errorMessage {
                                     Text(message)
@@ -375,7 +400,7 @@ public struct SearchRootView: View {
                         Spacer()
                     }
                 }
-                .onChange(of: viewModel.isLoading) { loading in
+                .onChange(of: viewModel.isLoading) { _, loading in
                     if !loading && viewModel.hasSearched {
                         if let firstId = viewModel.searchResults.first?.id {
                             focusedTarget = .drama(firstId)
@@ -387,7 +412,7 @@ public struct SearchRootView: View {
                                 }
                             }
                         } else {
-                            focusedTarget = .clear
+                            focusedTarget = .emptyClear
                         }
                     }
                 }
@@ -445,8 +470,12 @@ public struct SearchRootView: View {
     }
 
     private func focusContentBelowInput() {
-        if viewModel.hasSearched, let firstDrama = viewModel.searchResults.first {
-            focusedTarget = .drama(firstDrama.id)
+        if viewModel.hasSearched {
+            if let firstDrama = viewModel.searchResults.first {
+                focusedTarget = .drama(firstDrama.id)
+            } else {
+                focusedTarget = .emptyClear
+            }
         } else if !viewModel.suggestions.isEmpty, let firstSug = viewModel.suggestions.first {
             focusedTarget = .suggestion(firstSug)
         } else if !viewModel.historyKeywords.isEmpty, let firstHistory = viewModel.historyKeywords.first {

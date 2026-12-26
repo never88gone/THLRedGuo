@@ -1365,4 +1365,70 @@ final class SourceAliasAndSigningTests: XCTestCase {
         XCTAssertTrue(vm.hasSearched)
         XCTAssertEqual(vm.searchResults.count, 1)
     }
+
+    @MainActor
+    func testSearchViewModelLoadMoreRetainsEmptySourceItemsAndDeduplicates() async throws {
+        final class PagedSearchStubProtocol: URLProtocol {
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                let url = request.url!
+                let body: Data
+                if url.path.contains("device_register") {
+                    body = Data(#"{"device_id_str":"7345678901234567102","install_id_str":"7345678901234567202"}"#.utf8)
+                } else if url.path.contains("search/tab/v") {
+                    let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                    let offset = Int(queryItems?.first(where: { $0.name == "offset" || $0.name == "passback" })?.value ?? "0") ?? 0
+                    if offset == 0 {
+                        body = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                            "tab_type": 29, "title": "剧集", "has_more": true, "next_offset": 10,
+                            "data": [["video_data": [["series_id": "7345678901234567201", "title": "首页结果1", "episode_cnt": 10]]]]
+                        ]]])
+                    } else {
+                        body = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                            "tab_type": 29, "title": "剧集", "has_more": false, "next_offset": 20,
+                            "data": [["video_data": [
+                                ["series_id": "7345678901234567201", "title": "首页结果1", "episode_cnt": 10],
+                                ["series_id": "7345678901234567202", "title": "翻页结果2", "episode_cnt": 20]
+                            ]]]
+                        ]]])
+                    }
+                } else {
+                    body = Data(#"{"code":0}"#.utf8)
+                }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PagedSearchStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(#"{"device_id":"7345678901234567102","iid":"7345678901234567202"}"#, forKey: "thl_tv_hongguo_device_session")
+        defaults.set("hongguo", forKey: "zgj_tv_current_source")
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, persistentDeviceSession: true, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let repo = NativeRepository(bridge: bridge, playbackBridge: bridge)
+        let store = LocalStore(defaults: defaults)
+        await JSSourceService.shared.initialize()
+
+        let vm = SearchViewModel(repository: repo, store: store)
+        await vm.executeSearch(keyword: "分页")
+        XCTAssertEqual(vm.searchResults.map(\.title), ["首页结果1"])
+        XCTAssertTrue(vm.hasMore)
+
+        await vm.loadMore()
+        XCTAssertEqual(vm.searchResults.map(\.title), ["首页结果1", "翻页结果2"])
+        XCTAssertFalse(vm.hasMore)
+    }
 }

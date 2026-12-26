@@ -148,7 +148,7 @@ public struct PosterArtworkView: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.bottom, 12)
+                .padding(.bottom, 44)
             }
         }
     }
