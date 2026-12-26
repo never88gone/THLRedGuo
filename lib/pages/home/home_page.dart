@@ -1133,7 +1133,9 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: const BoxConstraints(maxWidth: 420),
           child: Card(
             elevation: 0,
-            color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
+            color: isDark
+                ? AppColors.glassElevatedDarkTop
+                : AppColors.glassElevatedLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
@@ -1190,7 +1192,9 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: const BoxConstraints(maxWidth: 540),
           child: Card(
             elevation: 0,
-            color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
+            color: isDark
+                ? AppColors.glassElevatedDarkTop
+                : AppColors.glassElevatedLightTop,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
@@ -1430,201 +1434,193 @@ class _HomeScreenState extends State<HomeScreen> {
           (5, Icons.settings_outlined, Icons.settings_rounded, '设置'),
         ];
         final navIndex = destinations.indexWhere((item) => item.$1 == _tab);
-        final scaffold = DecoratedBox(
-          decoration: const BoxDecoration(color: AppColors.transparent),
-          child: Scaffold(
-            backgroundColor: AppColors.transparent,
-            appBar: _tab == 0
-                ? HomeAppBarView(
-                    selectionMode: _selectionMode,
-                    selectedEmpty: _selectedDramas.isEmpty,
-                    tab: _tab,
-                    sourceGroups: _sourceGroups,
-                    group: _group,
-                    showRecommendations: _showRecommendations,
-                    searchVisible: _searchVisible,
-                    television: television,
-                    canDownload: widget.store.canDownload,
-                    supportsDownloads: widget.repository.supportsDownloads,
-                    supportsSourceManagement:
-                        widget.repository.supportsSourceManagement,
-                    sourcesEmpty: _hasNoSourcePlugins,
-                    loading: _loading || _loadingMore || _categoriesLoading,
-                    catalogSortLabel: widget.store.catalogView.sort.label,
-                    isSortedOrFiltered:
-                        widget.store.catalogView.sort != CatalogSort.source ||
-                        widget.store.catalogView.release.isNotEmpty,
-                    screenWidth: constraints.maxWidth,
-                    onClearSelection: () => setState(_selectedDramas.clear),
-                    onCancelSelection: _cancelSelection,
-                    onChangeGroup: _changeGroup,
-                    onChooseCatalogView: _chooseCatalogView,
-                    onOpenRankings: _openRankings,
-                    onStartSelection: () =>
-                        setState(() => _selectionMode = true),
-                    onToggleSearch: _toggleSearch,
-                    onRefreshCatalog: _refreshCatalog,
-                    onMoreAction: _handleHomeMoreAction,
-                    onOpenSourceSwitcher: _openSourceSwitcher,
-                  )
-                : null,
-            body: SafeArea(
-              top: false,
-              child: Row(
-                children: [
-                  if (television) ...[
-                    SizedBox(
-                      width: 164,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 24, 8, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final entry in destinations)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 14),
-                                child: RemoteButton(
-                                  key: ValueKey('tv-nav-${entry.$1}'),
-                                  label: entry.$4,
-                                  icon: entry.$3,
-                                  selected: _tab == entry.$1,
-                                  autofocus: entry.$1 == 0,
-                                  onPressed: () => _onNavSelected(entry.$1),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const VerticalDivider(width: 1),
-                  ] else if (desktop) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
-                      child: LiquidGlass(
-                        variant: LiquidGlassVariant.elevated,
-                        borderRadius: 26,
-                        blurSigma: 24,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: NavigationRail(
-                          backgroundColor: AppColors.transparent,
-                          selectedIndex: navIndex,
-                          onDestinationSelected: (index) =>
-                              _onNavSelected(destinations[index].$1),
-                          labelType: NavigationRailLabelType.all,
-                          groupAlignment: -.8,
-                          destinations: [
-                            for (final item in destinations)
-                              NavigationRailDestination(
-                                icon: Icon(item.$2),
-                                selectedIcon: Icon(item.$3),
-                                label: Text(item.$4),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Offstage(
-                            offstage: _tab == 4,
-                            child: _tab == 4
-                                ? const SizedBox.shrink()
-                                : _tab == 0
-                                ? _isSourceInitializing
-                                      ? _buildInitializingSourceView(context)
-                                      : _hasNoSourcePlugins
-                                      ? _buildEmptySourcePluginGuide(context)
-                                      : !widget.store.isPrivateSourceUnlocked(
-                                          _source.id,
-                                        )
-                                      ? _buildLockedPrivateSourceView(context)
-                                      : _catalog(
-                                          selectionInBody:
-                                              desktop || television,
-                                        )
-                                : {1, 2}.contains(_tab)
-                                ? AccountScreen(
-                                    repository: widget.repository,
-                                    store: widget.store,
-                                    initialHistory: widget.initialTab == 2,
-                                    onOpen: _openDrama,
-                                    onOpenSettings: () => _changeTab(5),
-                                    localLibraryBuilder: (history) => SavedLibrary(
-                                      key: ValueKey(
-                                        'my-local-$history-${widget.store.source}',
-                                      ),
-                                      repository: widget.repository,
-                                      store: widget.store,
-                                      history: history,
-                                      onOpen: _openDrama,
-                                      onContinue: (drama) =>
-                                          _openDrama(drama, resume: true),
-                                      onDownload:
-                                          widget.repository.supportsDownloads &&
-                                              widget.store.canDownload
-                                          ? (drama) => _openDrama(
-                                              drama,
-                                              download: true,
-                                            )
-                                          : null,
-                                    ),
-                                  )
-                                : _tab == 3
-                                ? DownloadsScreen(
-                                    repository: widget.repository,
-                                    store: widget.store,
-                                    embedded: true,
-                                  )
-                                : _tab == 5
-                                ? SettingsScreen(
-                                    repository: widget.repository,
-                                    store: widget.store,
-                                    privacyController: widget.privacyController,
-                                    embedded: true,
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Offstage(
-                            offstage: _tab != 4,
-                            child: TickerMode(
-                              enabled: _tab == 4,
-                              child: VideoFeedScreen(
-                                key: const ValueKey('home-video-feed'),
-                                controller: _feed,
-                                active: _tab == 4,
+        final scaffold = Scaffold(
+          appBar: _tab == 0
+              ? HomeAppBarView(
+                  selectionMode: _selectionMode,
+                  selectedEmpty: _selectedDramas.isEmpty,
+                  tab: _tab,
+                  sourceGroups: _sourceGroups,
+                  group: _group,
+                  showRecommendations: _showRecommendations,
+                  searchVisible: _searchVisible,
+                  television: television,
+                  canDownload: widget.store.canDownload,
+                  supportsDownloads: widget.repository.supportsDownloads,
+                  supportsSourceManagement:
+                      widget.repository.supportsSourceManagement,
+                  sourcesEmpty: _hasNoSourcePlugins,
+                  loading: _loading || _loadingMore || _categoriesLoading,
+                  catalogSortLabel: widget.store.catalogView.sort.label,
+                  isSortedOrFiltered:
+                      widget.store.catalogView.sort != CatalogSort.source ||
+                      widget.store.catalogView.release.isNotEmpty,
+                  screenWidth: constraints.maxWidth,
+                  onClearSelection: () => setState(_selectedDramas.clear),
+                  onCancelSelection: _cancelSelection,
+                  onChangeGroup: _changeGroup,
+                  onChooseCatalogView: _chooseCatalogView,
+                  onOpenRankings: _openRankings,
+                  onStartSelection: () => setState(() => _selectionMode = true),
+                  onToggleSearch: _toggleSearch,
+                  onRefreshCatalog: _refreshCatalog,
+                  onMoreAction: _handleHomeMoreAction,
+                  onOpenSourceSwitcher: _openSourceSwitcher,
+                )
+              : null,
+          body: SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                if (television) ...[
+                  SizedBox(
+                    width: 164,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 24, 8, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final entry in destinations)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: RemoteButton(
+                                key: ValueKey('tv-nav-${entry.$1}'),
+                                label: entry.$4,
+                                icon: entry.$3,
+                                selected: _tab == entry.$1,
+                                autofocus: entry.$1 == 0,
+                                onPressed: () => _onNavSelected(entry.$1),
                               ),
                             ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                ] else if (desktop) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+                    child: LiquidGlass(
+                      variant: LiquidGlassVariant.elevated,
+                      borderRadius: 26,
+                      blurSigma: 24,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: NavigationRail(
+                        backgroundColor: AppColors.transparent,
+                        selectedIndex: navIndex,
+                        onDestinationSelected: (index) =>
+                            _onNavSelected(destinations[index].$1),
+                        labelType: NavigationRailLabelType.all,
+                        groupAlignment: -.8,
+                        destinations: [
+                          for (final item in destinations)
+                            NavigationRailDestination(
+                              icon: Icon(item.$2),
+                              selectedIcon: Icon(item.$3),
+                              label: Text(item.$4),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
-              ),
-            ),
-            bottomNavigationBar: desktop || television
-                ? null
-                : _selectionMode
-                ? _selectionBar()
-                : AppBottomNavigation(
-                    selectedIndex: navIndex,
-                    onDestinationSelected: (index) =>
-                        _onNavSelected(destinations[index].$1),
-                    destinations: [
-                      for (final item in destinations)
-                        NavigationDestination(
-                          icon: Icon(item.$2),
-                          selectedIcon: Icon(item.$3),
-                          label: item.$4,
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Offstage(
+                          offstage: _tab == 4,
+                          child: _tab == 4
+                              ? const SizedBox.shrink()
+                              : _tab == 0
+                              ? _isSourceInitializing
+                                    ? _buildInitializingSourceView(context)
+                                    : _hasNoSourcePlugins
+                                    ? _buildEmptySourcePluginGuide(context)
+                                    : !widget.store.isPrivateSourceUnlocked(
+                                        _source.id,
+                                      )
+                                    ? _buildLockedPrivateSourceView(context)
+                                    : _catalog(
+                                        selectionInBody: desktop || television,
+                                      )
+                              : {1, 2}.contains(_tab)
+                              ? AccountScreen(
+                                  repository: widget.repository,
+                                  store: widget.store,
+                                  initialHistory: widget.initialTab == 2,
+                                  onOpen: _openDrama,
+                                  onOpenSettings: () => _changeTab(5),
+                                  localLibraryBuilder: (history) => SavedLibrary(
+                                    key: ValueKey(
+                                      'my-local-$history-${widget.store.source}',
+                                    ),
+                                    repository: widget.repository,
+                                    store: widget.store,
+                                    history: history,
+                                    onOpen: _openDrama,
+                                    onContinue: (drama) =>
+                                        _openDrama(drama, resume: true),
+                                    onDownload:
+                                        widget.repository.supportsDownloads &&
+                                            widget.store.canDownload
+                                        ? (drama) =>
+                                              _openDrama(drama, download: true)
+                                        : null,
+                                  ),
+                                )
+                              : _tab == 3
+                              ? DownloadsScreen(
+                                  repository: widget.repository,
+                                  store: widget.store,
+                                  embedded: true,
+                                )
+                              : _tab == 5
+                              ? SettingsScreen(
+                                  repository: widget.repository,
+                                  store: widget.store,
+                                  privacyController: widget.privacyController,
+                                  embedded: true,
+                                )
+                              : const SizedBox.shrink(),
                         ),
+                      ),
+                      Positioned.fill(
+                        child: Offstage(
+                          offstage: _tab != 4,
+                          child: TickerMode(
+                            enabled: _tab == 4,
+                            child: VideoFeedScreen(
+                              key: const ValueKey('home-video-feed'),
+                              controller: _feed,
+                              active: _tab == 4,
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
+                ),
+              ],
+            ),
           ),
+          bottomNavigationBar: desktop || television
+              ? null
+              : _selectionMode
+              ? _selectionBar()
+              : AppBottomNavigation(
+                  selectedIndex: navIndex,
+                  onDestinationSelected: (index) =>
+                      _onNavSelected(destinations[index].$1),
+                  destinations: [
+                    for (final item in destinations)
+                      NavigationDestination(
+                        icon: Icon(item.$2),
+                        selectedIcon: Icon(item.$3),
+                        label: item.$4,
+                      ),
+                  ],
+                ),
         );
         if (!television && !_selectionMode) return scaffold;
         return PopScope(
