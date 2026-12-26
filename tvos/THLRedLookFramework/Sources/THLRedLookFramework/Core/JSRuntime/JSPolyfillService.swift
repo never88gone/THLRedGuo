@@ -229,7 +229,10 @@ final class JSPolyfillService {
                     req.setValue(cookie, forHTTPHeaderField: "Cookie")
                 }
             }
-            if let body = opts?["body"] as? String {
+            if let bodyB64 = opts?["bodyBase64"] as? String, !bodyB64.isEmpty,
+               let bodyData = Data(base64Encoded: bodyB64) {
+                req.httpBody = bodyData
+            } else if let body = opts?["body"] as? String {
                 req.httpBody = body.data(using: .utf8)
             }
 

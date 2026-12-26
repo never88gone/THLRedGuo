@@ -729,6 +729,7 @@ globalThis.__native_save_device = function(json) {
         });
       }
       final body = params['body']?.toString();
+      final bodyBase64 = params['bodyBase64']?.toString();
 
       final uri = Uri.parse(url);
       final account = enableHongguoBindings
@@ -792,8 +793,12 @@ globalThis.__native_save_device = function(json) {
               ..followRedirects =
                   !(accountBusiness && (account?.loggedIn ?? false)) &&
                   params['redirect'] != 'manual';
-        if (body != null && method != 'HEAD' && method != 'GET') {
-          request.body = body;
+        if (method != 'HEAD' && method != 'GET') {
+          if (bodyBase64 != null && bodyBase64.isNotEmpty) {
+            request.bodyBytes = base64Decode(bodyBase64);
+          } else if (body != null) {
+            request.body = body;
+          }
         }
         if (enableHongguoBindings &&
             SourceDiagnostics.stageFor(uri) == '播放解析') {
@@ -2016,7 +2021,10 @@ globalThis.fetch = function(url, opts) {
   var method = (opts.method || 'GET').toUpperCase();
   var headers = opts.headers || {};
   var body = opts.body || '';
-  if (typeof body === 'object') {
+  var bodyBase64 = opts.bodyBase64 ? String(opts.bodyBase64) : '';
+  if (bodyBase64) {
+    body = '';
+  } else if (typeof body === 'object') {
     try { body = JSON.stringify(body); } catch (_) {}
   }
   var id = ++globalThis.__fetchReqId;
@@ -2028,6 +2036,7 @@ globalThis.fetch = function(url, opts) {
       method: method,
       headers: headers,
       body: String(body),
+      bodyBase64: bodyBase64,
       timeoutMs: opts.timeoutMs || 12000,
       redirect: opts.redirect || 'follow',
       responseType: opts.responseType ? String(opts.responseType) : ''
