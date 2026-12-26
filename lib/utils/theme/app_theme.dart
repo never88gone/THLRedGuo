@@ -37,6 +37,9 @@ abstract final class AppTheme {
 
   static ThemeData _theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
+    final background = dark
+        ? AppColors.glassAmbientBaseDark
+        : AppColors.glassAmbientBaseLight;
     final surface = dark ? AppColors.darkSurface : AppColors.lightSurface;
     final accent = dark ? AppColors.hongguoRed : AppColors.hongguoRedDark;
     final scheme = ColorScheme(
@@ -86,8 +89,8 @@ abstract final class AppTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: AppColors.transparent,
-      canvasColor: AppColors.transparent,
+      scaffoldBackgroundColor: background,
+      canvasColor: background,
       fontFamily: 'Hiragino Sans GB',
       fontFamilyFallback: const ['PingFang SC', 'Helvetica Neue', 'sans-serif'],
       appBarTheme: AppBarTheme(
@@ -236,9 +239,7 @@ abstract final class AppTheme {
           ),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
-        tileColor: AppColors.transparent,
-      ),
+      listTileTheme: const ListTileThemeData(tileColor: AppColors.transparent),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.transparent,
