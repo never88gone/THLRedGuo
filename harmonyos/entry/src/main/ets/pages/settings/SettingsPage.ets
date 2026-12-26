@@ -5,21 +5,8 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { Constants } from '../../common/Constants';
 import { LocalStore } from '../../core/store/LocalStore';
-import {
-  DISPLAY_MODE_AUTO,
-  DISPLAY_MODE_MOBILE,
-  DISPLAY_MODE_DESKTOP,
-  DISPLAY_MODE_TV,
-  LayoutConfig
-} from '../../core/ui/LayoutConfig';
-import {
-  AppTheme,
-  THEME_DARK,
-  THEME_LIGHT,
-  THEME_SYSTEM,
-  THEME_BRAND
-} from '../../core/ui/AppTheme';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
+import { WebDavSyncService } from '../../core/sync/WebDavSyncService';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
 import {
   PlaybackPreferences,
@@ -40,8 +27,10 @@ import { SettingsAboutSection } from './components/SettingsAboutSection';
 @Component
 export struct SettingsPage {
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('isIndexVisible') @Watch('onIndexVisibleChange') isIndexVisible: boolean = true;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
+  @State webDavStatus: string = '尚未配置 · 支持跨端加密云同步';
 
   private prefsListener = (next: PlaybackPreferences) => {
     this.prefs = next;
@@ -56,6 +45,12 @@ export struct SettingsPage {
     this.syncState();
   }
 
+  onIndexVisibleChange(): void {
+    if (this.isIndexVisible) {
+      this.syncState();
+    }
+  }
+
   aboutToDisappear(): void {
     LocalStore.getInstance().removePreferencesListener(this.prefsListener);
   }
@@ -65,85 +60,20 @@ export struct SettingsPage {
     const summary = StorageHelper.getSummary(LocalStore.getInstance().getContext());
     const usedTotal = summary.cacheBytes + summary.downloadsBytes;
     this.storageSubtitle = `已占用 ${formatStorageBytes(usedTotal)} · 机身可用 ${formatStorageBytes(summary.freeBytes)}`;
+    this.refreshWebDavStatus();
   }
 
-  private async updateFlag(field: string, value: boolean): Promise<void> {
-    const next = LocalStore.getInstance().getPlaybackPreferences();
-    if (field === 'autoAdvance') next.autoAdvance = value;
-    if (field === 'pictureInPicture') next.pictureInPicture = value;
-    if (field === 'danmaku') next.danmaku = value;
-    if (field === 'hardwareDecode') next.hardwareDecode = value;
-    if (field === 'backgroundAudio') next.backgroundAudio = value;
-    if (field === 'wifiOnlyDownload') next.wifiOnlyDownload = value;
-    if (field === 'verticalEpisodeSwipe') next.verticalEpisodeSwipe = value;
-    if (field === 'quietEpisodeAdvance') next.quietEpisodeAdvance = value;
-    next.sourceUpdatedAt = Date.now();
-    this.prefs = next;
-    await LocalStore.getInstance().savePlaybackPreferences(next);
-  }
-
-  private async updateTextPref(field: string, value: string): Promise<void> {
-    const next = LocalStore.getInstance().getPlaybackPreferences();
-    if (field === 'displayMode') next.displayMode = value;
-    if (field === 'themeMode') next.themeMode = value;
-    next.sourceUpdatedAt = Date.now();
-    this.prefs = next;
-    await LocalStore.getInstance().savePlaybackPreferences(next);
-  }
-
-  showDisplayModePicker(): void {
-    promptAction.showActionMenu({
-      title: '切换页面显示模式',
-      buttons: [
-        { text: '自动识别设备 (推荐)', color: AppColors.textPrimary },
-        { text: '手机竖屏版', color: AppColors.textPrimary },
-        { text: '电脑 / 平板宽屏版', color: AppColors.textPrimary },
-        { text: '电视大屏 / 遥控器版', color: AppColors.textPrimary }
-      ]
-    }, (err, data) => {
-      if (!err) {
-        const modes = [DISPLAY_MODE_AUTO, DISPLAY_MODE_MOBILE, DISPLAY_MODE_DESKTOP, DISPLAY_MODE_TV];
-        this.updateTextPref('displayMode', modes[data.index]);
-        LayoutConfig.syncAppStorageLayout(modes[data.index]);
-        promptAction.showToast({ message: `页面模式已切换: ${modes[data.index]}` });
+  private async refreshWebDavStatus(): Promise<void> {
+    try {
+      const state = await WebDavSyncService.getInstance().loadState();
+      if (state.lastSyncMs > 0) {
+        this.webDavStatus = state.lastStatusText;
+      } else if (state.config.username) {
+        this.webDavStatus = `已配置账号 (${state.config.username})`;
+      } else {
+        this.webDavStatus = '尚未配置 · 支持跨端加密云同步';
       }
-    });
-  }
-
-  showThemePicker(): void {
-    promptAction.showActionMenu({
-      title: '外观与色彩主题',
-      buttons: [
-        { text: '浅色模式 (明亮清新)', color: AppColors.textPrimary },
-        { text: '深色模式 (暗黑质感)', color: AppColors.textPrimary },
-        { text: '跟随系统深浅色', color: AppColors.textPrimary },
-        { text: '红果品牌红主题', color: AppColors.hongguoRed }
-      ]
-    }, async (err, data) => {
-      if (!err) {
-        const themes = [THEME_LIGHT, THEME_DARK, THEME_SYSTEM, THEME_BRAND];
-        const chosen = themes[data.index] || THEME_DARK;
-        await this.updateTextPref('themeMode', chosen);
-        AppTheme.apply(chosen, true);
-        promptAction.showToast({ message: `主题已应用: ${chosen}` });
-      }
-    });
-  }
-
-  clearHistoryData(): void {
-    promptAction.showDialog({
-      title: '清除历史数据',
-      message: '确定要清除所有本地播放进度与搜索历史吗？',
-      buttons: [
-        { text: '取消', color: AppColors.textSecondary },
-        { text: '确认清除', color: AppColors.hongguoRed }
-      ]
-    }, (err, data) => {
-      if (!err && data.index === 1) {
-        LocalStore.getInstance().clearAllHistory();
-        promptAction.showToast({ message: '本地历史记录已清空' });
-      }
-    });
+    } catch (_) {}
   }
 
   checkAppUpdate(): void {
@@ -193,8 +123,8 @@ export struct SettingsPage {
           SettingsDisplaySection({
             displayMode: this.prefs.displayMode,
             themeMode: this.prefs.themeMode,
-            onShowDisplayModePicker: () => this.showDisplayModePicker(),
-            onShowThemePicker: () => this.showThemePicker()
+            onShowDisplayModePicker: () => router.pushUrl({ url: 'pages/settings/DisplayModePage' }),
+            onShowThemePicker: () => router.pushUrl({ url: 'pages/settings/ThemeSettingsPage' })
           })
 
           SettingsPlaybackSection({
@@ -203,18 +133,12 @@ export struct SettingsPage {
             selectedSpeed: getSpeedLabel(this.prefs.speed),
             fillStyleLabel: getFillStyleLabel(this.prefs.fillStyle),
             danmakuEnabled: this.prefs.danmaku,
-            backgroundAudio: this.prefs.backgroundAudio,
-            hardwareDecode: this.prefs.hardwareDecode,
             onOpenPlaybackSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlaybackSettingsPage' });
             },
             onOpenFillStyleSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlayerFillSettingsPage' });
-            },
-            onToggleAutoAdvance: (isOn: boolean) => this.updateFlag('autoAdvance', isOn),
-            onToggleDanmaku: (isOn: boolean) => this.updateFlag('danmaku', isOn),
-            onToggleBackgroundAudio: (isOn: boolean) => this.updateFlag('backgroundAudio', isOn),
-            onToggleHardwareDecode: (isOn: boolean) => this.updateFlag('hardwareDecode', isOn)
+            }
           })
 
           SettingsSourceSection({
@@ -225,19 +149,21 @@ export struct SettingsPage {
 
           SettingsStorageSection({
             wifiOnlyDownload: this.prefs.wifiOnlyDownload,
+            qualityLabel: getQualityLabel(this.prefs.quality),
             storageSubtitle: this.storageSubtitle,
-            onToggleWifiOnly: (isOn: boolean) => this.updateFlag('wifiOnlyDownload', isOn),
+            onOpenDownloadPreferences: () => router.pushUrl({ url: 'pages/settings/DownloadPreferencesPage' }),
             onShowDownloads: () => router.pushUrl({ url: 'pages/downloads/DownloadsPage', params: { showBack: true } }),
             onOpenStorageSettings: () => router.pushUrl({ url: 'pages/settings/StorageSettingsPage' })
           })
 
           SettingsBackupSection({
+            webDavStatus: this.webDavStatus,
+            onOpenWebDavSync: () => router.pushUrl({ url: 'pages/settings/WebDavSyncPage' }),
             onShowBackupDialog: () => router.pushUrl({ url: 'pages/settings/BackupSettingsPage' })
           })
 
           SettingsPrivacySection({
-            onShowPrivacyLock: () => router.pushUrl({ url: 'pages/privacy/PrivacySettingsPage' }),
-            onClearHistory: () => this.clearHistoryData()
+            onShowPrivacyLock: () => router.pushUrl({ url: 'pages/privacy/PrivacySettingsPage' })
           })
 
           SettingsAboutSection({

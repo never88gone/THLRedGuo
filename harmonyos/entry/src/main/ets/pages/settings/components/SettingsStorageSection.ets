@@ -4,8 +4,9 @@ import { AppColors } from '../../../common/AppColors';
 export struct SettingsStorageSection {
   @StorageProp('themeVersion') themeVersion: number = 0;
   @Prop wifiOnlyDownload: boolean = true;
+  @Prop qualityLabel: string = '1080P 超清';
   @Prop storageSubtitle: string = '计算中...';
-  onToggleWifiOnly: (isOn: boolean) => void = () => {};
+  onOpenDownloadPreferences: () => void = () => {};
   onShowDownloads: () => void = () => {};
   onOpenStorageSettings: () => void = () => {};
 
@@ -23,23 +24,24 @@ export struct SettingsStorageSection {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(AppColors.textPrimary)
-          Text('仅在 Wi-Fi 网络下下载视频')
+          Text(`${this.wifiOnlyDownload ? '仅 Wi-Fi 下载' : '允许移动网络下载'} · 默认 ${this.qualityLabel}`)
             .fontSize(12)
             .fontColor(AppColors.textSecondary)
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Toggle({ type: ToggleType.Switch, isOn: this.wifiOnlyDownload })
-          .selectedColor(AppColors.hongguoRed)
-          .onChange((isOn: boolean) => {
-            this.onToggleWifiOnly(isOn);
-          })
+        Text('>')
+          .fontSize(14)
+          .fontColor(AppColors.textSecondary)
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+      .padding({ left: 14, right: 14, top: 12, bottom: 12 })
       .backgroundColor(AppColors.bgCard)
       .borderRadius({ topLeft: 12, topRight: 12 })
+      .onClick(() => {
+        this.onOpenDownloadPreferences();
+      })
 
       Row() {
         Column({ space: 4 }) {
