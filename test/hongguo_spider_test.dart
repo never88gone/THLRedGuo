@@ -2,6 +2,7 @@ import 'test_helpers/official_source_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -602,18 +603,21 @@ void main() {
         }
         paths.add(path);
         final query = request.url.queryParameters;
+        final isPlaybackV5 = path == '/novel/player/multi_video_model/player/v1';
+        final expectedVerCode = isPlaybackV5 ? '74332' : '74932';
+        final expectedVerName = isPlaybackV5 ? '7.4.3.32' : '7.4.9.32';
         for (final field in [
           'version_code',
           'manifest_version_code',
           'update_version_code',
           'pv_player',
         ]) {
-          expect(query[field], '74932');
+          expect(query[field], expectedVerCode);
         }
-        expect(query['version_name'], '7.4.9.32');
+        expect(query['version_name'], expectedVerName);
         expect(
           request.headers['user-agent'],
-          startsWith('com.phoenix.read/74932 '),
+          startsWith('com.phoenix.read/$expectedVerCode '),
         );
         if (path == '/reading/bookapi/video_tab/multi_video_model/v') {
           expect(SourceDiagnostics.stageFor(request.url), '播放解析');
@@ -622,7 +626,10 @@ void main() {
           expect(request.body, isEmpty);
           return http.Response('', 200);
         }
-        final body = jsonDecode(request.body) as Map;
+        final decodedBody = isPlaybackV5
+            ? utf8.decode(gzip.decode(request.bodyBytes))
+            : request.body;
+        final body = jsonDecode(decodedBody) as Map;
         if (path.endsWith('video_detail/v1/')) {
           expect(SourceDiagnostics.stageFor(request.url), '详情');
           expect(body['series_id'], series);
@@ -681,6 +688,8 @@ void main() {
       expect((await runtime.play('', '${series}_$video')).url, media);
       expect(paths, [
         '/novel/player/multi_video_detail/v1/',
+        '/novel/player/multi_video_model/player/v1',
+        '/novel/player/multi_video_model/player/v1',
         '/reading/bookapi/video_tab/multi_video_model/v',
         '/reading/bookapi/video_tab/multi_video_model/v',
         '/reading/bookapi/video_tab/multi_video_model/v',
@@ -1017,7 +1026,18 @@ void main() {
         'api5-normal.fqnovel.com',
       ]);
       expect(retryLog[4].medusa, 'synthetic-signature');
-      final entries = retryDiagnostics.entries.where((e) => e.stage == '播放解析');
+      final allPlayEntries = retryDiagnostics.entries
+          .where((e) => e.stage == '播放解析')
+          .toList();
+      expect(
+        allPlayEntries
+            .where((e) => e.url.contains('/multi_video_model/player/v1'))
+            .map((e) => e.hasMedusa),
+        [true, true],
+      );
+      final entries = allPlayEntries
+          .where((e) => e.url.contains('/video_tab/multi_video_model/'))
+          .toList();
       expect(
         entries.map((e) => e.hasMedusa),
         retryLog.map((r) => r.medusa != null),
@@ -1218,8 +1238,10 @@ void main() {
       );
       expect(calls, 1);
     });
-    test('6. App 播放解析真实模型地址，不使用网页预览兜底', () async {
+    test('6. App 播放解析优先走 V5 gzip 接口并正确解密 spade_a v2，不使用网页预览兜底', () async {
       const media = 'https://synthetic.qznovelvod.com/video/synthetic.mp4';
+      const spadeV2 =
+          'lM5h2HX5ar0otS63LrItsC1P0O9Oh3GFcYWPh4+CjICMSHBZSEhnTgpnTF1LTA==';
       var modelRequests = 0;
       final client = MockClient((request) async {
         if (request.url.path == '/service/2/device_register/') {
@@ -1237,26 +1259,38 @@ void main() {
           );
         }
         modelRequests++;
-        expect(request.method, 'GET');
+        expect(request.method, 'POST');
         expect(
           request.url.path,
-          '/reading/bookapi/video_tab/multi_video_model/v',
+          '/novel/player/multi_video_model/player/v1',
         );
-        expect(request.url.queryParameters['video_id'], '7345678901234568001');
-        expect(request.url.queryParameters['video_platform'], '1024');
+        expect(request.url.queryParameters['version_code'], '74332');
+        expect(request.url.queryParameters['version_name'], '7.4.3.32');
+        expect(request.headers['content-encoding'], 'gzip');
         expect(
-          request.url.queryParameters['need_all_video_definition'],
-          'true',
+          request.headers['x-ss-stub'],
+          md5.convert(request.bodyBytes).toString().toUpperCase(),
         );
-        expect(request.body, isEmpty);
+        expect(request.headers['x-medusa'], isNotEmpty);
+        final payload =
+            jsonDecode(utf8.decode(gzip.decode(request.bodyBytes))) as Map;
+        expect(payload['dr_scene'], 'player');
+        expect((payload['biz_param'] as Map)['device_level'], 1);
+        expect(payload['mixed_video_id_map'], {
+          '1': ['7345678901234568001'],
+        });
         final model = {
           'video_list': {
             'main': {
               'main_url': base64Encode(utf8.encode(media)),
-              'codec_type': 'h264',
-              'definition': '1080p',
-              'vwidth': 1080,
-              'vheight': 1920,
+              'encrypt_info': {'spade_a': spadeV2},
+              'video_meta': {
+                'codec_type': 'bytevc1',
+                'definition': '1080p',
+                'vwidth': 1080,
+                'vheight': 1920,
+                'size': 2048,
+              },
             },
           },
         };
@@ -1264,7 +1298,7 @@ void main() {
           jsonEncode({
             'code': 0,
             'data': {
-              'video_model_data': {
+              '1004': {
                 '7345678901234568000': {'video_model': '{}'},
                 '7345678901234568001': {'video_model': jsonEncode(model)},
               },
@@ -1283,6 +1317,7 @@ void main() {
       );
       expect(result.url, media);
       expect(result.quality, 1080);
+      expect(result.decryptionKey, '00112233445566778899aabbccddeeff');
       expect(modelRequests, 1);
     });
     test('7. App 搜索注册会话、精确 ID 与分页传递', () async {
