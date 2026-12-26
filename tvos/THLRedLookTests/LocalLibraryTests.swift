@@ -1049,4 +1049,386 @@ final class SourceAliasAndSigningTests: XCTestCase {
         XCTAssertFalse((signed?["x-gorgon"] as? String ?? "").isEmpty)
         XCTAssertEqual(signed?["x-khronos"] as? String, "1700000000")
     }
+
+    private func isolatedStorage() throws -> (UserDefaults, String) {
+        let name = "THLRedLook.QA.SourceAlias." + UUID().uuidString
+        return (try XCTUnwrap(UserDefaults(suiteName: name)), name)
+    }
+
+    func testGuestDeviceSaveAndSyncGuardAccountAndUntrustedSources() async throws {
+        let originalConfig = THLRedLookSDK.configuration
+        defer { THLRedLookSDK.configure(originalConfig) }
+
+        let trustedScript = "const meta = { id: 'hongguo', name: '官方测试', version: '999.0.0' }; var spider = { play: function() { return {}; } };"
+        THLRedLookSDK.configure(THLRedLookConfiguration(trustedHongguoScriptSHA256s: [SourceDiagnostics.fingerprint(trustedScript)]))
+
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let existingGuest = #"{"device_id":"7345678901234567100","iid":"7345678901234567200"}"#
+        defaults.set(existingGuest, forKey: "thl_tv_hongguo_device_session")
+        defaults.set(2000.0, forKey: "thl_tv_hongguo_guest_created_at")
+
+        let polyfill = JSPolyfillService(
+            httpSession: .shared,
+            persistentDeviceSession: true,
+            deviceDefaults: defaults,
+            timeProvider: { 3000.0 },
+            accountSnapshot: {
+                (HongguoAccountRecord(id: "u1", nickname: "账号", cookies: [HongguoCookie(name: "sessionid", value: "abc", domain: "reading.snssdk.com", path: "/", expires: nil)]), 5)
+            }
+        )
+
+        let traceLoggedIn = HttpTraceHolder()
+        let loggedInCtx = try XCTUnwrap(JSContext())
+        polyfill.setupContext(context: loggedInCtx, sourceId: "hongguo", script: trustedScript, httpTrace: traceLoggedIn)
+        XCTAssertTrue(traceLoggedIn.guestSnapshot.json.isEmpty)
+        loggedInCtx.evaluateScript(#"__native_save_device('{"device_id":"7345678901234567888","iid":"7345678901234567999"}');"#)
+        XCTAssertEqual(defaults.string(forKey: "thl_tv_hongguo_device_session"), existingGuest)
+        XCTAssertFalse(polyfill.synchronizeGuestSession(loggedInCtx, sourceId: "hongguo", httpTrace: traceLoggedIn))
+
+        let polyfillCustom = JSPolyfillService(
+            httpSession: .shared,
+            persistentDeviceSession: true,
+            deviceDefaults: defaults,
+            timeProvider: { 3000.0 },
+            accountSnapshot: { (nil, 0) }
+        )
+        let customCtx = try XCTUnwrap(JSContext())
+        let customScript = "const meta={id:'custom',name:'Custom',version:'1.0.0'};"
+        polyfillCustom.setupContext(context: customCtx, sourceId: "custom", script: customScript, httpTrace: HttpTraceHolder())
+        customCtx.evaluateScript(#"__native_save_device('{"device_id":"7345678901234567777","iid":"7345678901234567666"}');"#)
+        XCTAssertEqual(defaults.string(forKey: "thl_tv_hongguo_device_session"), existingGuest)
+
+        let guestCtx = try XCTUnwrap(JSContext())
+        let traceGuest = HttpTraceHolder()
+        polyfillCustom.setupContext(context: guestCtx, sourceId: "hongguo", script: trustedScript, httpTrace: traceGuest)
+        guestCtx.evaluateScript(#"__native_save_device('invalid-json');"#)
+        XCTAssertEqual(defaults.string(forKey: "thl_tv_hongguo_device_session"), existingGuest)
+        XCTAssertEqual(defaults.double(forKey: "thl_tv_hongguo_guest_created_at"), 2000.0)
+
+        defaults.set(#"{"device_id":"7345678901234567555","iid":"7345678901234567444"}"#, forKey: "thl_tv_hongguo_device_session")
+        defaults.set(0.0, forKey: "thl_tv_hongguo_guest_created_at")
+        XCTAssertFalse(polyfillCustom.synchronizeGuestSession(guestCtx, sourceId: "hongguo", httpTrace: traceGuest))
+    }
+
+    func testGuestSyncRetryTriggersOnNonFourEmptyResponsesAndManualRedirect() async throws {
+        final class RedirectAndEmptyProtocol: URLProtocol {
+            static let lock = NSLock()
+            nonisolated(unsafe) static var attempts = 0
+            nonisolated(unsafe) static var onAttempt2: (() -> Void)?
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                if request.url?.path == "/redirect-test" {
+                    let resp = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": "https://other.invalid/next"])!
+                    client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocolDidFinishLoading(self)
+                    return
+                }
+                let call = Self.lock.withLock { Self.attempts += 1; return Self.attempts }
+                if call <= 2 {
+                    if call == 2 {
+                        Self.lock.withLock { Self.onAttempt2 }?()
+                    }
+                    let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json", "Content-Length": "0"])!
+                    client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocolDidFinishLoading(self)
+                    return
+                }
+                let data = Data(#"{"url":"https://cdn.test-media.invalid/recovered.mp4","quality":1080}"#.utf8)
+                let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: data)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        }
+
+        RedirectAndEmptyProtocol.lock.withLock {
+            RedirectAndEmptyProtocol.attempts = 0
+            RedirectAndEmptyProtocol.onAttempt2 = nil
+        }
+        defer { RedirectAndEmptyProtocol.lock.withLock { RedirectAndEmptyProtocol.onAttempt2 = nil } }
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let oldGuest = #"{"device_id":"7345678901234567101","iid":"7345678901234567201"}"#
+        let freshGuest = #"{"device_id":"7345678901234567102","iid":"7345678901234567202"}"#
+        defaults.set(oldGuest, forKey: "thl_tv_hongguo_device_session")
+        defaults.set(100.0, forKey: "thl_tv_hongguo_guest_created_at")
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RedirectAndEmptyProtocol.self]
+        let session = URLSession(configuration: config, delegate: HongguoBusinessRedirectDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let recorder = SourceDiagnostics()
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, diagnostics: recorder, diagnosticContext: "同步测试", persistentDeviceSession: true, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let script = """
+        const meta = { id: 'hongguo', name: '官方测试', version: '999.0.0' };
+        var HongguoApp = { resetGuestSession: function() {} };
+        var spider = {
+            play: async function(flag, id, flags) {
+                var did = (globalThis.__hongguoCachedDevice && globalThis.__hongguoCachedDevice.device_id) || '';
+                if (did === '7345678901234567101') {
+                    await fetch('https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v?attempt=1');
+                    await fetch('https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v?attempt=2');
+                    return { parse: 0, url: '', error: 'EMPTY_RESPONSE' };
+                }
+                var redir = await fetch('https://reading.snssdk.com/redirect-test', { redirect: 'manual' });
+                if (redir.status !== 302) throw new Error('Expected manual redirect 302');
+                var r = await fetch('https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v?attempt=3');
+                return await r.json();
+            }
+        };
+        """
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["fileName": "hongguo.js", "script": script, "autoSelect": true])
+        _ = try await bridge.request(action: "jsSource.identity", payload: [:])
+
+        RedirectAndEmptyProtocol.lock.withLock {
+            RedirectAndEmptyProtocol.onAttempt2 = {
+                defaults.set(freshGuest, forKey: "thl_tv_hongguo_device_session")
+                defaults.set(200.0, forKey: "thl_tv_hongguo_guest_created_at")
+            }
+        }
+
+        let result = try await bridge.request(action: "resolve", payload: [
+            "source": "hongguo",
+            "drama": ["id": "hongguo:7345678901234567000", "source": "hongguo", "sourceId": "hongguo_7345678901234567000"],
+            "index": 1
+        ])
+        XCTAssertEqual(result["url"] as? String, "https://cdn.test-media.invalid/recovered.mp4")
+        XCTAssertTrue(recorder.entries.contains { $0.stage == "游客会话同步" })
+    }
+
+    func testBrokenOfficialSourceReportsInitFailureAndSeriesIdNormalized() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let recorder = SourceDiagnostics()
+        let bridge = NativeBridge(baseDirectory: root, diagnostics: recorder, diagnosticContext: "异常测试", persistentDeviceSession: false, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let broken = "const meta = { id: 'hongguo', name: 'Broken', version: '999.0.0' }; const spider = {};"
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["fileName": "hongguo.js", "script": broken, "autoSelect": true])
+        do {
+            _ = try await bridge.request(action: "resolve", payload: ["source": "hongguo", "drama": ["id": "hongguo:12345"], "index": 1])
+            XCTFail("Expected SOURCE_INIT_FAILED")
+        } catch {
+            XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "SOURCE_INIT_FAILED")
+        }
+
+        let valid = """
+        const meta = { id: 'hongguo', name: 'Valid', version: '999.0.1' };
+        var spider = {
+            detail: async function(id) {
+                return { list: [{ vod_id: id, vod_name: '标准化剧集', vod_play_url: '第1集$' + id + '_999999999999' }] };
+            },
+            play: async function(flag, url, flags) {
+                var sid = (flags && flags[0] && flags[0].seriesId) || '';
+                return { url: 'https://cdn.test-media.invalid/' + sid + '.mp4', quality: 1080 };
+            }
+        };
+        """
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["fileName": "hongguo.js", "script": valid, "autoSelect": true])
+        let detail = try await bridge.request(action: "detail", payload: ["source": "hongguo", "drama": ["id": "hongguo:7345678901234567000", "sourceId": "hongguo_7345678901234567000"]])
+        let chapters = try XCTUnwrap(detail["chapters"] as? [[String: Any]])
+        XCTAssertEqual(chapters.first?["url"] as? String, "7345678901234567000_999999999999")
+        let resolved = try await bridge.request(action: "resolve", payload: ["source": "hongguo", "drama": ["id": "hongguo:7345678901234567000", "sourceId": "hongguo:7345678901234567000"], "index": 1])
+        XCTAssertEqual(resolved["url"] as? String, "https://cdn.test-media.invalid/7345678901234567000.mp4")
+    }
+
+    func testTaskCancellationAbortsPendingNetworkRequestPromptly() async throws {
+        final class HangingProtocol: URLProtocol {
+            static let lock = NSLock()
+            nonisolated(unsafe) static var startedCount = 0
+            nonisolated(unsafe) static var stoppedCount = 0
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func startLoading() {
+                Self.lock.withLock { Self.startedCount += 1 }
+            }
+            override func stopLoading() {
+                Self.lock.withLock { Self.stoppedCount += 1 }
+                client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            }
+        }
+
+        HangingProtocol.lock.withLock {
+            HangingProtocol.startedCount = 0
+            HangingProtocol.stoppedCount = 0
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, persistentDeviceSession: false, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let script = """
+        const meta = { id: 'hongguo', name: '挂起测试', version: '999.0.0' };
+        var spider = {
+            play: async function() {
+                await fetch('https://reading.snssdk.com/slow', { timeoutMs: 25000 });
+                return { url: 'https://cdn.example.com/never.mp4' };
+            }
+        };
+        """
+        _ = try await bridge.request(action: "jsSource.saveAndLoad", payload: ["fileName": "hongguo.js", "script": script, "autoSelect": true])
+
+        let started = Date()
+        let task = Task {
+            try await bridge.request(action: "resolve", payload: ["source": "hongguo", "drama": ["id": "hongguo:123"], "index": 1])
+        }
+        let waitStart = Date()
+        while HangingProtocol.lock.withLock({ HangingProtocol.startedCount }) == 0 && Date().timeIntervalSince(waitStart) < 5.0 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(HangingProtocol.lock.withLock { HangingProtocol.startedCount }, 1)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertLessThan(elapsed, 3.0)
+        let stopDeadline = Date().addingTimeInterval(1.0)
+        while HangingProtocol.lock.withLock({ HangingProtocol.stoppedCount }) == 0 && Date() < stopDeadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(HangingProtocol.lock.withLock { HangingProtocol.stoppedCount }, 1)
+    }
+
+    @MainActor
+    func testSearchViewModelRetainsResultsWhenActiveSourceUnchanged() async throws {
+        final class SearchStubProtocol: URLProtocol {
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                let url = request.url!
+                let body: Data
+                if url.path.contains("device_register") {
+                    body = Data(#"{"device_id_str":"7345678901234567101","install_id_str":"7345678901234567201"}"#.utf8)
+                } else if url.path.contains("search/tab/v") {
+                    body = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                        "tab_type": 29, "title": "剧集", "has_more": false, "next_offset": 0,
+                        "data": [["video_data": [["series_id": "7345678901234567123", "title": "测试保留剧", "episode_cnt": 20]]]]
+                    ]]])
+                } else {
+                    body = Data(#"{"code":0}"#.utf8)
+                }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SearchStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(#"{"device_id":"7345678901234567101","iid":"7345678901234567201"}"#, forKey: "thl_tv_hongguo_device_session")
+        defaults.set("hongguo", forKey: "zgj_tv_current_source")
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, persistentDeviceSession: true, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let repo = NativeRepository(bridge: bridge, playbackBridge: bridge)
+        let store = LocalStore(defaults: defaults)
+        await JSSourceService.shared.initialize()
+
+        let vm = SearchViewModel(repository: repo, store: store)
+        await vm.executeSearch(keyword: "测试")
+        XCTAssertTrue(vm.hasSearched)
+        XCTAssertEqual(vm.searchResults.count, 1)
+
+        store.applySyncedData(history: [], follows: [:], followedDramas: [], source: "other_device_only_source", danmaku: true)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertTrue(vm.hasSearched)
+        XCTAssertEqual(vm.searchResults.count, 1)
+    }
+
+    @MainActor
+    func testSearchViewModelLoadMoreRetainsEmptySourceItemsAndDeduplicates() async throws {
+        final class PagedSearchStubProtocol: URLProtocol {
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                let url = request.url!
+                let body: Data
+                if url.path.contains("device_register") {
+                    body = Data(#"{"device_id_str":"7345678901234567102","install_id_str":"7345678901234567202"}"#.utf8)
+                } else if url.path.contains("search/tab/v") {
+                    let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                    let offset = Int(queryItems?.first(where: { $0.name == "offset" || $0.name == "passback" })?.value ?? "0") ?? 0
+                    if offset == 0 {
+                        body = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                            "tab_type": 29, "title": "剧集", "has_more": true, "next_offset": 10,
+                            "data": [["video_data": [["series_id": "7345678901234567201", "title": "首页结果1", "episode_cnt": 10]]]]
+                        ]]])
+                    } else {
+                        body = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                            "tab_type": 29, "title": "剧集", "has_more": false, "next_offset": 20,
+                            "data": [["video_data": [
+                                ["series_id": "7345678901234567201", "title": "首页结果1", "episode_cnt": 10],
+                                ["series_id": "7345678901234567202", "title": "翻页结果2", "episode_cnt": 20]
+                            ]]]
+                        ]]])
+                    }
+                } else {
+                    body = Data(#"{"code":0}"#.utf8)
+                }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PagedSearchStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (defaults, name) = try isolatedStorage()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(#"{"device_id":"7345678901234567102","iid":"7345678901234567202"}"#, forKey: "thl_tv_hongguo_device_session")
+        defaults.set("hongguo", forKey: "zgj_tv_current_source")
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, persistentDeviceSession: true, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let repo = NativeRepository(bridge: bridge, playbackBridge: bridge)
+        let store = LocalStore(defaults: defaults)
+        await JSSourceService.shared.initialize()
+
+        let vm = SearchViewModel(repository: repo, store: store)
+        await vm.executeSearch(keyword: "分页")
+        XCTAssertEqual(vm.searchResults.map(\.title), ["首页结果1"])
+        XCTAssertTrue(vm.hasMore)
+
+        await vm.loadMore()
+        XCTAssertEqual(vm.searchResults.map(\.title), ["首页结果1", "翻页结果2"])
+        XCTAssertFalse(vm.hasMore)
+    }
 }

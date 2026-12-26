@@ -28,19 +28,18 @@ public struct TVEpisodeDrawer: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("选集播放")
                             .font(.system(size: 34, weight: .bold))
-                            .foregroundColor(TVColors.textPrimary)
+                            .foregroundColor(TVColors.pureWhite)
                         Text("共 \(viewModel.allEpisodes.count) 集 · 当前第 \(viewModel.currentEpisodeIndex) 集")
                             .font(.system(size: 20))
-                            .foregroundColor(TVColors.textSecondary)
+                            .foregroundColor(TVColors.pureWhite.opacity(0.74))
                     }
                     Spacer()
                     Text("按 Menu 返回")
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(TVColors.textSecondary)
+                        .foregroundColor(TVColors.pureWhite.opacity(0.84))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(TVColors.white.opacity(0.12))
-                        .clipShape(Capsule())
+                        .tvLiquidGlassCapsule(.overlay, showShadow: false)
                 }
                 .padding(.horizontal, 32)
                 .padding(.top, 40)
@@ -55,6 +54,7 @@ public struct TVEpisodeDrawer: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: 5), spacing: 20) {
                             ForEach(viewModel.allEpisodes) { ep in
                                 let isCurrent = (viewModel.currentEpisodeIndex == ep.number)
+                                let isEpFocused = (focusedEpisode == ep.number)
                                 Button(action: {
                                     let targetNumber = ep.number
                                     NSLog("🎬 [Drawer] 点击 第%d集 按钮", targetNumber)
@@ -66,6 +66,7 @@ public struct TVEpisodeDrawer: View {
                                     VStack(spacing: 6) {
                                         Text("\(ep.number)")
                                             .font(.system(size: 24, weight: isCurrent ? .black : .bold))
+                                            .foregroundColor(TVColors.pureWhite)
                                         if ep.vip {
                                             Text("VIP")
                                                 .font(.system(size: 11, weight: .bold))
@@ -73,12 +74,36 @@ public struct TVEpisodeDrawer: View {
                                         }
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 76)
+                                    .background(
+                                        Group {
+                                            if isEpFocused || isCurrent {
+                                                TVLiquidGlassSurface(
+                                                    shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                                    variant: isCurrent ? .prominent : .focused,
+                                                    isFocused: isEpFocused,
+                                                    isSelected: isCurrent
+                                                )
+                                            } else {
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .fill(TVColors.white.opacity(0.08))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                            .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                                    )
+                                            }
+                                        }
+                                    )
+                                    .shadow(
+                                        color: isEpFocused ? TVColors.glassGlowFocused : .clear,
+                                        radius: isEpFocused ? 12 : 0,
+                                        x: 0,
+                                        y: isEpFocused ? 4 : 0
+                                    )
+                                    .scaleEffect(isEpFocused ? TVTheme.defaultScale : 1.0)
+                                    .animation(TVTheme.focusSpringAnimation, value: isEpFocused)
                                 }
-                                .buttonStyle(TvButtonStyle(
-                                    variant: isCurrent ? .primary : .plain,
-                                    cornerRadius: 14,
-                                    isFocused: focusedEpisode == ep.number
-                                ))
+                                .buttonStyle(TVZeroHighlightButtonStyle())
+                                .focusEffectDisabled()
                                 .focused($focusedEpisode, equals: ep.number)
                                 .accessibilityIdentifier("drawer.episode.\(ep.number)")
                                 .id(ep.number)
@@ -96,12 +121,14 @@ public struct TVEpisodeDrawer: View {
             }
             .frame(width: 760)
             .frame(maxHeight: .infinity)
-            .background(TVColors.drawerBackground)
-            .ignoresSafeArea()
+            .tvLiquidGlass(.overlay, cornerRadius: 28)
+            .padding(.vertical, 24)
+            .padding(.trailing, 24)
             .defaultFocus($focusedEpisode, viewModel.currentEpisodeIndex)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .onExitCommand {
             isPresented = false
         }

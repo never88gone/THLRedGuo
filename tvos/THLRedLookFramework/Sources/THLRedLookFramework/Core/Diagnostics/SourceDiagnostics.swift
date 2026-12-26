@@ -2,23 +2,101 @@ import Combine
 import CryptoKit
 import Foundation
 
+public struct ActiveSourceDiagnosticProfile: Equatable, Sendable {
+    public var sourceId: String
+    public var sourceName: String
+    public var version: String
+    public var origin: String
+    public var sha256: String
+    public var signingBridgeReady: Bool?
+
+    public init(
+        sourceId: String = "",
+        sourceName: String = "",
+        version: String = "",
+        origin: String = "none",
+        sha256: String = "",
+        signingBridgeReady: Bool? = nil
+    ) {
+        self.sourceId = sourceId
+        self.sourceName = sourceName
+        self.version = version
+        self.origin = origin
+        self.sha256 = sha256
+        self.signingBridgeReady = signingBridgeReady
+    }
+
+    public var displayName: String {
+        let name = sourceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sid = sourceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return sid.isEmpty ? "未导入数据源" : sid }
+        if sid.isEmpty || name == sid { return name }
+        return "\(name) (\(sid))"
+    }
+
+    public var originLabel: String {
+        switch origin {
+        case "bundled": return "应用内置"
+        case "imported": return "外部导入"
+        case "custom": return "自定义源"
+        default: return "未导入"
+        }
+    }
+}
+
 public final class SourceDiagnostics: ObservableObject {
     public static let shared = SourceDiagnostics()
     public let objectWillChange = ObservableObjectPublisher()
     private let lock = NSLock()
     private var records: [SourceDiagnosticEntry] = []
-    private var sourceRuntimes: [String: (hash: String, ready: Bool, importedVersion: String?)] = [:]
+    private var sourceRuntimes: [String: (sourceId: String, sourceName: String, hash: String, ready: Bool, importedVersion: String?, origin: String, signingReady: Bool?)] = [:]
+    private var activeProfile: ActiveSourceDiagnosticProfile?
     private var networkResult: NetworkEgressResult?
     @MainActor private var networkTask: Task<Void, Never>?
 
     public init() {}
 
-    public func registerSourceRuntime(context: String, script: String, ready: Bool, importedVersion: String? = nil) {
-        let hash = Self.fingerprint(script)
+    public var activeSourceProfile: ActiveSourceDiagnosticProfile? {
         lock.lock()
-        sourceRuntimes[context] = (hash, ready, importedVersion)
+        defer { lock.unlock() }
+        return activeProfile
+    }
+
+    public func updateActiveSourceProfile(_ profile: ActiveSourceDiagnosticProfile?) {
+        lock.lock()
+        activeProfile = profile
         lock.unlock()
-        NSLog("[Source] app=%@ context=%@ sha256=%@ ready=%d bundleMatch=%d", Self.version, context, hash, ready ? 1 : 0, hash == Self.sourceHash ? 1 : 0)
+        DispatchQueue.main.async { self.objectWillChange.send() }
+    }
+
+    public func registerSourceRuntime(
+        context: String,
+        script: String,
+        ready: Bool,
+        importedVersion: String? = nil,
+        sourceId: String = "hongguo",
+        sourceName: String = "",
+        origin: String? = nil,
+        signingBridgeReady: Bool? = nil
+    ) {
+        let hash = script.isEmpty ? "" : Self.fingerprint(script)
+        let resolvedOrigin = origin ?? (sourceId == "hongguo" ? (importedVersion == nil && !BuiltInHongguoJSContent.isEmpty && script == BuiltInHongguoJSContent ? "bundled" : "imported") : "custom")
+        let key = "\(sourceId)::\(context)"
+        lock.lock()
+        sourceRuntimes[key] = (sourceId, sourceName, hash, ready, importedVersion, resolvedOrigin, signingBridgeReady)
+        if activeProfile == nil || activeProfile?.sourceId == sourceId {
+            let existing = activeProfile
+            activeProfile = ActiveSourceDiagnosticProfile(
+                sourceId: sourceId,
+                sourceName: sourceName.isEmpty ? (existing?.sourceName ?? (sourceId == "hongguo" ? "官方免费短剧" : sourceId)) : sourceName,
+                version: importedVersion ?? existing?.version ?? "",
+                origin: resolvedOrigin,
+                sha256: hash,
+                signingBridgeReady: signingBridgeReady ?? existing?.signingBridgeReady
+            )
+        }
+        lock.unlock()
+        NSLog("[Source] app=%@ source=%@ context=%@ sha256=%@ ready=%d bundleMatch=%d", Self.version, sourceId, context, hash, ready ? 1 : 0, (sourceId == "hongguo" && hash == Self.sourceHash) ? 1 : 0)
         DispatchQueue.main.async { self.objectWillChange.send() }
     }
 
@@ -33,11 +111,16 @@ public final class SourceDiagnostics: ObservableObject {
         return value
     }
 
+    public static var hasBuiltInOfficialSource: Bool {
+        !BuiltInHongguoJSContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public static var sourceRevision: String {
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
         return "纯净版（未内置数据源）"
         #else
-        return "应用提交 " + String((sourceManifest["appCommit"] ?? "未记录").prefix(7)) + " · JS " + String(sourceHash.prefix(12)) + " · 源提交 " + (sourceManifest["sourceCommit"] ?? "未记录")
+        let jsShort = sourceHash.isEmpty ? "未读取" : String(sourceHash.prefix(12))
+        return "应用提交 " + String((sourceManifest["appCommit"] ?? "未记录").prefix(7)) + " · JS " + jsShort + " · 源提交 " + (sourceManifest["sourceCommit"] ?? "未记录")
         #endif
     }
 
@@ -45,8 +128,54 @@ public final class SourceDiagnostics: ObservableObject {
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
         return "仅使用用户自行导入的数据源"
         #else
+        guard !sourceHash.isEmpty else { return "本包未内嵌官方 JS 模板" }
         return sourceManifest["sha256"] == sourceHash ? "本包 JS 校验通过" : "本包 JS 版本信息缺失或校验异常"
         #endif
+    }
+
+    public var activeSourceTitle: String {
+        if let profile = activeSourceProfile {
+            if profile.sourceId.isEmpty {
+                return "未导入数据源 · 应用 \(Self.version)"
+            }
+            let ver = profile.version.isEmpty ? "" : " v\(profile.version)"
+            let fp = profile.sha256.isEmpty ? "未读取" : String(profile.sha256.prefix(12))
+            return "\(profile.displayName)\(ver) (\(profile.originLabel)) · 应用 \(Self.version) · 源指纹 \(fp)"
+        }
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        return "未导入数据源 · 应用 \(Self.version)"
+        #else
+        let fp = Self.sourceHash.isEmpty ? "未读取" : String(Self.sourceHash.prefix(12))
+        return "红果官方源 · 应用 \(Self.version) · 源指纹 \(fp)"
+        #endif
+    }
+
+    public var activeSourceRevision: String {
+        if let profile = activeSourceProfile, !profile.sourceId.isEmpty, profile.sourceId != "hongguo" {
+            let fp = profile.sha256.isEmpty ? "未读取" : String(profile.sha256.prefix(12))
+            let ver = profile.version.isEmpty ? "未知版本" : "v\(profile.version)"
+            return "当前源 \(profile.displayName) · \(ver) · JS \(fp)"
+        }
+        if let profile = activeSourceProfile, profile.sourceId.isEmpty {
+            return "未激活任何数据源"
+        }
+        #if THL_APPSTORE_NO_BUILTIN_SOURCE
+        if let profile = activeSourceProfile, !profile.sourceId.isEmpty {
+            let fp = profile.sha256.isEmpty ? "未读取" : String(profile.sha256.prefix(12))
+            return "已导入 \(profile.displayName) · JS \(fp)"
+        }
+        #endif
+        return Self.sourceRevision
+    }
+
+    public var activeSourceBundleStatus: String {
+        if let profile = activeSourceProfile, profile.sourceId.isEmpty {
+            return "请在站源管理中导入数据源"
+        }
+        if let profile = activeSourceProfile, profile.sourceId != "hongguo" {
+            return "外部\(profile.originLabel)（\(profile.sourceId).js）"
+        }
+        return Self.sourceBundleStatus
     }
 
     public var sourceRuntimeLines: [String] {
@@ -55,23 +184,51 @@ public final class SourceDiagnostics: ObservableObject {
         lock.unlock()
         return values.keys.sorted().map { key in
             let value = values[key]!
-            return key + " · SHA256 " + value.hash + " · " + (value.ready ? "已加载" : "加载失败") +
-                (value.importedVersion.map { " · 导入版本 " + Self.redact(String($0.prefix(128))) } ?? "")
+            let contextLabel = key.contains("::") ? String(key.split(separator: "::", maxSplits: 1).last ?? Substring(key)) : key
+            let sourceTag = value.sourceId.isEmpty ? "" : "[\(value.sourceId)] "
+            let signTag = value.signingReady.map { $0 ? " · 签名桥接就绪" : " · 签名桥接未就绪" } ?? ""
+            return sourceTag + contextLabel + " · SHA256 " + value.hash + " · " + (value.ready ? "已加载" : "加载失败") +
+                (value.importedVersion.map { " · 版本 " + Self.redact(String($0.prefix(128))) } ?? "") + signTag
         }
     }
 
     public var sourceRuntimeStatus: String {
         lock.lock()
-        let values = Array(sourceRuntimes.values)
+        let runtimes = sourceRuntimes
+        let profile = activeProfile
         lock.unlock()
-        if values.isEmpty { return "运行 JS 尚未加载" }
+
+        let activeId = profile?.sourceId ?? ""
+        let targetRuntimes: [(sourceId: String, sourceName: String, hash: String, ready: Bool, importedVersion: String?, origin: String, signingReady: Bool?)]
+        if !activeId.isEmpty {
+            let matching = runtimes.values.filter { $0.sourceId == activeId }
+            targetRuntimes = matching.isEmpty ? [] : Array(matching)
+        } else {
+            targetRuntimes = Array(runtimes.values)
+        }
+
+        if targetRuntimes.isEmpty {
+            if let profile, profile.sourceId.isEmpty {
+                return "尚未导入或激活数据源"
+            }
+            return "运行 JS 尚未加载"
+        }
+
+        let focusedId = targetRuntimes.first?.sourceId ?? "hongguo"
+        if focusedId != "hongguo" {
+            return targetRuntimes.allSatisfy(\.ready) ? "自定义 JS 运行正常" : "自定义 JS 加载异常，请导出诊断"
+        }
+
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
-        return values.allSatisfy(\.ready) ? "自定义 JS 运行正常" : "自定义 JS 加载异常"
+        guard targetRuntimes.allSatisfy(\.ready) else {
+            return "导入 JS 加载或校验异常，请导出诊断"
+        }
+        return targetRuntimes.contains(where: { $0.signingReady == true }) ? "导入官方 JS 运行正常（签名桥接就绪）" : "导入 JS 运行正常"
         #else
-        guard values.allSatisfy({ $0.ready && ($0.hash == Self.sourceHash || $0.importedVersion != nil) }) else {
+        guard targetRuntimes.allSatisfy({ $0.ready && ($0.hash == Self.sourceHash || $0.importedVersion != nil) }) else {
             return "运行 JS 加载或版本校验异常，请导出诊断"
         }
-        return values.contains { $0.importedVersion != nil } ? "已加载导入的更新版 JS" : "运行 JS 与本包一致"
+        return targetRuntimes.contains { $0.importedVersion != nil } ? "已加载导入的更新版 JS" : "运行 JS 与本包一致"
         #endif
     }
 
@@ -147,6 +304,11 @@ public final class SourceDiagnostics: ObservableObject {
             if url.path.contains("/video_detail/") || url.path.contains("/multi_video_detail/") || url.path.contains("/directory/all_items/") || url.path.contains("/multi-detail/") { return "详情" }
             if url.path.contains("/video_model/") || url.path.contains("/multi_video_model/") { return "播放解析" }
             if url.path.hasPrefix("/novel/commentapi/comment/list/") { return "弹幕" }
+        }
+        if host == "hongguoduanju.com" || host.hasSuffix(".hongguoduanju.com") {
+            if url.path == "/detail" || url.path.hasPrefix("/detail/") { return "详情" }
+            if url.path.hasPrefix("/player/") { return "播放解析" }
+            return "网页路由"
         }
         if host.contains("lf3-shortplay-tos.snssdk.com") { return "CDN网络连通" }
         return nil
@@ -440,7 +602,7 @@ public final class SourceDiagnostics: ObservableObject {
     }
 
     public static var sourceHash: String {
-        fingerprint(BuiltInHongguoJSContent)
+        BuiltInHongguoJSContent.isEmpty ? "" : fingerprint(BuiltInHongguoJSContent)
     }
 
     public func record(
@@ -452,6 +614,7 @@ public final class SourceDiagnostics: ObservableObject {
         method: String = "GET",
         headers: [String: String] = [:],
         bodyBytes: Int? = nil,
+        hasMedusa: Bool? = nil,
         errorCode: String = "",
         error: Error? = nil
     ) {
@@ -464,6 +627,7 @@ public final class SourceDiagnostics: ObservableObject {
             method: method,
             headers: headers,
             bodyBytes: bodyBytes,
+            hasMedusa: hasMedusa,
             errorCode: errorCode,
             error: error
         ) {
@@ -475,16 +639,25 @@ public final class SourceDiagnostics: ObservableObject {
         SourceDiagnosticsExporter.generateReport(
             version: Self.version,
             sourceHash: Self.sourceHash,
-            sourceRevision: Self.sourceRevision,
+            sourceRevision: activeSourceRevision,
             runtimeStatus: self.sourceRuntimeStatus,
             runtimeLines: self.sourceRuntimeLines,
             networkEgress: self.networkEgress,
-            entries: self.entries
+            entries: self.entries,
+            activeProfile: self.activeSourceProfile
         )
     }
 
     public var qrText: String {
-        SourceDiagnosticsExporter.qrText(entries: entries, version: Self.version, sourceHash: Self.sourceHash, egressIp: self.networkEgress?.ip)
+        let profile = self.activeSourceProfile
+        let effectiveHash = (profile?.sha256.isEmpty == false) ? (profile?.sha256 ?? "") : Self.sourceHash
+        return SourceDiagnosticsExporter.qrText(
+            entries: entries,
+            version: Self.version,
+            sourceHash: effectiveHash,
+            egressIp: self.networkEgress?.ip,
+            sourceId: profile?.sourceId
+        )
     }
 }
 

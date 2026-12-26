@@ -73,7 +73,10 @@ class SourceDiagnosticRedactor {
         .join(', ');
   }
 
-  static String responseSummary(String body, {String Function(Object?)? safeCode}) {
+  static String responseSummary(
+    String body, {
+    String Function(Object?)? safeCode,
+  }) {
     if (body.isEmpty) return '';
     final bytes = utf8.encode(body).length;
     if (body.length <= 12 * 1024 * 1024) {
@@ -81,8 +84,11 @@ class SourceDiagnosticRedactor {
         final value = jsonDecode(body);
         if (value is Map) {
           final tabs = value['search_tabs'];
-          final rawCode = value['code'] ?? value['Code'] ?? value['status_code'];
-          final code = safeCode != null ? safeCode(rawCode) : (rawCode?.toString() ?? '');
+          final rawCode =
+              value['code'] ?? value['Code'] ?? value['status_code'];
+          final code = safeCode != null
+              ? safeCode(rawCode)
+              : (rawCode?.toString() ?? '');
           final summary = jsonEncode({
             'bytes': bytes,
             'keys': value.keys.map((e) => e.toString()).take(40).toList(),
@@ -126,10 +132,32 @@ class SourceDiagnosticRedactor {
     required List<SourceDiagnosticEntry> entries,
     required String version,
     required String sourceHash,
+    String sourceId = 'hongguo',
+    String sourceName = '',
+    String sourceVersion = '',
+    String sourceOrigin = '',
+    String runtimeStatus = '',
     NetworkEgressResult? networkEgress,
   }) {
     final failures = entries.where((e) => e.failed).toList();
     final successes = entries.where((e) => !e.failed).toList();
+    final normalizedId = sourceId.trim();
+    final normalizedHash = sourceHash.trim();
+    final hasValidHash =
+        normalizedHash.isNotEmpty &&
+        normalizedHash != '--------' &&
+        normalizedHash != 'none';
+    final displayId = normalizedId.isEmpty ? 'none' : normalizedId;
+    final displayName = sourceName.trim().isNotEmpty
+        ? '$sourceName ($displayId)'
+        : displayId;
+    final originLabel = switch (sourceOrigin) {
+      'bundled' => '应用内置',
+      'imported' => '外部导入',
+      'custom' => '自定义源',
+      'none' => '未导入',
+      _ => '',
+    };
 
     final buffer = StringBuffer();
     buffer.writeln('========================================');
@@ -140,8 +168,23 @@ class SourceDiagnosticRedactor {
     buffer.writeln(
       '  - 操作系统: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
     );
-    buffer.writeln('  - 内置数据源指纹: hongguo · SHA256 $sourceHash');
-    if (HongguoPlaybackProfile.supported) {
+    if (normalizedId.isEmpty && !hasValidHash) {
+      buffer.writeln('  - 当前数据源: 未内置 / 尚未导入数据源');
+    } else {
+      final hashLabel = hasValidHash ? 'SHA256 $normalizedHash' : 'SHA256 未读取';
+      final versionSuffix = sourceVersion.trim().isNotEmpty
+          ? ' v${sourceVersion.trim()}'
+          : '';
+      final originSuffix = originLabel.isNotEmpty ? ' ($originLabel)' : '';
+      buffer.writeln(
+        '  - 当前数据源指纹: $displayName$versionSuffix$originSuffix · $hashLabel',
+      );
+    }
+    if (runtimeStatus.trim().isNotEmpty) {
+      buffer.writeln('  - 运行时状态: ${runtimeStatus.trim()}');
+    }
+    if ((normalizedId.isEmpty || normalizedId == 'hongguo') &&
+        HongguoPlaybackProfile.supported) {
       buffer.writeln('  - 本机兼容缓存: ${HongguoPlaybackProfile.diagnosticSummary}');
     }
     buffer.writeln(

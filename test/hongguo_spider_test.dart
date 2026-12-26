@@ -2,6 +2,7 @@ import 'test_helpers/official_source_fixture.dart';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +19,163 @@ import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 
 void main() {
   final script = syntheticOfficialSource();
+  test('取流诊断逐次记录请求头存在性与响应字节数', () async {
+    const jsonBody = '{"code":0,"message":"成功"}';
+    var attempt = 0;
+    final client = MockClient((request) async {
+      switch (attempt++) {
+        case 0:
+          return http.Response.bytes(utf8.encode(jsonBody), 200);
+        case 1:
+          return http.Response('', 200, headers: {'Content-Length': '0'});
+        case 2:
+          return http.Response('{"status_code":104}', 403);
+        default:
+          throw const SocketException('private-failure');
+      }
+    });
+    addTearDown(client.close);
+    final recorder = SourceDiagnostics();
+    final runtime = CatPawJsRuntime(client, recorder, '诊断测试', false);
+    addTearDown(runtime.dispose);
+    await runtime.init('''
+      var spider = {play: async function() {
+        const url = 'https://reading.snssdk.com/novel/player/multi_video_model/v1/';
+        for (const headers of [{'X-mEDusA':'private-marker'}, {}, {'x-medusa':' '}, {}]) {
+          try { await fetch(url, {headers: headers}); } catch (_) {}
+        }
+        return {};
+      }};
+    ''');
+    await runtime.play('', '1');
+    final rows = recorder.entries.where((e) => e.stage == '播放解析').toList();
+    expect(rows.map((e) => e.hasMedusa), [true, false, false, false]);
+    expect(rows.first.bodyBytes, utf8.encode(jsonBody).length);
+    expect(rows.first.businessCode, '0');
+    expect(rows.first.failed, isFalse);
+    expect(rows[1].bodyBytes, 0);
+    expect(rows[1].declaredBodyBytes, 0);
+    expect(rows[1].businessCode, isEmpty);
+    expect(rows[1].errorCode, 'EMPTY_RESPONSE');
+    expect(rows[2].businessCode, '104');
+    expect(rows[2].errorCode, 'HTTP_403');
+    expect(rows.last.bodyBytes, isNull);
+    expect(rows.last.failed, isTrue);
+    final report = recorder.report(version: '1.0.0', sourceHash: 'test');
+    expect(report, isNot(contains('private-')));
+    expect(report, contains('业务码：0'));
+  });
+
+  test('取流响应中断时保留已收到的长度，不误记成空响应', () async {
+    final client = MockClient.streaming((request, body) async {
+      Stream<List<int>> interrupted() async* {
+        yield [1, 2, 3];
+        throw const SocketException('private-detail');
+      }
+
+      return http.StreamedResponse(
+        interrupted(),
+        200,
+        headers: {'content-length': '20'},
+      );
+    });
+    addTearDown(client.close);
+    final recorder = SourceDiagnostics();
+    final runtime = CatPawJsRuntime(client, recorder, '诊断测试', false);
+    addTearDown(runtime.dispose);
+    await runtime.init('''
+      var spider = {play: async function() {
+        try { await fetch('https://reading.snssdk.com/novel/player/video_model/v1/'); } catch (_) {}
+        return {};
+      }};
+    ''');
+    await runtime.play('', '1');
+    final row = recorder.entries.singleWhere((e) => e.stage == '播放解析');
+    expect(row.hasMedusa, isFalse);
+    expect(row.status, 200);
+    expect(row.bodyBytes, 3);
+    expect(row.declaredBodyBytes, 20);
+    expect(row.errorCode, 'CONNECTION');
+    expect(row.businessCode, isEmpty);
+    expect(row.toReportBlock(), isNot(contains('private-')));
+  });
+
+  test('播放请求区分空白、传输失败、声明长度和业务码，导出不含敏感值', () {
+    final recorder = SourceDiagnostics();
+    const url =
+        'https://reading.snssdk.com/novel/player/video_model/v1/?token=private-query';
+    const payload =
+        '{"BaseResp":{"StatusCode":101000},"message":"private-body"}';
+    final rejected = recorder.record(
+      url: url,
+      context: '单集',
+      elapsedMs: 4,
+      status: 200,
+      body: payload,
+      hasMedusa: true,
+      bodyBytes: utf8.encode(payload).length,
+      headers: {'Content-Length': '21', 'X-Medusa': 'private-value'},
+    )!;
+    expect(rejected.businessCode, '101000');
+    expect(rejected.errorCode, 'BUSINESS_REJECTED');
+    expect(rejected.bodyBytes, utf8.encode(payload).length);
+    expect(rejected.declaredBodyBytes, 21);
+    final blank = recorder.record(
+      url: url,
+      context: '批量',
+      elapsedMs: 2,
+      status: 200,
+      body: '   ',
+      bodyBytes: 3,
+      hasMedusa: false,
+      headers: {'content-length': '-1'},
+    )!;
+    expect(blank.errorMessage, contains('空白'));
+    expect(blank.errorMessage, isNot(contains('0 字节')));
+    expect(blank.declaredBodyBytes, isNull);
+    expect(blank.businessCode, isEmpty);
+    final failure = recorder.record(
+      url: url,
+      context: '超时',
+      elapsedMs: 2000,
+      timedOut: true,
+      error: const SocketException('timed out'),
+      hasMedusa: true,
+    )!;
+    expect(failure.bodyBytes, isNull);
+    final page = recorder.record(
+      url: url,
+      context: '单集',
+      elapsedMs: 1,
+      status: 200,
+      body: '<html>private-page</html>',
+      hasMedusa: false,
+      bodyBytes: 25,
+    )!;
+    expect(page.errorCode, 'INVALID_RESPONSE');
+    expect(page.businessCode, isEmpty);
+    recorder.record(
+      url: url,
+      context: '无效响应',
+      elapsedMs: 2,
+      status: 200,
+      body: 'private-invalid-json',
+      hasMedusa: false,
+      bodyBytes: 20,
+    );
+    final report = recorder.report(version: '1.0.0', sourceHash: 'test');
+    for (final expected in [
+      'X-Medusa 携带：是',
+      'X-Medusa 携带：否',
+      '业务码：101000',
+      '业务码：未取得',
+      '接收字节：未知',
+    ]) {
+      expect(report, contains(expected));
+    }
+    expect(report, isNot(contains('private-')));
+  });
+
   http.Response registration() => http.Response(
     '{"device_id_str":"7345678901234567100","install_id_str":"7345678901234567200"}',
     200,
@@ -445,18 +603,21 @@ void main() {
         }
         paths.add(path);
         final query = request.url.queryParameters;
+        final isPlaybackV5 = path == '/novel/player/multi_video_model/player/v1';
+        final expectedVerCode = isPlaybackV5 ? '74332' : '74932';
+        final expectedVerName = isPlaybackV5 ? '7.4.3.32' : '7.4.9.32';
         for (final field in [
           'version_code',
           'manifest_version_code',
           'update_version_code',
           'pv_player',
         ]) {
-          expect(query[field], '74932');
+          expect(query[field], expectedVerCode);
         }
-        expect(query['version_name'], '7.4.9.32');
+        expect(query['version_name'], expectedVerName);
         expect(
           request.headers['user-agent'],
-          startsWith('com.phoenix.read/74932 '),
+          startsWith('com.phoenix.read/$expectedVerCode '),
         );
         if (path == '/reading/bookapi/video_tab/multi_video_model/v') {
           expect(SourceDiagnostics.stageFor(request.url), '播放解析');
@@ -465,7 +626,10 @@ void main() {
           expect(request.body, isEmpty);
           return http.Response('', 200);
         }
-        final body = jsonDecode(request.body) as Map;
+        final decodedBody = isPlaybackV5
+            ? utf8.decode(gzip.decode(request.bodyBytes))
+            : request.body;
+        final body = jsonDecode(decodedBody) as Map;
         if (path.endsWith('video_detail/v1/')) {
           expect(SourceDiagnostics.stageFor(request.url), '详情');
           expect(body['series_id'], series);
@@ -524,6 +688,8 @@ void main() {
       expect((await runtime.play('', '${series}_$video')).url, media);
       expect(paths, [
         '/novel/player/multi_video_detail/v1/',
+        '/novel/player/multi_video_model/player/v1',
+        '/novel/player/multi_video_model/player/v1',
         '/reading/bookapi/video_tab/multi_video_model/v',
         '/reading/bookapi/video_tab/multi_video_model/v',
         '/reading/bookapi/video_tab/multi_video_model/v',
@@ -844,7 +1010,8 @@ void main() {
         }
         return http.Response('', 404);
       });
-      final retryRuntime = CatPawJsRuntime(retryClient);
+      final retryDiagnostics = SourceDiagnostics();
+      final retryRuntime = CatPawJsRuntime(retryClient, retryDiagnostics);
       addTearDown(retryRuntime.dispose);
       addTearDown(retryClient.close);
       await retryRuntime.init(hongguoScript);
@@ -859,6 +1026,33 @@ void main() {
         'api5-normal.fqnovel.com',
       ]);
       expect(retryLog[4].medusa, 'synthetic-signature');
+      final allPlayEntries = retryDiagnostics.entries
+          .where((e) => e.stage == '播放解析')
+          .toList();
+      expect(
+        allPlayEntries
+            .where((e) => e.url.contains('/multi_video_model/player/v1'))
+            .map((e) => e.hasMedusa),
+        [true, true],
+      );
+      final entries = allPlayEntries
+          .where((e) => e.url.contains('/video_tab/multi_video_model/'))
+          .toList();
+      expect(
+        entries.map((e) => e.hasMedusa),
+        retryLog.map((r) => r.medusa != null),
+      );
+      expect(
+        entries
+            .take(4)
+            .every((e) => e.bodyBytes == 0 && e.businessCode.isEmpty),
+        isTrue,
+      );
+      expect(entries.last.bodyBytes, greaterThan(0));
+      expect(
+        retryDiagnostics.report(version: '1.0.0', sourceHash: 'test'),
+        isNot(contains('synthetic-signature')),
+      );
     });
 
     test(
@@ -1044,8 +1238,10 @@ void main() {
       );
       expect(calls, 1);
     });
-    test('6. App 播放解析真实模型地址，不使用网页预览兜底', () async {
+    test('6. App 播放解析优先走 V5 gzip 接口并正确解密 spade_a v2，不使用网页预览兜底', () async {
       const media = 'https://synthetic.qznovelvod.com/video/synthetic.mp4';
+      const spadeV2 =
+          'lM5h2HX5ar0otS63LrItsC1P0O9Oh3GFcYWPh4+CjICMSHBZSEhnTgpnTF1LTA==';
       var modelRequests = 0;
       final client = MockClient((request) async {
         if (request.url.path == '/service/2/device_register/') {
@@ -1063,26 +1259,38 @@ void main() {
           );
         }
         modelRequests++;
-        expect(request.method, 'GET');
+        expect(request.method, 'POST');
         expect(
           request.url.path,
-          '/reading/bookapi/video_tab/multi_video_model/v',
+          '/novel/player/multi_video_model/player/v1',
         );
-        expect(request.url.queryParameters['video_id'], '7345678901234568001');
-        expect(request.url.queryParameters['video_platform'], '1024');
+        expect(request.url.queryParameters['version_code'], '74332');
+        expect(request.url.queryParameters['version_name'], '7.4.3.32');
+        expect(request.headers['content-encoding'], 'gzip');
         expect(
-          request.url.queryParameters['need_all_video_definition'],
-          'true',
+          request.headers['x-ss-stub'],
+          md5.convert(request.bodyBytes).toString().toUpperCase(),
         );
-        expect(request.body, isEmpty);
+        expect(request.headers['x-medusa'], isNotEmpty);
+        final payload =
+            jsonDecode(utf8.decode(gzip.decode(request.bodyBytes))) as Map;
+        expect(payload['dr_scene'], 'player');
+        expect((payload['biz_param'] as Map)['device_level'], 1);
+        expect(payload['mixed_video_id_map'], {
+          '1': ['7345678901234568001'],
+        });
         final model = {
           'video_list': {
             'main': {
               'main_url': base64Encode(utf8.encode(media)),
-              'codec_type': 'h264',
-              'definition': '1080p',
-              'vwidth': 1080,
-              'vheight': 1920,
+              'encrypt_info': {'spade_a': spadeV2},
+              'video_meta': {
+                'codec_type': 'bytevc1',
+                'definition': '1080p',
+                'vwidth': 1080,
+                'vheight': 1920,
+                'size': 2048,
+              },
             },
           },
         };
@@ -1090,7 +1298,7 @@ void main() {
           jsonEncode({
             'code': 0,
             'data': {
-              'video_model_data': {
+              '1004': {
                 '7345678901234568000': {'video_model': '{}'},
                 '7345678901234568001': {'video_model': jsonEncode(model)},
               },
@@ -1109,6 +1317,7 @@ void main() {
       );
       expect(result.url, media);
       expect(result.quality, 1080);
+      expect(result.decryptionKey, '00112233445566778899aabbccddeeff');
       expect(modelRequests, 1);
     });
     test('7. App 搜索注册会话、精确 ID 与分页传递', () async {

@@ -1,44 +1,60 @@
 import SwiftUI
 
 public struct TVCollapsedNavIndicator: View {
+    @ObservedObject private var accountModel = HongguoAccountModel.shared
     public let tab: TVAppTab
+    public let presentation: TVTabPresentation?
 
-    public init(tab: TVAppTab) {
+    public init(tab: TVAppTab, presentation: TVTabPresentation? = nil) {
         self.tab = tab
+        self.presentation = presentation
+    }
+
+    private var resolvedPresentation: TVTabPresentation {
+        presentation ?? tab.presentation(
+            loggedIn: accountModel.loggedIn,
+            nickname: accountModel.account?.nickname,
+            avatar: accountModel.account?.avatar
+        )
     }
 
     public var body: some View {
         HStack(spacing: 9) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(TVColors.primary.opacity(0.16))
-                    .frame(width: 26, height: 26)
+            if resolvedPresentation.isAccountAvatar {
+                TVNavigationAvatarIcon(
+                    avatarURL: resolvedPresentation.avatarURL,
+                    displayName: resolvedPresentation.title,
+                    size: 26,
+                    isFocused: false,
+                    isSelected: true
+                )
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(TVColors.primary.opacity(0.16))
+                        .frame(width: 26, height: 26)
 
-                Image(systemName: tab.icon)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(TVColors.primary)
+                    Image(systemName: resolvedPresentation.systemIcon)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(TVColors.primary)
+                }
             }
 
-            Text(tab.title)
+            Text(resolvedPresentation.title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(TVColors.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 160, alignment: .leading)
         }
         .padding(.leading, 7)
         .padding(.trailing, 13)
         .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(TVColors.surfaceCard.opacity(0.92))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke(TVColors.borderMedium, lineWidth: 1)
-        )
-        .shadow(color: TVColors.cardShadow, radius: 10, x: 0, y: 4)
+        .tvLiquidGlassCapsule(.capsule)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("nav.collapsedIndicator")
-        .accessibilityLabel("当前栏目：\(tab.title)")
+        .accessibilityLabel("当前栏目：\(resolvedPresentation.title)")
         .accessibilityValue(tab.rawValue)
     }
 }

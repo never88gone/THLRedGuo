@@ -62,14 +62,32 @@ struct TVCapsuleButtonLabel: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .background(backgroundView)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(borderStrokeColor, lineWidth: borderWidth)
+            .background(
+                Group {
+                    if isFocused || isSelected {
+                        TVLiquidGlassSurface(
+                            shape: Capsule(),
+                            variant: isSelected ? .prominent : .focused,
+                            isFocused: isFocused,
+                            isSelected: isSelected
+                        )
+                    } else {
+                        Capsule()
+                            .fill(TVColors.subtleSurfaceHigh)
+                            .overlay(
+                                Capsule()
+                                    .stroke(TVColors.borderSubtle, lineWidth: 0.85)
+                            )
+                    }
+                }
             )
-            .scaleEffect(isFocused ? (isCompact ? 1.05 : 1.08) : 1.0)
-            .shadow(color: shadowColor, radius: isCompact ? (isFocused ? 10 : 0) : shadowRadius, y: isFocused ? (isCompact ? 2 : 4) : 0)
+            .shadow(
+                color: isFocused ? (isSelected ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : (isSelected ? TVColors.glassGlowAccent : .clear),
+                radius: isFocused ? (isCompact ? 10 : 14) : (isSelected ? 8 : 0),
+                x: 0,
+                y: isFocused ? 4 : 2
+            )
+            .scaleEffect(isFocused ? (isCompact ? 1.05 : 1.07) : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
             .onChange(of: isFocused) { focused in
                 if focused {
@@ -86,63 +104,6 @@ struct TVCapsuleButtonLabel: View {
             return TVColors.pureWhite
         }
         return TVColors.textSecondary
-    }
-
-    private var borderStrokeColor: Color {
-        if isFocused {
-            return isSelected ? TVColors.pureWhite : TVColors.focusedBorderColor
-        }
-        if isSelected {
-            return TVColors.borderSelected
-        }
-        return TVColors.borderMedium
-    }
-
-    private var borderWidth: CGFloat {
-        if isFocused {
-            return TVTheme.focusedCapsuleBorderWidth
-        }
-        if isSelected {
-            return 2.0
-        }
-        return 1.0
-    }
-
-    private var shadowColor: Color {
-        if isFocused {
-            return isSelected ? TVColors.focusedShadowStrong : TVColors.focusedShadowColor
-        }
-        if isSelected {
-            return TVColors.red.opacity(0.4)
-        }
-        return TVColors.clear
-    }
-
-    private var shadowRadius: CGFloat {
-        if isFocused {
-            return isLarge ? 20.0 : 16.0
-        }
-        if isSelected {
-            return isLarge ? 10.0 : 8.0
-        }
-        return 0
-    }
-
-    @ViewBuilder
-    private var backgroundView: some View {
-        if isFocused {
-            if isSelected {
-                TVColors.capsuleSelectedGradient
-            } else {
-                TVColors.surfaceFocused
-            }
-        } else {
-            if isSelected {
-                TVColors.capsuleDefaultGradient
-            } else {
-                TVColors.surfaceCard
-            }
-        }
     }
 }
 

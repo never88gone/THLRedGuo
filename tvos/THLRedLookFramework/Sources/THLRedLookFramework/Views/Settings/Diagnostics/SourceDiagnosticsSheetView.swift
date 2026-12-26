@@ -6,6 +6,7 @@ public struct SourceDiagnosticsSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var recorder = SourceDiagnostics.shared
     @ObservedObject private var runner = SourceDiagnosticRunner.shared
+    @ObservedObject private var jsService = JSSourceService.shared
     @FocusState private var focusedTarget: DiagFocusTarget?
     @State private var showingFullReport = false
     @State private var sharedReport: DiagnosticsShareReport?
@@ -30,19 +31,13 @@ public struct SourceDiagnosticsSheetView: View {
             Text("数据源诊断")
                 .font(.system(size: 48, weight: .bold))
                 .foregroundColor(TVColors.textPrimary)
-            #if THL_APPSTORE_NO_BUILTIN_SOURCE
-            Text("自定义数据源诊断 · 应用 \(SourceDiagnostics.version)")
+            Text(recorder.activeSourceTitle)
                 .font(.system(size: 29))
                 .foregroundColor(TVColors.textPrimary)
-            #else
-            Text("红果官方源 · 应用 \(SourceDiagnostics.version) · 源指纹 \(SourceDiagnostics.sourceHash.prefix(12))")
-                .font(.system(size: 29))
-                .foregroundColor(TVColors.textPrimary)
-            #endif
-            Text(SourceDiagnostics.sourceRevision + " · " + recorder.sourceRuntimeStatus)
+            Text(recorder.activeSourceRevision + " · " + recorder.sourceRuntimeStatus)
                 .font(.system(size: 25)).foregroundStyle(TVColors.secondary)
                 .accessibilityIdentifier("sourceDiagnostics.sourceRuntime")
-            Text("检测使用当前游客会话，不影响收藏、历史和当前数据源。包含网络DNS、JS引擎、游客会话与剧集解析全链路检测。")
+            Text("检测使用当前激活数据源（\(jsService.activeSourceId.isEmpty ? "未选择" : jsService.activeSourceId)）与当前会话，不影响收藏和历史。包含 JS 引擎、网络 DNS、搜索与剧集播放解析全链路检测。")
                 .font(.system(size: 24)).foregroundStyle(TVColors.secondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(recorder.networkEgress?.summary ?? "出口 IP：正在检测…")
@@ -167,7 +162,7 @@ public struct SourceDiagnosticsSheetView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(48)
-                            .background(TVColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+                            .tvLiquidGlass(.surface, cornerRadius: 18)
                         } else {
                             ForEach(Array(displayEntries.enumerated()), id: \.element.id) { index, entry in
                                 SourceDiagnosticEntryCardView(
@@ -215,9 +210,12 @@ public struct SourceDiagnosticsSheetView: View {
         }
         .padding(.horizontal, 64)
         .padding(.vertical, 40)
-        .background(TVColors.backgroundGradient.ignoresSafeArea())
+        .background(TVLiquidGlassAmbientBackdrop())
         .defaultFocus($focusedTarget, .action("run"))
-        .task { await recorder.refreshNetworkEgress() }
+        .task {
+            _ = try? await NativeRepository.shared.jsSourceInspect(sourceId: jsService.activeSourceId)
+            await recorder.refreshNetworkEgress()
+        }
         .onExitCommand { dismiss() }
         .sheet(item: $selectedDetailEntry, onDismiss: {
             if let id = lastSelectedEntryId {

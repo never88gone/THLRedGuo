@@ -1,6 +1,45 @@
 import Foundation
 import JavaScriptCore
 
+final class EvalCancellationToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var tasks: [ObjectIdentifier: URLSessionTask] = [:]
+
+    var isCancelled: Bool {
+        lock.withLock { cancelled }
+    }
+
+    func register(_ task: URLSessionTask) -> Bool {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            task.cancel()
+            return false
+        }
+        tasks[ObjectIdentifier(task)] = task
+        lock.unlock()
+        return true
+    }
+
+    func unregister(_ task: URLSessionTask) {
+        lock.withLock {
+            _ = tasks.removeValue(forKey: ObjectIdentifier(task))
+        }
+    }
+
+    func cancel() {
+        let pending: [URLSessionTask] = lock.withLock {
+            guard !cancelled else { return [] }
+            cancelled = true
+            let values = Array(tasks.values)
+            tasks.removeAll()
+            return values
+        }
+        pending.forEach { $0.cancel() }
+    }
+}
+
 final class JSPolyfillService {
     private let httpSession: URLSession
     private let diagnostics: SourceDiagnostics
@@ -10,7 +49,16 @@ final class JSPolyfillService {
     private let timeProvider: @Sendable () -> TimeInterval
     private let accountSnapshot: @Sendable () -> (record: HongguoAccountRecord?, revision: UInt64)
     private let playbackProfileLoader: @Sendable () throws -> HongguoApkProfile?
+    private var onGuestSessionUpdated: (@Sendable () -> Void)?
+    private var contextTokens: [ObjectIdentifier: EvalCancellationToken] = [:]
+    private let tokenLock = NSLock()
     private(set) var localPlaybackProfileUnavailable = false
+
+    func setOnGuestSessionUpdated(_ handler: (@Sendable () -> Void)?) {
+        tokenLock.withLock {
+            onGuestSessionUpdated = handler
+        }
+    }
 
     init(
         httpSession: URLSession,
@@ -20,7 +68,8 @@ final class JSPolyfillService {
         deviceDefaults: UserDefaults = .standard,
         timeProvider: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 },
         playbackProfileLoader: @escaping @Sendable () throws -> HongguoApkProfile? = { try HongguoPlaybackProfileVault.load() },
-        accountSnapshot: @escaping @Sendable () -> (record: HongguoAccountRecord?, revision: UInt64) = { HongguoAccountVault.shared.snapshot }
+        accountSnapshot: @escaping @Sendable () -> (record: HongguoAccountRecord?, revision: UInt64) = { HongguoAccountVault.shared.snapshot },
+        onGuestSessionUpdated: (@Sendable () -> Void)? = nil
     ) {
         self.httpSession = httpSession
         self.diagnostics = diagnostics
@@ -30,6 +79,22 @@ final class JSPolyfillService {
         self.timeProvider = timeProvider
         self.playbackProfileLoader = playbackProfileLoader
         self.accountSnapshot = accountSnapshot
+        self.onGuestSessionUpdated = onGuestSessionUpdated
+    }
+
+    func bindCancellationToken(_ token: EvalCancellationToken?, for context: JSContext) {
+        tokenLock.withLock {
+            let key = ObjectIdentifier(context)
+            if let token {
+                contextTokens[key] = token
+            } else {
+                contextTokens.removeValue(forKey: key)
+            }
+        }
+    }
+
+    private func activeToken(for context: JSContext) -> EvalCancellationToken? {
+        tokenLock.withLock { contextTokens[ObjectIdentifier(context)] }
     }
 
     func setupContext(
@@ -49,23 +114,53 @@ final class JSPolyfillService {
 
         // 1.5 注入设备认证持久化
         httpTrace.recordGuest(json: "", createdAt: 0)
+        let trustedAccountSource = JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script)
         let currentTime = timeProvider
         let persistentSession = persistentDeviceSession
         let defaults = deviceDefaults
-        let saveDeviceBlock: @convention(block) (String) -> Void = { json in
-            guard persistentSession, !json.isEmpty else { return }
+        let expectedAccountRevision = accountSnapshot().revision
+        let saveDeviceBlock: @convention(block) (String) -> Void = { [weak self] json in
+            guard let self,
+                  persistentSession,
+                  trustedAccountSource,
+                  SavedGuestSession.valid(json) else { return }
+            let acc = self.accountSnapshot()
+            guard expectedAccountRevision == acc.revision, acc.record?.hasSession != true else { return }
+            let existing = defaults.string(forKey: "thl_tv_hongguo_device_session")
+            let existingCreated = defaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+            if existing == json, existingCreated > 0 {
+                httpTrace.recordGuest(json: json, createdAt: existingCreated)
+                return
+            }
             defaults.set(json, forKey: "thl_tv_hongguo_device_session")
             let created = currentTime()
             defaults.set(created, forKey: "thl_tv_hongguo_guest_created_at")
             httpTrace.recordGuest(json: json, createdAt: created)
+            if existing != json {
+                let handler = self.tokenLock.withLock { self.onGuestSessionUpdated }
+                handler?()
+            }
         }
         context.setObject(saveDeviceBlock, forKeyedSubscript: "__native_save_device" as NSString)
 
-        let trustedAccountSource = JSPolyfillService.isTrustedHongguoSource(sourceId: sourceId, script: script)
         let account = accountSnapshot().record
-        let accountDevice = (trustedAccountSource && account?.hasSession == true ? account?.device : nil).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
-        if let cachedDevice = accountDevice ?? (persistentDeviceSession ? defaults.string(forKey: "thl_tv_hongguo_device_session") : nil), SavedGuestSession.valid(cachedDevice) {
-            httpTrace.recordGuest(json: cachedDevice, createdAt: defaults.double(forKey: "thl_tv_hongguo_guest_created_at"))
+        let isLoggedIn = trustedAccountSource && account?.hasSession == true
+        let accountDevice = (isLoggedIn ? account?.device : nil).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
+        if let accountDevice, SavedGuestSession.valid(accountDevice) {
+            context.evaluateScript("""
+            try {
+                var raw = \(accountDevice.debugDescription);
+                globalThis.__hongguoCachedDevice = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            } catch(_) {}
+            """)
+        } else if persistentDeviceSession,
+                  let cachedDevice = defaults.string(forKey: "thl_tv_hongguo_device_session"),
+                  SavedGuestSession.valid(cachedDevice) {
+            if !isLoggedIn {
+                let savedCreated = defaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+                let validCreated = (savedCreated > 0 && savedCreated <= 4_102_444_800) ? savedCreated : 0
+                httpTrace.recordGuest(json: cachedDevice, createdAt: validCreated)
+            }
             context.evaluateScript("""
             try {
                 var raw = \(cachedDevice.debugDescription);
@@ -75,7 +170,6 @@ final class JSPolyfillService {
         }
 
         // 2. 注入原生 HTTP 请求桥接
-        let expectedAccountRevision = accountSnapshot().revision
         let accountActive: @convention(block) () -> Bool = { [weak self] in
             guard let self else { return false }
             return trustedAccountSource && self.accountSnapshot().record?.hasSession == true
@@ -94,22 +188,27 @@ final class JSPolyfillService {
         let session = httpSession
         let recorder = diagnostics
         let diagCtx = diagnosticContext
-        let fetchBlock: @convention(block) (String, [String: Any]?) -> [String: Any] = { [weak self] urlStr, opts in
+        let fetchBlock: @convention(block) (String, [String: Any]?) -> [String: Any] = { [weak self, weak context] urlStr, opts in
             guard let self, let url = URL(string: urlStr) else {
                 return [
                     "status": 0, "headers": [:], "body": "", "error": "INVALID_URL",
                     "errorDetail": "无效目标地址: \(urlStr)", "category": DiagnosticCategory.unknown.rawValue
                 ]
             }
-            if Task.isCancelled {
+            let evalToken = context.flatMap { self.activeToken(for: $0) }
+            if evalToken?.isCancelled == true || Task.isCancelled {
                 return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED", "category": "cancelled"]
             }
-            var req = URLRequest(url: url)
-            let timeout = min(12.0, max(0.001, (opts?["timeoutMs"] as? Double ?? 10000) / 1000))
-            req.timeoutInterval = timeout
+            let mutableReq = NSMutableURLRequest(url: url)
+            let timeout = min(30.0, max(0.001, (opts?["timeoutMs"] as? Double ?? 10000) / 1000))
+            mutableReq.timeoutInterval = timeout
             let method = (opts?["method"] as? String ?? "GET").uppercased()
-            req.httpMethod = method
-            req.httpShouldHandleCookies = false
+            mutableReq.httpMethod = method
+            mutableReq.httpShouldHandleCookies = false
+            if (opts?["redirect"] as? String)?.lowercased() == "manual" {
+                URLProtocol.setProperty(true, forKey: "THLManualRedirect", in: mutableReq)
+            }
+            var req = mutableReq as URLRequest
             if let headers = opts?["headers"] as? [String: Any] {
                 for (k, v) in headers {
                     req.setValue(String(describing: v), forHTTPHeaderField: k)
@@ -130,28 +229,52 @@ final class JSPolyfillService {
                     req.setValue(cookie, forHTTPHeaderField: "Cookie")
                 }
             }
-            if let body = opts?["body"] as? String {
+            if let bodyB64 = opts?["bodyBase64"] as? String, !bodyB64.isEmpty,
+               let bodyData = Data(base64Encoded: bodyB64) {
+                req.httpBody = bodyData
+            } else if let body = opts?["body"] as? String {
                 req.httpBody = body.data(using: .utf8)
             }
 
             let semaphore = DispatchSemaphore(value: 0)
+            let isModel = SourceDiagnostics.stage(for: url) == "播放解析"
+            let hasMedusa = isModel && !(req.value(forHTTPHeaderField: "X-Medusa") ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let started = ProcessInfo.processInfo.systemUptime
             let result = NativeHTTPResult()
             let task = session.dataTask(with: req) { data, response, error in
                 result.complete(data: data, response: response, error: error)
                 semaphore.signal()
             }
+            if let evalToken, !evalToken.register(task) {
+                return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED", "category": "cancelled"]
+            }
+            defer { evalToken?.unregister(task) }
             task.resume()
             let timedOut = semaphore.wait(timeout: .now() + timeout) == .timedOut
             if timedOut { task.cancel() }
             let response = result.snapshot(timedOut: timedOut)
-            if accountBusiness && expectedAccountRevision != self.accountSnapshot().revision {
+            let cancelled = evalToken?.isCancelled == true
+            let accountChanged = accountBusiness && expectedAccountRevision != self.accountSnapshot().revision
+            if isModel || (!cancelled && !accountChanged) {
+                recorder.record(
+                    url: url, context: diagCtx,
+                    elapsedMs: Int((ProcessInfo.processInfo.systemUptime - started) * 1000),
+                    status: response.status, body: response.body, method: method,
+                    headers: response.headers, bodyBytes: response.bodyBytes,
+                    hasMedusa: isModel ? hasMedusa : nil, errorCode: response.error, error: response.rawError
+                )
+            }
+            if cancelled {
+                return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED", "category": "cancelled"]
+            }
+            if accountChanged {
                 return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED"]
             }
 
             var tabsDesc = ""
             var snippet = ""
-            if !response.body.isEmpty {
+            if !isModel && !response.body.isEmpty {
                 let trimmed = response.body.trimmingCharacters(in: .whitespacesAndNewlines)
                 snippet = SourceDiagnostics.responseSummary(trimmed)
                 if url.path.contains("/search/tab/v"),
@@ -173,18 +296,6 @@ final class JSPolyfillService {
                 tabsSummary: tabsDesc
             )
 
-            recorder.record(
-                url: url,
-                context: diagCtx,
-                elapsedMs: Int((ProcessInfo.processInfo.systemUptime - started) * 1000),
-                status: response.status,
-                body: response.body,
-                method: method,
-                headers: response.headers,
-                bodyBytes: response.bodyBytes,
-                errorCode: response.error,
-                error: response.rawError
-            )
             return [
                 "status": response.status,
                 "headers": response.headers,
@@ -223,18 +334,20 @@ final class JSPolyfillService {
 
     @discardableResult
     func synchronizeGuestSession(_ context: JSContext, sourceId: String, httpTrace: HttpTraceHolder) -> Bool {
-        if accountSnapshot().record?.device != nil { return false }
+        let account = accountSnapshot().record
+        if account?.hasSession == true || account?.device != nil { return false }
         guard persistentDeviceSession, sourceId == "hongguo",
               let latest = deviceDefaults.string(forKey: "thl_tv_hongguo_device_session"),
               SavedGuestSession.valid(latest) else { return false }
-        let created = deviceDefaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+        let rawCreated = deviceDefaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+        let created = (rawCreated > 0 && rawCreated <= 4_102_444_800) ? rawCreated : 0
         let current = httpTrace.guestSnapshot
         let currentCreated = current.createdAt
         if latest == current.json {
             if created > currentCreated { httpTrace.recordGuest(json: latest, createdAt: created) }
             return false
         }
-        guard created <= 0 || currentCreated <= 0 || created >= currentCreated else { return false }
+        if currentCreated > 0 && (created <= 0 || created < currentCreated) { return false }
         let applied = context.evaluateScript("""
         (function() {
             if (typeof HongguoApp === 'undefined' || typeof HongguoApp.resetGuestSession !== 'function') return false;

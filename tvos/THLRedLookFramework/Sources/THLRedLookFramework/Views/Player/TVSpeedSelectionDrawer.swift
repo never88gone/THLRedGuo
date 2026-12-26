@@ -32,19 +32,18 @@ public struct TVSpeedSelectionDrawer: View {
                         Text("播放倍速")
                             .font(.title2)
                             .bold()
-                            .foregroundColor(TVColors.textPrimary)
+                            .foregroundColor(TVColors.pureWhite)
                         Text("选择当前视频的播放速率")
                             .font(.subheadline)
-                            .foregroundColor(TVColors.textSecondary)
+                            .foregroundColor(TVColors.pureWhite.opacity(0.74))
                     }
                     Spacer()
                     Text("按 Menu 返回")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(TVColors.textSecondary)
+                        .foregroundColor(TVColors.pureWhite.opacity(0.84))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(TVColors.white.opacity(0.08))
-                        .clipShape(Capsule())
+                        .tvLiquidGlassCapsule(.overlay, showShadow: false)
                 }
                 .padding(.bottom, 8)
 
@@ -65,22 +64,37 @@ public struct TVSpeedSelectionDrawer: View {
                             HStack {
                                 Text(opt.label)
                                     .font(.system(size: 22, weight: isSelected ? .black : .bold))
-                                    .foregroundColor(TVColors.textPrimary)
+                                    .foregroundColor(TVColors.pureWhite)
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 24, weight: .bold))
-                                    .foregroundColor(TVColors.textPrimary)
+                                    .foregroundColor(TVColors.pureWhite)
                                     .opacity(isSelected ? 1.0 : 0.0)
                             }
                             .padding(.horizontal, 28)
                             .padding(.vertical, 18)
                             .background(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(isSelected
-                                          ? (isFocused ? TVColors.primaryHover : TVColors.primary)
-                                          : (isFocused ? TVColors.surfaceFocused : TVColors.surfaceCard))
+                                Group {
+                                    if isFocused || isSelected {
+                                        TVLiquidGlassSurface(
+                                            shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                            variant: isSelected ? .prominent : .focused,
+                                            isFocused: isFocused,
+                                            isSelected: isSelected
+                                        )
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(TVColors.white.opacity(0.08))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                            )
+                                    }
+                                }
                             )
-                            .tvFocusBorder(isFocused: isFocused, cornerRadius: 14)
+                            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+                            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+                            .focusEffectDisabled()
                         }
                         .buttonStyle(TVZeroHighlightButtonStyle())
                         .focused($focusedSpeed, equals: opt.rate)
@@ -102,11 +116,13 @@ public struct TVSpeedSelectionDrawer: View {
             .padding(40)
             .frame(width: 640)
             .frame(maxHeight: .infinity)
-            .background(TVColors.drawerBackground)
-            .ignoresSafeArea()
+            .tvLiquidGlass(.overlay, cornerRadius: 28)
+            .padding(.vertical, 24)
+            .padding(.trailing, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .onExitCommand {
             isPresented = false
         }

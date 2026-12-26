@@ -125,10 +125,16 @@ final class PlaybackTests: XCTestCase {
     override func tearDown() {
         if ProcessInfo.processInfo.environment["HONGGUO_LIVE"] == "1" {
             let traces = SourceDiagnostics.shared.entries.filter { $0.at >= testStarted }.map { entry -> [String: Any] in
-                ["at": entry.at.timeIntervalSince1970, "context": entry.context, "stage": entry.stage,
+                var trace: [String: Any] = ["at": entry.at.timeIntervalSince1970, "context": entry.context, "stage": entry.stage,
                  "host": entry.host, "path": URL(string: entry.url)?.path ?? "", "status": entry.status,
                  "code": entry.errorCode, "bodyBytes": entry.bodyBytes ?? -1, "elapsedMs": entry.elapsedMs,
                  "session": entry.sessionStatus]
+                if let hasMedusa = entry.hasMedusa {
+                    trace["hasMedusa"] = hasMedusa
+                    trace["businessCode"] = entry.businessCode
+                    trace["declaredBodyBytes"] = entry.declaredBodyBytes
+                }
+                return trace
             }
             if let bytes = try? JSONSerialization.data(withJSONObject: traces, options: [.sortedKeys]) {
                 let text = String(decoding: bytes, as: UTF8.self)
@@ -370,6 +376,46 @@ final class PlaybackTests: XCTestCase {
         XCTAssertFalse(search.searchResults.isEmpty)
         XCTAssertNil(search.errorMessage)
         print("THL_TV_SEARCH_STATE repeatedSource=true pendingSearchRetained=true resultsRetained=true")
+    }
+
+    func testLiveModelDiagnosticsAcrossSeries() async throws {
+        try live()
+        await JSSourceService.shared.initialize()
+        let series = ["7694896136963755032", "7688558312157088793", "7698294694886788121"]
+        var played = 0
+        for (index, id) in series.enumerated() {
+            if index > 0 { try await Task.sleep(nanoseconds: 5_000_000_000) }
+            let started = Date()
+            var stage = "detail"
+            do {
+                let data: DramaDetail
+                do {
+                    data = try await detail(id)
+                } catch {
+                    stage = "resolveAfterDetailFailure"
+                    let drama = Drama(id: "hongguo:" + id, source: "hongguo", sourceId: id, title: "原生播放验证")
+                    _ = try await repository.resolvePlayback(drama: drama, episodeIndex: 1)
+                    stage = "detail"
+                    throw error
+                }
+                let player = try model(data)
+                defer { player.onDisappear() }
+                stage = "playback"
+                await player.preparePlayback(episodeIndex: 1)
+                try await ready(player)
+                let before = player.currentTime
+                try await wait(seconds: 15) { player.currentTime > before + 2 }
+                played += 1
+                stage = "playing"
+            } catch {
+                let code = SourceDiagnostics.safeCode((error as NSError).userInfo["diagnosticCode"])
+                print("THL_MODEL_ERROR sample=\(index + 1) stage=\(stage) code=\(code)")
+            }
+            let requests = SourceDiagnostics.shared.entries.filter { $0.at >= started && $0.stage == "播放解析" }
+            print("THL_MODEL_CASE sample=\(index + 1) result=\(stage) requests=\(requests.count)")
+            XCTAssertTrue(requests.allSatisfy { $0.hasMedusa != nil })
+        }
+        XCTAssertEqual(played, series.count)
     }
 
     func testLivePreviouslyFailedEpisodes() async throws {

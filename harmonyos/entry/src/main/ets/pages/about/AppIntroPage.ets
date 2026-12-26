@@ -77,7 +77,7 @@ struct AppIntroPage {
           Image($r('app.media.ic_arrow_back'))
             .width(20)
             .height(20)
-            .fillColor(AppColors.white)
+            .fillColor(AppColors.textPrimary)
         }
         .width(36)
         .height(36)

@@ -26,32 +26,39 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
                 .focusSection()
                 .zIndex(0)
 
-            // 侧边栏浮层：当 columnVisibility != .detailOnly 时展开
             if columnVisibility != .detailOnly {
-                HStack(spacing: 0) {
-                    sidebar()
-                        .frame(width: 260)
-                        .background(
-                            Material.regular
-                        )
-                        .background(
-                            TVColors.splitViewSidebarBg.opacity(0.88)
-                        )
-                        .cornerRadius(26)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 26)
-                                .stroke(TVColors.borderMedium, lineWidth: 1.2)
-                        )
-                        .shadow(color: TVColors.drawerShadow, radius: 36, x: 12, y: 0)
-                        .padding(.leading, 32)
-                        .padding(.vertical, 32)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                        .focusSection()
+                ZStack(alignment: .topLeading) {
+                    LinearGradient(
+                        colors: [
+                            TVColors.sidebarScrimLeading,
+                            TVColors.sidebarScrimMid,
+                            TVColors.sidebarScrimTrailing
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
 
-                    Spacer()
+                    HStack(alignment: .top, spacing: 0) {
+                        sidebar()
+                            .frame(width: 280)
+                            .tvLiquidGlass(.elevated, cornerRadius: 28)
+                            .padding(.leading, 36)
+                            .padding(.top, 32)
+                            .padding(.bottom, 32)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .focusSection()
+
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .ignoresSafeArea()
                 }
-                .zIndex(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .zIndex(10)
             }
         }
         .ignoresSafeArea()

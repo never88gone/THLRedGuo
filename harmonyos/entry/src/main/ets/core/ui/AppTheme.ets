@@ -13,13 +13,23 @@ export class AppTheme {
   private static mainWindow: window.Window | null = null;
   private static abilityContext: common.UIAbilityContext | null = null;
   private static currentApplied: string = '';
+  private static lastSetColorMode: number = -999;
+  private static isApplying: boolean = false;
+
+  private static normalizeColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): ConfigurationConstant.ColorMode {
+    if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ||
+      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
+      return colorMode;
+    }
+    return ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
 
   public static setMainWindow(win: window.Window | null, ctx?: common.UIAbilityContext): void {
     AppTheme.mainWindow = win;
     if (ctx) {
       AppTheme.abilityContext = ctx;
       if (ctx.config && ctx.config.colorMode !== undefined) {
-        AppTheme.systemColorMode = ctx.config.colorMode;
+        AppTheme.systemColorMode = AppTheme.normalizeColorMode(ctx.config.colorMode);
       }
     }
   }
@@ -27,16 +37,17 @@ export class AppTheme {
   public static setAbilityContext(ctx: common.UIAbilityContext): void {
     AppTheme.abilityContext = ctx;
     if (ctx.config && ctx.config.colorMode !== undefined) {
-      AppTheme.systemColorMode = ctx.config.colorMode;
+      AppTheme.systemColorMode = AppTheme.normalizeColorMode(ctx.config.colorMode);
     }
   }
 
   public static onSystemConfigUpdate(colorMode: ConfigurationConstant.ColorMode | undefined, themeMode: string): void {
-    if (colorMode !== undefined) {
+    if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ||
+      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
       AppTheme.systemColorMode = colorMode;
     }
     if (themeMode === THEME_SYSTEM) {
-      AppTheme.apply(themeMode, true);
+      AppTheme.apply(themeMode, false, false);
     }
   }
 
@@ -50,13 +61,17 @@ export class AppTheme {
     return false;
   }
 
-  public static apply(themeMode: string, force: boolean = false): void {
+  public static apply(themeMode: string, force: boolean = false, syncSystemColorMode: boolean = true): void {
+    if (AppTheme.isApplying) {
+      return;
+    }
     const mode = themeMode || THEME_DARK;
     const isLight = AppTheme.isLightActive(mode);
     const resolvedKey = mode === THEME_SYSTEM ? (isLight ? 'system_light' : 'system_dark') : mode;
     if (!force && AppTheme.currentApplied === resolvedKey) {
       return;
     }
+    AppTheme.isApplying = true;
     AppTheme.currentApplied = resolvedKey;
 
     if (isLight) {
@@ -119,11 +134,14 @@ export class AppTheme {
     }
 
     try {
-      if (AppTheme.abilityContext) {
+      if (syncSystemColorMode && AppTheme.abilityContext) {
         const targetColorMode = mode === THEME_SYSTEM
           ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
           : (isLight ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
-        AppTheme.abilityContext.getApplicationContext().setColorMode(targetColorMode);
+        if (AppTheme.lastSetColorMode !== targetColorMode) {
+          AppTheme.lastSetColorMode = targetColorMode;
+          AppTheme.abilityContext.getApplicationContext().setColorMode(targetColorMode);
+        }
       }
     } catch (_) {}
 
@@ -142,5 +160,6 @@ export class AppTheme {
     AppStorage.setOrCreate<string>('activeThemeMode', mode);
     const nextVer = (AppStorage.get<number>('themeVersion') || 0) + 1;
     AppStorage.setOrCreate<number>('themeVersion', nextVer);
+    AppTheme.isApplying = false;
   }
 }

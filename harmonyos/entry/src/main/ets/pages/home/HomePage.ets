@@ -34,6 +34,9 @@ export struct HomePage {
   @State searchQuery: string = '';
   @State searchActiveKeyword: string = '';
   @State recentSearches: string[] = [];
+  @State gridHeightVp: number = 0;
+  private gridScroller: Scroller = new Scroller();
+  private autoFillCount: number = 0;
 
   aboutToAppear(): void {
     this.initData();
@@ -102,6 +105,32 @@ export struct HomePage {
     } finally {
       this.isLoading = false;
       this.isLoadingMore = false;
+      this.scheduleAutoFillIfNeeded(!isMore);
+    }
+  }
+
+  private getTargetFillCount(): number {
+    const cols = LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp);
+    const viewH = this.gridHeightVp > 0 ? this.gridHeightVp : 760;
+    const estRowH = 210;
+    const visibleRows = Math.max(2, Math.ceil(viewH / estRowH));
+    return cols * (visibleRows + 1);
+  }
+
+  private scheduleAutoFillIfNeeded(resetCounter: boolean = false): void {
+    if (resetCounter) {
+      this.autoFillCount = 0;
+    }
+    if (!this.hasMore || this.isLoading || this.isLoadingMore) {
+      return;
+    }
+    if (this.autoFillCount >= 4) {
+      return;
+    }
+    const minItems = this.getTargetFillCount();
+    if (this.dramas.length > 0 && this.dramas.length < minItems) {
+      this.autoFillCount++;
+      this.loadMore();
     }
   }
 
@@ -164,6 +193,7 @@ export struct HomePage {
     } finally {
       this.isLoading = false;
       this.isLoadingMore = false;
+      this.scheduleAutoFillIfNeeded(!isMore);
     }
   }
 
@@ -312,7 +342,7 @@ export struct HomePage {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        Grid() {
+        Grid(this.gridScroller) {
           ForEach(this.dramas, (item: DramaItem) => {
             GridItem() {
               HomeDramaCardView({
@@ -361,8 +391,23 @@ export struct HomePage {
         .columnsGap(12)
         .rowsGap(14)
         .padding({ left: 16, right: 16, top: 6, bottom: 16 })
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring)
         .layoutWeight(1)
         .width('100%')
+        .onAreaChange((_oldVal: Area, newVal: Area) => {
+          const h = Number(newVal.height || 0);
+          if (h > 0 && Math.abs(h - this.gridHeightVp) > 8) {
+            this.gridHeightVp = h;
+            this.scheduleAutoFillIfNeeded(false);
+          }
+        })
+        .onScrollIndex((_first: number, last: number) => {
+          const cols = LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp);
+          if (this.hasMore && !this.isLoadingMore && this.dramas.length > 0 && last >= this.dramas.length - cols) {
+            this.loadMore();
+          }
+        })
         .onReachEnd(() => {
           this.loadMore();
         })

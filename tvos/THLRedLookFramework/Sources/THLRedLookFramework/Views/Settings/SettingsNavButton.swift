@@ -56,29 +56,29 @@ public struct SettingsNavButton: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
             .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(
-                        isFocused
-                            ? AnyShapeStyle(LinearGradient(colors: [TVTheme.primary, TVTheme.primaryHover], startPoint: .leading, endPoint: .trailing))
-                            : (isSelected ? AnyShapeStyle(TVColors.categorySelectedBg) : AnyShapeStyle(TVColors.subtleSurface))
-                    )
+                Group {
+                    if isFocused {
+                        TVLiquidGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                            variant: .prominent,
+                            isFocused: true,
+                            isSelected: true
+                        )
+                    } else if isSelected {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(TVColors.primary.opacity(0.10))
+                    } else {
+                        Color.clear
+                    }
+                }
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(
-                        isFocused
-                            ? TVColors.pureWhite.opacity(0.85)
-                            : (isSelected ? TVColors.borderMedium : TVColors.clear),
-                        lineWidth: isFocused ? 3.0 : (isSelected ? 1.5 : 0)
-                    )
-            )
-            .scaleEffect(isFocused ? 1.04 : 1.0)
             .shadow(
-                color: isFocused ? TVTheme.primary.opacity(0.65) : TVColors.clear,
-                radius: isFocused ? 16 : 0,
+                color: isFocused ? TVColors.glassGlowFocused : .clear,
+                radius: isFocused ? 12 : 0,
                 x: 0,
                 y: isFocused ? 4 : 0
             )
+            .scaleEffect(isFocused ? 1.03 : 1.0)
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .padding(.horizontal, 8)

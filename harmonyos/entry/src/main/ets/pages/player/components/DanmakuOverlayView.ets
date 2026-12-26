@@ -2,12 +2,39 @@ import { AppColors } from '../../../common/AppColors';
 import { DanmakuItem } from '../../../models/Episode';
 import { EmojiHelper } from '../../../common/EmojiHelper';
 
-interface VisibleDanmaku {
-  id: string;
-  text: string;
-  color: string;
-  lane: number;
-  offsetPct: number;
+@Observed
+class VisibleDanmakuItem {
+  id: string = '';
+  text: string = '';
+  color: string = '#FFFFFF';
+  lane: number = 0;
+  offsetPct: number = 100;
+
+  constructor(id: string, text: string, color: string, lane: number, offsetPct: number) {
+    this.id = id;
+    this.text = text;
+    this.color = color;
+    this.lane = lane;
+    this.offsetPct = offsetPct;
+  }
+}
+
+@Component
+struct DanmakuBulletView {
+  @ObjectLink item: VisibleDanmakuItem;
+  @Prop fontSize: number = 14;
+  @Prop danmakuOpacity: number = 0.85;
+
+  build() {
+    Text(this.item.text)
+      .fontSize(this.fontSize)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(this.item.color)
+      .opacity(this.danmakuOpacity)
+      .maxLines(1)
+      .textShadow({ radius: 4, color: AppColors.black, offsetX: 1, offsetY: 1 })
+      .position({ x: `${this.item.offsetPct.toFixed(1)}%`, y: 36 + this.item.lane * (this.fontSize + 14) })
+  }
 }
 
 @Component
@@ -16,14 +43,15 @@ export struct DanmakuOverlayView {
   @Prop @Watch('onPlaybackToggle') isPlaying: boolean = true;
   @Prop speed: number = 1.0;
   @Prop @Watch('onAnchorChange') currentPositionMs: number = 0;
-  @Prop items: DanmakuItem[] = [];
+  @Prop @Watch('onItemsChange') items: DanmakuItem[] = [];
   @Prop danmakuOpacity: number = 0.85;
   @Prop danmakuFontSize: number = 14;
   @Prop danmakuAreaRatio: number = 0.55;
 
-  @State smoothPositionMs: number = 0;
-  @State containerWidthVp: number = 390;
+  @State visibleItems: VisibleDanmakuItem[] = [];
 
+  private smoothPositionMs: number = 0;
+  private containerWidthVp: number = 390;
   private anchorPosMs: number = 0;
   private anchorWallMs: number = 0;
   private tickTimer: number = -1;
@@ -34,6 +62,7 @@ export struct DanmakuOverlayView {
     this.anchorPosMs = this.currentPositionMs;
     this.anchorWallMs = Date.now();
     this.smoothPositionMs = this.currentPositionMs;
+    this.refreshVisibleDanmaku();
     this.syncTimer();
   }
 
@@ -41,16 +70,23 @@ export struct DanmakuOverlayView {
     this.stopTimer();
   }
 
+  onItemsChange(): void {
+    this.refreshVisibleDanmaku();
+    this.syncTimer();
+  }
+
   onAnchorChange(): void {
     this.anchorPosMs = this.currentPositionMs;
     this.anchorWallMs = Date.now();
     this.smoothPositionMs = this.currentPositionMs;
+    this.refreshVisibleDanmaku();
     this.syncTimer();
   }
 
   onPlaybackToggle(): void {
     this.anchorPosMs = this.smoothPositionMs > 0 ? this.smoothPositionMs : this.currentPositionMs;
     this.anchorWallMs = Date.now();
+    this.refreshVisibleDanmaku();
     this.syncTimer();
   }
 
@@ -69,6 +105,7 @@ export struct DanmakuOverlayView {
           if (this.items.length === 0) return;
           const elapsed = Math.min(2500, Math.max(0, Date.now() - this.anchorWallMs));
           this.smoothPositionMs = this.anchorPosMs + elapsed * Math.max(0.5, this.speed);
+          this.refreshVisibleDanmaku();
         }, 33);
       }
     } else {
@@ -91,8 +128,13 @@ export struct DanmakuOverlayView {
     return Math.max(this.danmakuFontSize * 2, w + 12);
   }
 
-  private getVisibleDanmaku(): VisibleDanmaku[] {
-    if (!this.isDanmakuEnabled || this.items.length === 0) return [];
+  private refreshVisibleDanmaku(): void {
+    if (!this.isDanmakuEnabled || this.items.length === 0) {
+      if (this.visibleItems.length > 0) {
+        this.visibleItems = [];
+      }
+      return;
+    }
     const now = this.smoothPositionMs;
     const candidates: DanmakuItem[] = [];
     for (let i = 0; i < this.items.length; i++) {
@@ -102,8 +144,18 @@ export struct DanmakuOverlayView {
         candidates.push(it);
       }
     }
-    if (candidates.length === 0) return [];
+    if (candidates.length === 0) {
+      if (this.visibleItems.length > 0) {
+        this.visibleItems = [];
+      }
+      return;
+    }
     candidates.sort((a: DanmakuItem, b: DanmakuItem) => a.timeMs - b.timeMs);
+
+    const existingMap: Map<string, VisibleDanmakuItem> = new Map();
+    for (let i = 0; i < this.visibleItems.length; i++) {
+      existingMap.set(this.visibleItems[i].id, this.visibleItems[i]);
+    }
 
     const laneCount = this.getLaneCount();
     const laneRightEdgePct: number[] = [];
@@ -112,7 +164,8 @@ export struct DanmakuOverlayView {
     }
 
     const viewW = Math.max(240, this.containerWidthVp);
-    const result: VisibleDanmaku[] = [];
+    const nextList: VisibleDanmakuItem[] = [];
+    let structuralChanged = false;
     for (let i = 0; i < candidates.length; i++) {
       const it = candidates[i];
       const delta = now - it.timeMs;
@@ -123,11 +176,14 @@ export struct DanmakuOverlayView {
       const leftPct = 100 - progress * totalTravelPct;
       const rightPct = leftPct + estWidthPct;
 
-      let chosenLane = -1;
-      for (let l = 0; l < laneCount; l++) {
-        if (laneRightEdgePct[l] + 6 <= leftPct) {
-          chosenLane = l;
-          break;
+      const prev = existingMap.get(it.id);
+      let chosenLane = prev ? Math.min(prev.lane, laneCount - 1) : -1;
+      if (chosenLane < 0) {
+        for (let l = 0; l < laneCount; l++) {
+          if (laneRightEdgePct[l] + 6 <= leftPct) {
+            chosenLane = l;
+            break;
+          }
         }
       }
       if (chosenLane < 0) {
@@ -136,42 +192,60 @@ export struct DanmakuOverlayView {
       if (rightPct > laneRightEdgePct[chosenLane]) {
         laneRightEdgePct[chosenLane] = rightPct;
       }
-      result.push({
-        id: it.id,
-        text: text,
-        color: it.color || AppColors.white,
-        lane: chosenLane,
-        offsetPct: leftPct
-      });
-      if (result.length >= laneCount * 3) break;
+      if (prev) {
+        prev.lane = chosenLane;
+        prev.offsetPct = leftPct;
+        nextList.push(prev);
+      } else {
+        structuralChanged = true;
+        nextList.push(new VisibleDanmakuItem(
+          it.id,
+          text,
+          it.color || AppColors.white,
+          chosenLane,
+          leftPct
+        ));
+      }
+      if (nextList.length >= laneCount * 3) break;
     }
-    return result;
+
+    if (!structuralChanged && nextList.length === this.visibleItems.length) {
+      let sameOrder = true;
+      for (let i = 0; i < nextList.length; i++) {
+        if (nextList[i].id !== this.visibleItems[i].id) {
+          sameOrder = false;
+          break;
+        }
+      }
+      if (sameOrder) {
+        return;
+      }
+    }
+    this.visibleItems = nextList;
   }
 
   build() {
-    if (this.isDanmakuEnabled && this.items.length > 0) {
-      Stack({ alignContent: Alignment.TopStart }) {
-        ForEach(this.getVisibleDanmaku(), (d: VisibleDanmaku) => {
-          Text(d.text)
-            .fontSize(this.danmakuFontSize)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(d.color)
-            .opacity(this.danmakuOpacity)
-            .maxLines(1)
-            .textShadow({ radius: 4, color: AppColors.black, offsetX: 1, offsetY: 1 })
-            .position({ x: `${d.offsetPct.toFixed(1)}%`, y: 36 + d.lane * (this.danmakuFontSize + 14) })
-        }, (d: VisibleDanmaku) => d.id)
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.isDanmakuEnabled && this.visibleItems.length > 0) {
+        ForEach(this.visibleItems, (d: VisibleDanmakuItem) => {
+          DanmakuBulletView({
+            item: d,
+            fontSize: this.danmakuFontSize,
+            danmakuOpacity: this.danmakuOpacity
+          })
+        }, (d: VisibleDanmakuItem) => d.id)
       }
-      .width('100%')
-      .height(`${Math.round(this.danmakuAreaRatio * 100)}%`)
-      .clip(true)
-      .hitTestBehavior(HitTestMode.None)
-      .onAreaChange((_oldVal: Area, newVal: Area) => {
-        const w = Number(newVal.width);
-        if (w > 0) {
-          this.containerWidthVp = w;
-        }
-      })
     }
+    .width('100%')
+    .height(`${Math.round(this.danmakuAreaRatio * 100)}%`)
+    .clip(true)
+    .hitTestBehavior(HitTestMode.None)
+    .onAreaChange((_oldVal: Area, newVal: Area) => {
+      const w = Number(newVal.width);
+      if (w > 0 && Math.abs(w - this.containerWidthVp) > 1) {
+        this.containerWidthVp = w;
+        this.refreshVisibleDanmaku();
+      }
+    })
   }
 }

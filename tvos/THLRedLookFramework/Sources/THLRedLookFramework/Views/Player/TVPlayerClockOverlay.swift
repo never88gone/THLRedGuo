@@ -70,9 +70,7 @@ public struct TVPlayerClockOverlay: View {
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
-            .background(Capsule().fill(TVColors.black.opacity(0.56)))
-            .overlay(Capsule().stroke(TVColors.white.opacity(0.18), lineWidth: 1))
-            .shadow(color: TVColors.black.opacity(0.45), radius: 8, y: 3)
+            .tvLiquidGlassCapsule(.overlay)
             .padding(.top, 38)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("当前时间 \(timeText)")

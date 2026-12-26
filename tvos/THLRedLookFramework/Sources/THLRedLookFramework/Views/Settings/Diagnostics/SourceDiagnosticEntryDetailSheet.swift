@@ -92,6 +92,13 @@ struct SourceDiagnosticEntryDetailSheet: View {
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(TVColors.textPrimary)
 
+                        if let summary = entry.modelSummary {
+                            Text(summary)
+                                .font(.system(size: 23))
+                                .foregroundColor(TVColors.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
                             infoRow(label: "探测阶段", value: entry.stage)
                             infoRow(label: "执行上下文", value: entry.context)

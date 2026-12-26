@@ -15,11 +15,11 @@ public struct TVQualitySelectionDrawer: View {
                     isPresented = false
                 }
             VStack(alignment: .leading, spacing: 24) {
-                Text("播放清晰度").font(.system(size: 42, weight: .bold))
+                Text("播放清晰度").font(.system(size: 42, weight: .bold)).foregroundStyle(TVColors.pureWhite)
                 Text("当前播放：" + PlaybackPlan.qualityLabel(viewModel.selectedQuality))
-                    .font(.system(size: 27)).foregroundStyle(TVColors.secondary)
+                    .font(.system(size: 27)).foregroundStyle(TVColors.pureWhite.opacity(0.74))
                     .accessibilityIdentifier("player.quality.current")
-                Text("按 Menu 返回").font(.system(size: 25)).foregroundStyle(TVColors.secondary)
+                Text("按 Menu 返回").font(.system(size: 25)).foregroundStyle(TVColors.pureWhite.opacity(0.84))
                 Divider()
                 ScrollView {
                     VStack(spacing: 14) {
@@ -38,9 +38,29 @@ public struct TVQualitySelectionDrawer: View {
                                     Image(systemName: "checkmark.circle.fill").opacity(selected ? 1 : 0)
                                 }
                                 .padding(.horizontal, 24).padding(.vertical, 18)
-                                .foregroundStyle(TVTheme.textPrimary)
-                                .background(RoundedRectangle(cornerRadius: 14).fill(selected ? (focused ? TVTheme.primaryHover : TVTheme.primary) : (focused ? TVTheme.surfaceFocused : TVTheme.surfaceCard)))
-                                .tvFocusBorder(isFocused: focused, cornerRadius: 14)
+                                .foregroundStyle(TVColors.pureWhite)
+                                .background(
+                                    Group {
+                                        if focused || selected {
+                                            TVLiquidGlassSurface(
+                                                shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                                variant: selected ? .prominent : .focused,
+                                                isFocused: focused,
+                                                isSelected: selected
+                                            )
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(TVColors.white.opacity(0.08))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .stroke(TVColors.white.opacity(0.08), lineWidth: 0.75)
+                                                )
+                                        }
+                                    }
+                                )
+                                .scaleEffect(focused ? TVTheme.defaultScale : 1.0)
+                                .animation(TVTheme.focusSpringAnimation, value: focused)
+                                .focusEffectDisabled()
                             }
                             .buttonStyle(TVZeroHighlightButtonStyle())
                             .focused($focusedQuality, equals: quality)
@@ -53,9 +73,12 @@ public struct TVQualitySelectionDrawer: View {
             }
             .padding(.horizontal, 40).padding(.vertical, 60)
             .frame(width: 680).frame(maxHeight: .infinity)
-            .background(TVColors.drawerBackground)
+            .tvLiquidGlass(.overlay, cornerRadius: 28)
+            .padding(.vertical, 24)
+            .padding(.trailing, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea()
+        .environment(\.colorScheme, .dark)
         .onExitCommand {
             viewModel.restoreFocusTarget = .quality
             isPresented = false

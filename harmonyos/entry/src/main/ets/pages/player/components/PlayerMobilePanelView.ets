@@ -224,7 +224,7 @@ export struct PlayerMobilePanelView {
           Text(`选集${this.detail?.episodeCount ? ` (${this.detail.episodeCount})` : ''}`)
             .fontSize(13.5)
             .fontWeight(this.currentTab === 0 ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.currentTab === 0 ? AppColors.white : AppColors.textSecondary)
+            .fontColor(this.currentTab === 0 ? AppColors.textPrimary : AppColors.textSecondary)
           if (this.currentTab === 0) {
             Column()
               .width(22)
@@ -243,7 +243,7 @@ export struct PlayerMobilePanelView {
           Text('简介')
             .fontSize(13.5)
             .fontWeight(this.currentTab === 1 ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.currentTab === 1 ? AppColors.white : AppColors.textSecondary)
+            .fontColor(this.currentTab === 1 ? AppColors.textPrimary : AppColors.textSecondary)
           if (this.currentTab === 1) {
             Column()
               .width(22)
@@ -262,7 +262,7 @@ export struct PlayerMobilePanelView {
           Text(this.totalComments > 0 ? `评论 (${this.totalComments})` : '评论')
             .fontSize(13.5)
             .fontWeight(this.currentTab === 2 ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.currentTab === 2 ? AppColors.white : AppColors.textSecondary)
+            .fontColor(this.currentTab === 2 ? AppColors.textPrimary : AppColors.textSecondary)
           if (this.currentTab === 2) {
             Column()
               .width(22)

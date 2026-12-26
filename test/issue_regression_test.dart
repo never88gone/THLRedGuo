@@ -1692,7 +1692,7 @@ var spider = {
       final restored = await controller.restorePip();
       expect(restored, isTrue);
       expect(controller.isActive, isFalse);
-      expect(adapter.titleBarStyle, TitleBarStyle.normal);
+      expect(adapter.titleBarStyle, TitleBarStyle.hidden);
       expect(adapter.bounds, const Rect.fromLTWH(40, 60, 1280, 720));
       expect(adapter.minimumSize, DesktopWindowPersistence.minimumWindowSize);
       expect(adapter.alwaysOnTop, isFalse);

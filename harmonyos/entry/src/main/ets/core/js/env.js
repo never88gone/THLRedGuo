@@ -332,6 +332,7 @@ globalThis.fetch = function(url, options) {
   }
 
   var body = options.body;
+  var bodyBase64 = options.bodyBase64 ? String(options.bodyBase64) : '';
   var req = http.createHttp();
   var httpMethod = http.RequestMethod.GET;
   if (method === 'POST') httpMethod = http.RequestMethod.POST;
@@ -351,8 +352,13 @@ globalThis.fetch = function(url, options) {
     readTimeout: timeoutMs,
     connectTimeout: Math.min(timeoutMs, 10000)
   };
-  if (httpMethod !== http.RequestMethod.GET && httpMethod !== http.RequestMethod.HEAD && body !== undefined && body !== null) {
-    reqOpts.extraData = body;
+  if (httpMethod !== http.RequestMethod.GET && httpMethod !== http.RequestMethod.HEAD) {
+    if (bodyBase64) {
+      var bodyBytes = base64ToBytes(bodyBase64);
+      reqOpts.extraData = bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength);
+    } else if (body !== undefined && body !== null) {
+      reqOpts.extraData = body;
+    }
   }
 
   var startTs = Date.now();

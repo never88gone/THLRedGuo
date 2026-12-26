@@ -212,8 +212,47 @@ public enum TVColors {
         [Color(red: 0.26, green: 0.17, blue: 0.48), Color(red: 0.07, green: 0.07, blue: 0.10)], // 霓虹紫魅
         [Color(red: 0.56, green: 0.36, blue: 0.08), Color(red: 0.09, green: 0.08, blue: 0.07)], // 耀金流光
         [Color(red: 0.05, green: 0.43, blue: 0.40), Color(red: 0.06, green: 0.09, blue: 0.09)], // 翡翠墨绿
-        [Color(red: 0.26, green: 0.32, blue: 0.39), Color(red: 0.07, green: 0.09, blue: 0.10)]  // 钛灰曜石
+        [Color(red: 0.26, green: 0.32, blue: 0.39), Color(red: 0.07, green: 0.09, blue: 0.10)]
     ]
+
+    public static let glassAmbientBaseTop = dynamic(lightHex: 0xE6EAF2, darkHex: 0x0B0C10)
+    public static let glassAmbientBaseBottom = dynamic(lightHex: 0xDCE1EC, darkHex: 0x0E1016)
+    public static let glassAmbientPrimary = dynamic(lightHex: 0xF50F23, darkHex: 0xF50F23, lightAlpha: 0.05, darkAlpha: 0.09)
+    public static let glassAmbientSecondary = dynamic(lightHex: 0x64748B, darkHex: 0x3B82F6, lightAlpha: 0.06, darkAlpha: 0.08)
+    public static let glassAmbientHighlight = dynamic(lightHex: 0xFFFFFF, darkHex: 0xFFFFFF, lightAlpha: 0.25, darkAlpha: 0.03)
+
+    public static let glassSurfaceTop = dynamic(lightHex: 0xFFFFFF, darkHex: 0x20222A, lightAlpha: 0.72, darkAlpha: 0.56)
+    public static let glassSurfaceBottom = dynamic(lightHex: 0xF5F7FB, darkHex: 0x16171E, lightAlpha: 0.58, darkAlpha: 0.44)
+    public static let glassElevatedTop = dynamic(lightHex: 0xFFFFFF, darkHex: 0x252731, lightAlpha: 0.84, darkAlpha: 0.70)
+    public static let glassElevatedBottom = dynamic(lightHex: 0xF4F6FB, darkHex: 0x171820, lightAlpha: 0.74, darkAlpha: 0.58)
+    public static let glassCapsuleTop = dynamic(lightHex: 0xFFFFFF, darkHex: 0x282B36, lightAlpha: 0.78, darkAlpha: 0.62)
+    public static let glassCapsuleBottom = dynamic(lightHex: 0xF2F5FA, darkHex: 0x181A22, lightAlpha: 0.66, darkAlpha: 0.48)
+    public static let glassOverlayTop = Color(red: 22.0 / 255.0, green: 24.0 / 255.0, blue: 31.0 / 255.0, opacity: 0.76)
+    public static let glassOverlayBottom = Color(red: 13.0 / 255.0, green: 14.0 / 255.0, blue: 19.0 / 255.0, opacity: 0.64)
+    public static let glassAccentTop = dynamic(lightHex: 0xF50F23, darkHex: 0xFF3647, lightAlpha: 0.12, darkAlpha: 0.20)
+    public static let glassAccentBottom = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.06, darkAlpha: 0.10)
+    public static let glassProminentTop = dynamic(lightHex: 0xF5192D, darkHex: 0xF92638, lightAlpha: 0.94, darkAlpha: 0.92)
+    public static let glassProminentBottom = dynamic(lightHex: 0xD20819, darkHex: 0xCC0818, lightAlpha: 0.90, darkAlpha: 0.88)
+    public static let glassFocusedTop = dynamic(lightHex: 0xFFFFFF, darkHex: 0x353947, lightAlpha: 0.96, darkAlpha: 0.84)
+    public static let glassFocusedBottom = dynamic(lightHex: 0xF1F4FA, darkHex: 0x252833, lightAlpha: 0.90, darkAlpha: 0.74)
+
+    public static let glassRimTop = dynamic(lightHex: 0xFFFFFF, darkHex: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.18)
+    public static let glassRimMid = dynamic(lightHex: 0xFFFFFF, darkHex: 0xFFFFFF, lightAlpha: 0.28, darkAlpha: 0.07)
+    public static let glassRimBottom = dynamic(lightHex: 0x10131C, darkHex: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.09)
+    public static let glassRimOverlayTop = Color.white.opacity(0.20)
+    public static let glassRimOverlayMid = Color.white.opacity(0.07)
+    public static let glassRimOverlayBottom = Color.white.opacity(0.10)
+    public static let glassRimAccentTop = dynamic(lightHex: 0xF50F23, darkHex: 0xFF5C6A, lightAlpha: 0.42, darkAlpha: 0.48)
+    public static let glassRimAccentBottom = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.16, darkAlpha: 0.20)
+
+    public static let glassGloss = dynamic(lightHex: 0xFFFFFF, darkHex: 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.06)
+    public static let glassGlossOverlay = Color.white.opacity(0.07)
+    public static let glassShadow = dynamic(lightHex: 0x1E293B, darkHex: 0x000000, lightAlpha: 0.08, darkAlpha: 0.28)
+    public static let glassGlowAccent = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.16, darkAlpha: 0.24)
+    public static let glassGlowFocused = dynamic(lightHex: 0xE30B1E, darkHex: 0xF50F23, lightAlpha: 0.28, darkAlpha: 0.45)
+    public static let sidebarScrimLeading = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.26, darkAlpha: 0.64)
+    public static let sidebarScrimMid = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.10, darkAlpha: 0.34)
+    public static let sidebarScrimTrailing = dynamic(lightHex: 0x1E222B, darkHex: 0x050608, lightAlpha: 0.0, darkAlpha: 0.0)
 }
 
 // MARK: - 全局色彩预览

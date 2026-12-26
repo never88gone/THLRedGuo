@@ -89,32 +89,15 @@ public struct JSSourcePluginCard: View {
                         .foregroundColor(isCardFocused ? TVTheme.primary : TVColors.textMuted)
                 }
                 .padding(20)
-                .background(
-                    RoundedRectangle(cornerRadius: 18)
-                        .fill(
-                            isCardFocused
-                                ? TVColors.sourceCardFocused
-                                : (isActive ? TVColors.sourceCardActive : TVColors.sourceCardInactive)
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18)
-                        .stroke(
-                            isCardFocused
-                                ? TVTheme.focusedBorderColor
-                                : (isActive ? TVTheme.primary.opacity(0.55) : TVColors.borderSubtle),
-                            lineWidth: isCardFocused ? 3.0 : (isActive ? 1.5 : 1.0)
-                        )
+                .tvLiquidGlass(
+                    isActive ? .accent : .surface,
+                    cornerRadius: 18,
+                    isFocused: isCardFocused,
+                    isSelected: isActive
                 )
                 .scaleEffect(isCardFocused ? 1.02 : 1.0)
-                .shadow(
-                    color: isCardFocused ? TVTheme.primary.opacity(0.5) : TVColors.clear,
-                    radius: isCardFocused ? 14 : 0,
-                    x: 0,
-                    y: isCardFocused ? 4 : 0
-                )
                 .animation(TVTheme.focusSpringAnimation, value: isCardFocused)
-                .tvFocusBorder(isFocused: isCardFocused, cornerRadius: 18)
+                .focusEffectDisabled()
             }
             .buttonStyle(TVZeroHighlightButtonStyle())
             .focused($isCardFocused)

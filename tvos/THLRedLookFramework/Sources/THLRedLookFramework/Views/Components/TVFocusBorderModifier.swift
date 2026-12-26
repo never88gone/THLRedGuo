@@ -53,10 +53,7 @@ public extension View {
 
     func tvPanelStyle(cornerRadius: CGFloat = 16) -> some View {
         self
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(TVColors.surfaceDark)
-            )
+            .tvLiquidGlass(.surface, cornerRadius: cornerRadius)
     }
 }
 

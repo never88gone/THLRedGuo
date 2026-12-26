@@ -75,9 +75,7 @@ public struct SettingsSyncPanel: View {
                 }
             }
             .padding(24)
-            .background(TVColors.surfaceCard)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(TVColors.borderSubtle, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .tvLiquidGlass(.surface, cornerRadius: 18)
             .focusSection()
 
             // 2. 状态概览与立即同步卡片
@@ -139,9 +137,7 @@ public struct SettingsSyncPanel: View {
                     }
                 }
                 .padding(24)
-                .background(TVColors.surfaceCard)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(TVColors.borderSubtle, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .tvLiquidGlass(.surface, cornerRadius: 18)
                 .focusSection()
             }
         }

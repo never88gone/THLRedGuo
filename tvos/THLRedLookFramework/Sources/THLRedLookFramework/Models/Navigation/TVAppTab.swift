@@ -1,5 +1,19 @@
 import SwiftUI
 
+public struct TVTabPresentation: Equatable, Sendable {
+    public let title: String
+    public let systemIcon: String
+    public let avatarURL: URL?
+    public let isAccountAvatar: Bool
+
+    public init(title: String, systemIcon: String, avatarURL: URL?, isAccountAvatar: Bool) {
+        self.title = title
+        self.systemIcon = systemIcon
+        self.avatarURL = avatarURL
+        self.isAccountAvatar = isAccountAvatar
+    }
+}
+
 public enum TVAppTab: String, CaseIterable, Identifiable {
     case catalog = "catalog"
     case feed = "feed"
@@ -69,5 +83,38 @@ public enum TVAppTab: String, CaseIterable, Identifiable {
         case .downloads: return "nav.downloads"
         case .settings: return "nav.settings"
         }
+    }
+
+    public func presentation(loggedIn: Bool, nickname: String?, avatar: String?) -> TVTabPresentation {
+        guard self == .library, loggedIn else {
+            return TVTabPresentation(
+                title: title,
+                systemIcon: icon,
+                avatarURL: nil,
+                isAccountAvatar: false
+            )
+        }
+        let cleanName = nickname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let displayName = cleanName.isEmpty ? "红果用户" : cleanName
+        return TVTabPresentation(
+            title: displayName,
+            systemIcon: icon,
+            avatarURL: Self.resolvedAvatarURL(from: avatar),
+            isAccountAvatar: true
+        )
+    }
+
+    private static func resolvedAvatarURL(from raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        let normalized = trimmed.hasPrefix("//") ? "https:\(trimmed)" : trimmed
+        guard let url = URL(string: normalized),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else {
+            return nil
+        }
+        return url
     }
 }

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'THLRedLookFramework'
-  s.version          = '0.0.4'
+  s.version          = '0.0.5'
   s.summary          = 'Native Apple tvOS framework for 糖葫芦Haw drama browsing, JS source engine, and playback.'
   s.description      = 'Reusable tvOS SwiftUI/UIKit framework powering 糖葫芦HawTF and compatible host applications.'
   s.homepage         = 'https://github.com/never88gone/THLRedGuo'

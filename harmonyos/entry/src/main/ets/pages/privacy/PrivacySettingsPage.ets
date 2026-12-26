@@ -2,6 +2,7 @@ import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
+import { LocalStore } from '../../core/store/LocalStore';
 import { PrivacyLockService } from '../../core/privacy/PrivacyLockService';
 
 type PinModalMode = '' | 'setup_new' | 'setup_confirm' | 'verify_disable' | 'verify_old' | 'change_new' | 'change_confirm';
@@ -136,6 +137,22 @@ struct PrivacySettingsPage {
     await PrivacyLockService.getInstance().updateOptions(this.hideInRecents, isOn);
   }
 
+  private clearHistoryData(): void {
+    promptAction.showDialog({
+      title: '清除历史数据',
+      message: '确定要清除所有本地观看进度与搜索历史吗？',
+      buttons: [
+        { text: '取消', color: AppColors.textSecondary },
+        { text: '确认清除', color: AppColors.hongguoRed }
+      ]
+    }, async (err, data) => {
+      if (!err && data.index === 1) {
+        await LocalStore.getInstance().clearAllHistory();
+        promptAction.showToast({ message: '本地历史记录已清空' });
+      }
+    });
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       Column() {
@@ -144,7 +161,7 @@ struct PrivacySettingsPage {
             Image($r('app.media.ic_arrow_back'))
               .width(20)
               .height(20)
-              .fillColor(AppColors.white)
+              .fillColor(AppColors.textPrimary)
           }
           .width(36)
           .height(36)
@@ -292,6 +309,31 @@ struct PrivacySettingsPage {
             .backgroundColor(AppColors.bgCard)
             .borderRadius(AppDimensions.radiusMd)
             .alignItems(HorizontalAlign.Start)
+
+            Row() {
+              Column({ space: 4 }) {
+                Text('清除本机观看与搜索历史')
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(AppColors.textPrimary)
+                Text('一键清空本地保存的观看进度与搜索记录')
+                  .fontSize(12)
+                  .fontColor(AppColors.textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Text('清空 >')
+                .fontSize(13)
+                .fontColor(AppColors.hongguoRed)
+            }
+            .width('100%')
+            .padding(AppDimensions.paddingMd)
+            .backgroundColor(AppColors.bgCard)
+            .borderRadius(AppDimensions.radiusMd)
+            .onClick(() => {
+              this.clearHistoryData();
+            })
           }
           .padding({ left: 16, right: 16, top: 4, bottom: 40 })
         }

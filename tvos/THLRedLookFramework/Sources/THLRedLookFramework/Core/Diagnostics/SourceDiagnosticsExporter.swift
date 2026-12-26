@@ -106,6 +106,12 @@ public final class SourceDiagnosticsExporter {
 
     public static func advice(_ entry: SourceDiagnosticEntry) -> String {
         if !entry.suggestion.isEmpty { return entry.suggestion }
+        if entry.errorCode == "SOURCE_UNAVAILABLE" {
+            return "当前尚未导入或激活可用数据源，请先在「设置 -> 站源管理」中导入后重试。"
+        }
+        if entry.errorCode == "SOURCE_INIT_FAILED" {
+            return "数据源初始化失败，请检查 JS 插件兼容性或重新导入数据源后导出诊断报告。"
+        }
         if entry.errorCode == "SOURCE_CONFIGURATION_MISSING" {
             return "数据源缺少播放配置，请导出诊断报告并注明应用构建号。"
         }
@@ -143,7 +149,8 @@ public final class SourceDiagnosticsExporter {
         runtimeStatus: String,
         runtimeLines: [String] = [],
         networkEgress: NetworkEgressResult?,
-        entries: [SourceDiagnosticEntry]
+        entries: [SourceDiagnosticEntry],
+        activeProfile: ActiveSourceDiagnosticProfile? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("==================================================")
@@ -152,10 +159,22 @@ public final class SourceDiagnosticsExporter {
         lines.append("【基础环境】")
         lines.append("· 应用版本: \(version)")
         lines.append("· 操作系统: tvOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
-        lines.append("· 数据源名称: hongguo (官方内置规范源)")
-        lines.append("· 源指纹 SHA256: \(sourceHash)")
+        if let activeProfile {
+            if activeProfile.sourceId.isEmpty {
+                lines.append("· 当前数据源: 未内置 / 尚未导入数据源")
+            } else {
+                let ver = activeProfile.version.isEmpty ? "" : " v\(activeProfile.version)"
+                let fp = activeProfile.sha256.isEmpty ? "未读取" : activeProfile.sha256
+                lines.append("· 当前数据源: \(activeProfile.displayName)\(ver) (\(activeProfile.originLabel))")
+                lines.append("· 当前源指纹 SHA256: \(fp)")
+            }
+        } else if !sourceHash.isEmpty {
+            lines.append("· 数据源名称: hongguo (官方内置规范源)")
+            lines.append("· 源指纹 SHA256: \(sourceHash)")
+        } else {
+            lines.append("· 当前数据源: 未内置 / 尚未导入数据源")
+        }
         lines.append("· 数据源版本: \(sourceRevision)")
-        lines.append("· 签名方式: JS 内置签名 v04.10.03")
         lines.append("· 运行源状态: \(runtimeStatus)")
         lines.append(contentsOf: runtimeLines.map { "  - " + $0 })
         lines.append("· 系统地区: \(Locale.current.identifier) · 时区: \(TimeZone.current.identifier)")
@@ -193,11 +212,15 @@ public final class SourceDiagnosticsExporter {
                 if !entry.url.isEmpty { lines.append("    请求接口: \(entry.url)") }
                 if !entry.method.isEmpty { lines.append("    请求方法: \(entry.method)") }
                 if entry.status > 0 { lines.append("    HTTP状态: \(entry.status)") }
-                if let bytes = entry.bodyBytes { lines.append("    接收正文字节数: \(bytes)") }
+                if let modelSummary = entry.modelSummary {
+                    lines.append("    取流请求: \(modelSummary)")
+                } else {
+                    if let bytes = entry.bodyBytes { lines.append("    接收正文字节数: \(bytes)") }
+                    if let bytes = entry.declaredBodyBytes { lines.append("    Content-Length: \(bytes)") }
+                    if !entry.businessCode.isEmpty { lines.append("    业务状态: \(entry.businessCode)") }
+                }
                 if !entry.contentType.isEmpty { lines.append("    Content-Type: \(entry.contentType)") }
                 if !entry.contentEncoding.isEmpty { lines.append("    Content-Encoding: \(entry.contentEncoding)") }
-                if let bytes = entry.declaredBodyBytes { lines.append("    Content-Length: \(bytes)") }
-                if !entry.businessCode.isEmpty { lines.append("    业务状态: \(entry.businessCode)") }
                 if !entry.logId.isEmpty { lines.append("    字节 LogID: \(entry.logId)") }
                 if !entry.sessionStatus.isEmpty { lines.append("    会话状态: \(entry.sessionStatus)") }
                 if !entry.searchTabsSummary.isEmpty { lines.append("    搜索分类详情: \(entry.searchTabsSummary)") }
@@ -223,13 +246,33 @@ public final class SourceDiagnosticsExporter {
         try? content.write(to: logFile, atomically: true, encoding: .utf8)
     }
 
-    public static func qrText(entries: [SourceDiagnosticEntry], version: String, sourceHash: String, egressIp: String? = nil) -> String {
+    public static func qrText(
+        entries: [SourceDiagnosticEntry],
+        version: String,
+        sourceHash: String,
+        egressIp: String? = nil,
+        sourceId: String? = nil
+    ) -> String {
         let failures = entries.filter(\.failed)
-        if failures.isEmpty {
-            return "THL:OK version=\(version) sha256=\(sourceHash.prefix(8)) egress=\(egressIp ?? "none")"
+        let sourceTag = (sourceId?.isEmpty == false) ? " source=\(sourceId!)" : ""
+        let shaTag = sourceHash.isEmpty ? "none" : String(sourceHash.prefix(8))
+        var summary = "THL:\(failures.isEmpty ? "OK" : "FAIL") version=\(version)\(sourceTag) sha256=\(shaTag)"
+        if !failures.isEmpty {
+            let categories = Set(failures.map { $0.category.tag }).sorted().joined(separator: ",")
+            summary += " categories=\(categories) count=\(failures.count)"
         }
-        let categories = Set(failures.map { $0.category.tag }).sorted().joined(separator: ",")
-        return "THL:FAIL version=\(version) categories=\(categories) count=\(failures.count) egress=\(egressIp ?? "none")"
+        summary += " egress=\(egressIp ?? "none")"
+        var recent = [String]()
+        var byteCount = summary.utf8.count
+        for entry in entries.reversed() {
+            guard let fields = entry.modelSummary else { continue }
+            let status = entry.status > 0 ? "HTTP \(entry.status)" : "未收到响应"
+            let row = "\n\(status) · \(fields)"
+            byteCount += row.utf8.count
+            guard byteCount <= 2200, recent.count < 8 else { break }
+            recent.append(row)
+        }
+        return summary + recent.reversed().joined()
     }
 
     public static func recordEntry(
@@ -241,6 +284,7 @@ public final class SourceDiagnosticsExporter {
         method: String = "GET",
         headers: [String: String] = [:],
         bodyBytes: Int? = nil,
+        hasMedusa: Bool? = nil,
         errorCode: String = "",
         error: Error? = nil
     ) -> SourceDiagnosticEntry? {
@@ -248,7 +292,10 @@ public final class SourceDiagnosticsExporter {
 
         let headers = headers.reduce(into: [String: String]()) { $0[$1.key.lowercased()] = $1.value }
         let logId = headers["x-tt-logid"] ?? headers["x-tt-traceid"] ?? headers["x-ss-req-ticket"] ?? ""
-        let responseSnippet = responseSummary(body)
+        let isModel = stage == "播放解析"
+        let responseSnippet = isModel ? "" : responseSummary(body)
+        let bytes = bodyBytes ?? body.utf8.count
+        let unknownLength = isModel && bytes == 0 && (error != nil || status == 0)
 
         var entry = SourceDiagnosticEntry(
             context: context,
@@ -262,16 +309,17 @@ public final class SourceDiagnosticsExporter {
             errorCode: safeCode(errorCode),
             elapsedMs: elapsedMs,
             responseSnippet: responseSnippet,
-            bodyBytes: bodyBytes ?? body.utf8.count,
+            bodyBytes: unknownLength ? nil : bytes,
             contentType: SourceDiagnostics.responseContentType(headers["content-type"] ?? ""),
             contentEncoding: SourceDiagnostics.responseEncoding(headers["content-encoding"] ?? ""),
-            declaredBodyBytes: Int(headers["content-length"] ?? "").flatMap { $0 >= 0 ? $0 : nil }
+            declaredBodyBytes: Int(headers["content-length"]?.trimmingCharacters(in: .whitespaces) ?? "").flatMap { $0 >= 0 ? $0 : nil }
         )
+        if isModel { entry.hasMedusa = hasMedusa }
 
         let classified = SourceDiagnostics.classify(error: error, httpStatus: status, body: body)
         if error != nil || status != 200 || !errorCode.isEmpty {
             entry.category = classified.category
-            entry.errorDetail = classified.reason
+            entry.errorDetail = isModel && error != nil ? classified.category.name : classified.reason
             entry.suggestion = classified.suggestion
             if entry.errorCode.isEmpty {
                 entry.errorCode = classified.category.tag
@@ -285,11 +333,16 @@ public final class SourceDiagnosticsExporter {
             entry.suggestion = advice(entry)
         }
 
+        var payload: [String: Any]?
+        if (isModel || (entry.errorCode.isEmpty && status == 200)),
+           body.utf8.count <= 2 * 1024 * 1024, let data = body.data(using: .utf8) {
+            payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let base = isModel ? payload?["BaseResp"] as? [String: Any] : nil
+            let code = payload?["code"] ?? payload?["Code"] ?? payload?["status_code"]
+            entry.businessCode = isModel ? SourceDiagnostics.safeCode(code ?? base?["StatusCode"]) : safeCode(code)
+        }
         if entry.errorCode.isEmpty && status == 200 {
-            if body.utf8.count <= 2 * 1024 * 1024, let data = body.data(using: .utf8),
-                let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            {
-                entry.businessCode = safeCode(parsed["code"] ?? parsed["Code"] ?? parsed["status_code"])
+            if let parsed = payload {
                 if !entry.businessCode.isEmpty && entry.businessCode != "0" {
                     entry.category = DiagnosticCategory.businessRejected
                     entry.errorCode = "BUSINESS_REJECTED"
@@ -323,15 +376,24 @@ public final class SourceDiagnosticsExporter {
                         }
                         entry.searchTabsSummary = "分类列表[\(tabs.count)]: [" + tabDescs.joined(separator: ", ") + "]"
                         if !hasDrama {
-                            entry.searchTabsSummary += " (缺少 29:剧集 分类)"
-                            let videoCount = tabs.reduce(0) { total, tab in
-                                total + ((tab["data"] as? [[String: Any]]) ?? []).reduce(0) { $0 + (($1["video_data"] as? [Any])?.count ?? 0) }
+                            func hasRowVideos(_ row: [String: Any]) -> Bool {
+                                if let v = row["video_data"] as? [Any], !v.isEmpty { return true }
+                                if let s = row["subscribe_items"] as? [Any], !s.isEmpty { return true }
+                                return false
                             }
-                            entry.suggestion = "HTTP 与业务码正常，但缺少短剧分类。请扫码导出报告，对比同一设备不同网络的结果；仅凭此响应无法确定是否存在地区限制。"
+                            let videoCount = tabs.reduce(0) { total, tab in
+                                let direct = ((tab["data"] as? [[String: Any]]) ?? []).filter(hasRowVideos).count
+                                let sectioned = ((tab["section_data"] as? [[String: Any]]) ?? []).reduce(0) { acc, sec in
+                                    acc + ((sec["cell_datas"] as? [[String: Any]]) ?? []).filter(hasRowVideos).count
+                                }
+                                return total + direct + sectioned
+                            }
                             if videoCount == 0 {
+                                entry.searchTabsSummary += " (缺少 29:剧集 分类)"
                                 entry.category = DiagnosticCategory.invalidResponse
                                 entry.errorCode = "SEARCH_TAB_MISSING"
                                 entry.errorDetail = "官方搜索未提供短剧分类，返回的分类中也没有短剧数据"
+                                entry.suggestion = "HTTP 与业务码正常，但缺少短剧分类。请扫码导出报告，对比同一设备不同网络的结果；仅凭此响应无法确定是否存在地区限制。"
                             }
                         }
                     } else {
@@ -347,7 +409,7 @@ public final class SourceDiagnosticsExporter {
                 let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if trimmedBody.isEmpty {
                     entry.errorCode = "EMPTY_RESPONSE"
-                    entry.errorDetail = "响应体为空"
+                    entry.errorDetail = body.isEmpty ? "响应体为空" : "响应正文仅包含空白字符"
                     entry.suggestion = advice(entry)
                 } else if trimmedBody.contains("<html") || trimmedBody.contains("<!doctype") {
                     entry.errorDetail = "接口返回了 HTML 网页而非 JSON 数据"

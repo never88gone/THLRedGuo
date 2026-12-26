@@ -55,15 +55,7 @@ public struct SettingsView: View {
             .frame(width: 360)
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
-            .background(
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(TVColors.settingsSidebarBg.opacity(0.95))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(TVColors.borderSubtle, lineWidth: 1)
-            )
-            .shadow(color: TVColors.cardShadow, radius: 14, x: 0, y: 6)
+            .tvLiquidGlass(.elevated, cornerRadius: 26)
             .focusSection()
             .onExitCommand {
                 onRequestFocusTopNav?()

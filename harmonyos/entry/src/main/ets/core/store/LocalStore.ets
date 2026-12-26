@@ -587,11 +587,14 @@ export class LocalStore {
         break;
       }
     }
-    const libraries = (raw['libraries'] && typeof raw['libraries'] === 'object')
+    const emptyRec: Record<string, Object> = {};
+    const libraries: Record<string, Object> = (raw['libraries'] && typeof raw['libraries'] === 'object')
       ? raw['libraries'] as Record<string, Object>
-      : {};
+      : emptyRec;
     const libKeys = Object.keys(libraries);
-    const activeLib = (libraries[targetProfileId] || (libKeys.length > 0 ? libraries[libKeys[0]] : {})) as Record<string, Object>;
+    const activeLib: Record<string, Object> = libraries[targetProfileId]
+      ? libraries[targetProfileId] as Record<string, Object>
+      : (libKeys.length > 0 ? libraries[libKeys[0]] as Record<string, Object> : emptyRec);
 
     const history: WatchHistoryItem[] = [];
     const rawHistory = Array.isArray(activeLib['history']) ? activeLib['history'] as Array<Record<string, Object>> : [];
@@ -643,9 +646,10 @@ export class LocalStore {
       if (kw) recentSearches.push(kw);
     }
 
-    const pb = (activeLib['playback'] && typeof activeLib['playback'] === 'object')
+    const emptyPb: Record<string, Object> = {};
+    const pb: Record<string, Object> = (activeLib['playback'] && typeof activeLib['playback'] === 'object')
       ? activeLib['playback'] as Record<string, Object>
-      : {};
+      : emptyPb;
     const curPrefs = this.getPlaybackPreferences();
     const mappedFill: PlayerFillStyleType =
       pb['fillStyle'] === 'theme' || pb['fillStyle'] === 'cover' || pb['fillStyle'] === 'black'
@@ -654,7 +658,7 @@ export class LocalStore {
     const rawTheme = String(raw['themeMode'] || '');
     const mappedTheme = rawTheme === 'light' ? '浅色模式'
       : (rawTheme === 'dark' ? '深色模式'
-        : (rawTheme === 'system' ? '跟随系统' : curPrefs.themeMode));
+        : (rawTheme === 'system' ? '跟随系统深浅色' : curPrefs.themeMode));
 
     return {
       history: history,

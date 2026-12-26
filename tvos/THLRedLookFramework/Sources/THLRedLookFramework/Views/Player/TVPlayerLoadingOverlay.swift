@@ -21,8 +21,8 @@ struct TVPlayerLoadingOverlay: View {
                     .foregroundColor(TVColors.white)
             }
             .padding(32)
-            .background(TVColors.black.opacity(0.6))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .tvLiquidGlass(.overlay, cornerRadius: 20)
+            .environment(\.colorScheme, .dark)
         }
     }
 }

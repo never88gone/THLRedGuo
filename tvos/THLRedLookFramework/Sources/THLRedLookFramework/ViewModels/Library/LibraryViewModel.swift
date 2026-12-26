@@ -223,7 +223,7 @@ public final class LibraryViewModel: ObservableObject {
                 guard let self else { return }
                 self.objectWillChange.send()
                 Task { @MainActor in
-                    if self.officialAccount {
+                    if self.officialAccount && !HongguoAccountModel.shared.busy {
                         let isEmpty: Bool
                         switch self.selectedTab {
                         case .anchors: isEmpty = self.officialAnchors.isEmpty

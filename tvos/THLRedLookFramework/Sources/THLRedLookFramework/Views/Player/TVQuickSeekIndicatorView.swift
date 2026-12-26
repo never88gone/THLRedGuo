@@ -64,18 +64,7 @@ public struct TVQuickSeekIndicatorView: View {
         }
         .padding(.horizontal, 36)
         .padding(.vertical, 22)
-        .background(
-            Material.regular
-        )
-        .background(
-            TVColors.playerOverlayBg.opacity(0.92)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(TVColors.white.opacity(0.18), lineWidth: 1.2)
-        )
-        .shadow(color: TVColors.black.opacity(0.85), radius: 28, x: 0, y: 10)
+        .tvLiquidGlass(.overlay, cornerRadius: 24)
         .accessibilityIdentifier("player.quickSeek")
     }
 

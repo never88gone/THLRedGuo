@@ -25,27 +25,31 @@ struct TVButtonLabel: View {
         .padding(.vertical, 18)
         .frame(minHeight: 66)
         .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(
-                    isProminent
-                        ? (effectiveFocused ? AnyShapeStyle(TVColors.prominentGradient) : AnyShapeStyle(TVColors.primary))
-                        : (effectiveFocused ? AnyShapeStyle(LinearGradient(colors: [TVColors.buttonFocusedGradStart, TVColors.buttonFocusedGradEnd], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(TVColors.buttonNeutral))
-                )
+            Group {
+                if effectiveFocused || isProminent {
+                    TVLiquidGlassSurface(
+                        shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                        variant: isProminent ? .prominent : .focused,
+                        isFocused: effectiveFocused,
+                        isSelected: isProminent
+                    )
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(TVColors.buttonNeutral)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(TVColors.borderSubtle, lineWidth: 1)
+                        )
+                }
+            }
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(
-                    effectiveFocused ? (isProminent ? TVColors.pureWhite : TVColors.focusedBorderColor) : (isProminent ? TVColors.clear : TVColors.borderMedium),
-                    lineWidth: effectiveFocused ? 3.0 : 1.0
-                )
-        )
-        .scaleEffect(effectiveFocused ? 1.08 : 1.0)
         .shadow(
-            color: effectiveFocused ? (isProminent ? TVColors.focusedShadowStrong : TVColors.focusedShadowColor) : TVColors.clear,
-            radius: effectiveFocused ? 18 : 0,
+            color: effectiveFocused ? (isProminent ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : (isProminent ? TVColors.glassGlowAccent : .clear),
+            radius: effectiveFocused ? 16 : (isProminent ? 10 : 0),
             x: 0,
-            y: effectiveFocused ? 4 : 0
+            y: effectiveFocused ? 5 : 2
         )
+        .scaleEffect(effectiveFocused ? 1.06 : 1.0)
         .animation(TVTheme.focusSpringAnimation, value: effectiveFocused)
     }
 }

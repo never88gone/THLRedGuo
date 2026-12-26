@@ -449,11 +449,34 @@ public struct TVPlayerControlsOverlay: View {
             .padding(.vertical, isProminent ? 18 : 15)
             .frame(minHeight: isProminent ? 72 : 62)
             .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(isProminent ? (isFocused ? TVTheme.primaryHover : TVTheme.primary) : (isFocused ? TVTheme.surfaceFocused : TVTheme.surfaceCard))
+                Group {
+                    if isFocused || isProminent {
+                        TVLiquidGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
+                            variant: isProminent ? .prominent : .focused,
+                            isFocused: isFocused,
+                            isSelected: isProminent
+                        )
+                    } else {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(TVColors.white.opacity(0.09))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(TVColors.white.opacity(0.10), lineWidth: 0.75)
+                            )
+                    }
+                }
             )
-            .foregroundColor(TVTheme.textPrimary)
-            .tvFocusBorder(isFocused: isFocused, cornerRadius: 16)
+            .foregroundColor(TVColors.pureWhite)
+            .shadow(
+                color: isFocused ? (isProminent ? TVColors.glassGlowFocused : TVTheme.focusedShadowColor) : .clear,
+                radius: isFocused ? 14 : 0,
+                x: 0,
+                y: isFocused ? 4 : 0
+            )
+            .scaleEffect(isFocused ? TVTheme.defaultScale : 1.0)
+            .animation(TVTheme.focusSpringAnimation, value: isFocused)
+            .focusEffectDisabled()
         }
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focused($focusedControl, equals: target)

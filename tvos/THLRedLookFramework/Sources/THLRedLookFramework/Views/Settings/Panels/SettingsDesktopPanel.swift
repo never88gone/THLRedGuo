@@ -323,9 +323,7 @@ public struct SettingsDesktopPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     @ViewBuilder
@@ -413,9 +411,7 @@ public struct SettingsDesktopPanel: View {
             }
         }
         .padding(24)
-        .background(TVColors.surfaceCard)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(TVColors.borderSubtle, lineWidth: 1))
-        .cornerRadius(20)
+        .tvLiquidGlass(.surface, cornerRadius: 20)
     }
 
     private func metricBadge(title: String, value: String) -> some View {

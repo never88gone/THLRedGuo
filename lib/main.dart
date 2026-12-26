@@ -37,6 +37,7 @@ import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
 import 'package:THLRedLook/core/storage/windows_portable_storage.dart';
 import 'package:THLRedLook/core/window/desktop_window_persistence.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +77,10 @@ Future<void> main(List<String> arguments) async {
           );
         });
       } else if (Platform.isWindows) {
+        await windowManager.setTitleBarStyle(
+          TitleBarStyle.hidden,
+          windowButtonVisibility: false,
+        );
         persistence.setRestoring(true);
         unawaited(
           Future<void>(() async {
@@ -411,32 +416,40 @@ class DuanjuApp extends StatelessWidget {
                     ): ActivateIntent(),
                     SingleActivator(LogicalKeyboardKey.goBack): DismissIntent(),
                   },
-                  child: Stack(
+                  child: Column(
                     children: [
-                      FocusTraversalGroup(child: child!),
-                      if (privacyController?.isLocked == true)
-                        Positioned.fill(
-                          child: PrivacyLockPage(
-                            controller: privacyController!,
-                          ),
-                        ),
-                      if (privacyController?.isBlurred == true &&
-                          privacyController?.isLocked != true)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: ClipRect(
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(
-                                  sigmaX: 25,
-                                  sigmaY: 25,
-                                ),
-                                child: Container(
-                                  color: AppColors.playerGestureHudBackground,
+                      const WindowsWindowTitleBar(),
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            FocusTraversalGroup(child: child!),
+                            if (privacyController?.isLocked == true)
+                              Positioned.fill(
+                                child: PrivacyLockPage(
+                                  controller: privacyController!,
                                 ),
                               ),
-                            ),
-                          ),
+                            if (privacyController?.isBlurred == true &&
+                                privacyController?.isLocked != true)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: ClipRect(
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(
+                                        sigmaX: 25,
+                                        sigmaY: 25,
+                                      ),
+                                      child: Container(
+                                        color: AppColors
+                                            .playerGestureHudBackground,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
+                      ),
                     ],
                   ),
                 ),
