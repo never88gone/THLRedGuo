@@ -365,6 +365,19 @@ class PlayerScreenState extends State<PlayerScreen>
       onTogglePlayback: _togglePlayback,
       onSeek: _seekTo,
       onFullscreen: _rotate,
+      onDesktopFullscreen: _isDesktopWindowHost && !widget.feed && !_television
+          ? () => unawaited(_toggleDesktopFullscreen())
+          : null,
+      onSpeedChanged: (nextSpeed) {
+        unawaited(_setPreferences(_preferences.copyWith(speed: nextSpeed)));
+      },
+      onToggleDanmaku: _detail.drama.source == 'hongguo'
+          ? () {
+              final next = !_danmakuEnabled;
+              unawaited(_toggleDanmaku());
+              _interactions.hint(next ? '已开启弹幕' : '已关闭弹幕');
+            }
+          : null,
       onEpisode: (direction) {
         final next = _index + direction;
         if (next < 0) return '已经是第一集';
@@ -383,7 +396,7 @@ class PlayerScreenState extends State<PlayerScreen>
       },
     );
     _playerFocus.addListener(() {
-      if (!_playerFocus.hasPrimaryFocus && !_closed) _interactions.cancel();
+      if (!_playerFocus.hasFocus && !_closed) _interactions.cancel();
     });
     _pipCoordinator = PlayerPipCoordinator(
       getContext: () => context,
@@ -491,7 +504,8 @@ class PlayerScreenState extends State<PlayerScreen>
           _resumePosition = position.inMilliseconds / 1000;
           if (_recovery.recordPosition(
             position,
-            playing: _acceptErrors &&
+            playing:
+                _acceptErrors &&
                 !_pendingError &&
                 !_loading &&
                 _playIntent &&
@@ -3126,6 +3140,9 @@ class PlayerScreenState extends State<PlayerScreen>
       }
     } finally {
       _rotating = false;
+      if (mounted && !_closed && !_television) {
+        _playerFocus.requestFocus();
+      }
     }
   }
 
@@ -3171,6 +3188,9 @@ class PlayerScreenState extends State<PlayerScreen>
     } finally {
       _rotating = false;
       if (mounted && !_closed) _scheduleSystemUi();
+      if (mounted && !_closed && !_television) {
+        _playerFocus.requestFocus();
+      }
     }
   }
 
@@ -3810,15 +3830,20 @@ class PlayerScreenState extends State<PlayerScreen>
           },
           const SingleActivator(LogicalKeyboardKey.goBack): _back,
           const SingleActivator(LogicalKeyboardKey.keyP): () {
-            unawaited(_togglePictureInPicture());
+            if (!_television && !_panelOpen && _canUsePictureInPicture) {
+              unawaited(_togglePictureInPicture());
+            }
           },
         },
         child: Focus(
           focusNode: _playerFocus,
           onKeyEvent: (_, event) {
+            final focusedWidget =
+                FocusManager.instance.primaryFocus?.context?.widget;
             if (_television ||
                 _panelOpen ||
-                !_playerFocus.hasPrimaryFocus ||
+                !_playerFocus.hasFocus ||
+                focusedWidget is EditableText ||
                 !(ModalRoute.of(context)?.isCurrent ?? true)) {
               return KeyEventResult.ignored;
             }
@@ -3899,24 +3924,27 @@ class PlayerScreenState extends State<PlayerScreen>
                               ),
                               SizedBox(
                                 width: desktop ? 340 : 220,
-                                child: Column(
-                                  children: [
-                                    if (_listeningMode)
-                                      _buildListeningModeBanner(),
-                                    Expanded(
-                                      child: PlayerDesktopPanelView(
-                                        compact: !desktop,
-                                        episodes: _detail.episodes,
-                                        currentIndex: _index,
-                                        seriesEntries: _currentSeriesEntries,
-                                        currentDramaId: _detail.drama.id,
-                                        onSeasonSelected: _switchSeason,
-                                        onSelectEpisode: (index) =>
-                                            _play(index),
-                                        onFullscreen: _rotate,
+                                child: ExcludeFocus(
+                                  excluding: !_television,
+                                  child: Column(
+                                    children: [
+                                      if (_listeningMode)
+                                        _buildListeningModeBanner(),
+                                      Expanded(
+                                        child: PlayerDesktopPanelView(
+                                          compact: !desktop,
+                                          episodes: _detail.episodes,
+                                          currentIndex: _index,
+                                          seriesEntries: _currentSeriesEntries,
+                                          currentDramaId: _detail.drama.id,
+                                          onSeasonSelected: _switchSeason,
+                                          onSelectEpisode: (index) =>
+                                              _play(index),
+                                          onFullscreen: _rotate,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -3965,13 +3993,16 @@ class PlayerScreenState extends State<PlayerScreen>
                             ),
                             if (_listeningMode) _buildListeningModeBanner(),
                             Expanded(
-                              child: PlayerDesktopPanelView(
-                                episodes: _detail.episodes,
-                                currentIndex: _index,
-                                seriesEntries: _currentSeriesEntries,
-                                currentDramaId: _detail.drama.id,
-                                onSeasonSelected: _switchSeason,
-                                onSelectEpisode: (index) => _play(index),
+                              child: ExcludeFocus(
+                                excluding: !_television,
+                                child: PlayerDesktopPanelView(
+                                  episodes: _detail.episodes,
+                                  currentIndex: _index,
+                                  seriesEntries: _currentSeriesEntries,
+                                  currentDramaId: _detail.drama.id,
+                                  onSeasonSelected: _switchSeason,
+                                  onSelectEpisode: (index) => _play(index),
+                                ),
                               ),
                             ),
                           ],

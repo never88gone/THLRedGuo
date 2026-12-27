@@ -123,6 +123,7 @@ class _PlayerControlsState extends State<PlayerControls> {
   bool _visible = true;
   bool _showBuffering = false;
   double? _seekValue;
+  Offset? _lastDesktopHoverPosition;
 
   @override
   void initState() {
@@ -283,13 +284,24 @@ class _PlayerControlsState extends State<PlayerControls> {
     }
   }
 
-  void _handleDesktopHover() {
-    if (!widget.enabled && !widget.fullscreen) return;
+  void _handleDesktopHover(PointerHoverEvent event) {
+    if (!widget.enabled && !widget.fullscreen && !widget.desktopFullscreen) {
+      return;
+    }
+    final previous = _lastDesktopHoverPosition;
+    if (previous != null && (event.position - previous).distanceSquared < 1.0) {
+      return;
+    }
+    _lastDesktopHoverPosition = event.position;
     if (!_visible) {
       _show();
     } else {
       _scheduleHide();
     }
+  }
+
+  void _handleDesktopEnter(PointerEnterEvent event) {
+    _lastDesktopHoverPosition = event.position;
   }
 
   Future<void> _panel(Future<void> Function() open) async {
@@ -313,14 +325,26 @@ class _PlayerControlsState extends State<PlayerControls> {
     final duration = state.duration.inMilliseconds > 0
         ? state.duration.inMilliseconds / 1000
         : 0.0;
+    final isDesktop = AppLayout.isDesktop(context);
+    final isTelevision = AppLayout.isTelevision(context);
+    final hideDesktopCursor =
+        isDesktop &&
+        (widget.fullscreen || widget.desktopFullscreen) &&
+        !_visible &&
+        widget.enabled &&
+        !widget.panelOpen &&
+        !widget.backgroundAudio &&
+        state.playing;
 
     return Focus(
       autofocus: false,
       canRequestFocus: false,
       child: MouseRegion(
-        onHover: AppLayout.isDesktop(context)
-            ? (_) => _handleDesktopHover()
-            : null,
+        key: const ValueKey('player-mouse-cursor-region'),
+        cursor: hideDesktopCursor ? SystemMouseCursors.none : MouseCursor.defer,
+        onEnter: isDesktop ? _handleDesktopEnter : null,
+        onHover: isDesktop ? _handleDesktopHover : null,
+        onExit: isDesktop ? (_) => _lastDesktopHoverPosition = null : null,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = widget.swipeEnabled && !widget.fullscreen;
@@ -389,7 +413,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                   duration: const Duration(milliseconds: 200),
                   curve: Curves.easeInOut,
                   child: ExcludeFocus(
-                    excluding: !_visible,
+                    excluding: !_visible || !isTelevision,
                     child: IgnorePointer(
                       ignoring: !_visible,
                       child: Stack(
