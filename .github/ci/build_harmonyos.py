@@ -53,6 +53,15 @@ def sync_harmonyos_version(root: Path, base_version: str = "1.0.0", build_num: s
     return build_num
 
 
+def sync_release_notes(root: Path):
+    src_release = root / 'release.md'
+    dest_release = root / 'harmonyos' / 'entry' / 'src' / 'main' / 'resources' / 'rawfile' / 'release.md'
+    if src_release.is_file():
+        dest_release.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_release, dest_release)
+        print("[INFO] 已同步 release.md 至 HarmonyOS rawfile 目录", flush=True)
+
+
 def sync_official_js(root: Path):
     source_template = root / 'assets' / 'sources' / 'hongguo.js'
     target_rawfile = root / 'harmonyos' / 'entry' / 'src' / 'main' / 'resources' / 'rawfile' / 'sources' / 'hongguo.js'
@@ -294,6 +303,7 @@ def main():
     beijing_build = get_beijing_build_number()
     beijing_date = datetime.now(timezone(timedelta(hours=8))).strftime('%Y%m%d')
     sync_harmonyos_version(root, "1.0.0", beijing_build)
+    sync_release_notes(root)
     sync_official_js(root)
 
     env = os.environ.copy()

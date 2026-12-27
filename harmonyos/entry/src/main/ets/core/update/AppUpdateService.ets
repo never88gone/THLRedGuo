@@ -5,6 +5,7 @@ import common from '@ohos.app.ability.common';
 import Want from '@ohos.app.ability.Want';
 import pasteboard from '@ohos.pasteboard';
 import { Constants } from '../../common/Constants';
+import { getRuntimeVersionInfo } from './AppVersionInfo';
 
 const TAG = 'AppUpdateService';
 const DOMAIN = 0x0000;
@@ -43,8 +44,9 @@ export class AppUpdateService {
    * 检查 GitHub Releases 最新版本
    */
   async checkUpdate(overrideCurrentVersion?: string, overrideCurrentBuild?: string): Promise<AppUpdateInfo> {
-    const curVer = overrideCurrentVersion || Constants.APP_VERSION || '1.0.0';
-    const curBuild = overrideCurrentBuild || Constants.APP_BUILD_NUMBER || '263111341';
+    const runtimeInfo = getRuntimeVersionInfo();
+    const curVer = overrideCurrentVersion || runtimeInfo.versionName || Constants.APP_VERSION || '1.0.0';
+    const curBuild = overrideCurrentBuild || runtimeInfo.buildNumber || Constants.APP_BUILD_NUMBER || '';
 
     const req = http.createHttp();
     try {

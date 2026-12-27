@@ -7,6 +7,7 @@ import { Constants } from '../../common/Constants';
 import { LocalStore } from '../../core/store/LocalStore';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 import { WebDavSyncService } from '../../core/sync/WebDavSyncService';
+import { getRuntimeVersionInfo } from '../../core/update/AppVersionInfo';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
 import {
   PlaybackPreferences,
@@ -31,6 +32,8 @@ export struct SettingsPage {
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
   @State webDavStatus: string = '尚未配置 · 支持跨端加密云同步';
+  @State appVersion: string = Constants.APP_VERSION;
+  @State appBuild: string = Constants.APP_BUILD_NUMBER;
 
   private prefsListener = (next: PlaybackPreferences) => {
     this.prefs = next;
@@ -57,6 +60,9 @@ export struct SettingsPage {
 
   private syncState(): void {
     this.prefs = LocalStore.getInstance().getPlaybackPreferences();
+    const verInfo = getRuntimeVersionInfo();
+    this.appVersion = verInfo.versionName;
+    this.appBuild = verInfo.buildNumber;
     const summary = StorageHelper.getSummary(LocalStore.getInstance().getContext());
     const usedTotal = summary.cacheBytes + summary.downloadsBytes;
     this.storageSubtitle = `已占用 ${formatStorageBytes(usedTotal)} · 机身可用 ${formatStorageBytes(summary.freeBytes)}`;
@@ -167,8 +173,8 @@ export struct SettingsPage {
           })
 
           SettingsAboutSection({
-            appVersion: Constants.APP_VERSION,
-            appBuild: Constants.APP_BUILD_NUMBER,
+            appVersion: this.appVersion,
+            appBuild: this.appBuild,
             onCheckUpdate: () => this.checkAppUpdate(),
             onShowReleaseNotes: () => router.pushUrl({ url: 'pages/about/ReleaseNotesPage' }),
             onShowAppIntro: () => router.pushUrl({ url: 'pages/about/AppIntroPage' }),

@@ -4,11 +4,22 @@ import common from '@ohos.app.ability.common';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { Constants } from '../../common/Constants';
+import { getRuntimeVersionInfo } from '../../core/update/AppVersionInfo';
 import { AppUpdateService, AppUpdateInfo } from '../../core/update/AppUpdateService';
 
 @Entry
 @Component
 struct AboutPage {
+  @State runtimeVersion: string = Constants.APP_VERSION;
+  @State runtimeBuild: string = Constants.APP_BUILD_NUMBER;
+  @State runtimeBuildTime: string = '';
+
+  aboutToAppear(): void {
+    const info = getRuntimeVersionInfo();
+    this.runtimeVersion = info.versionName;
+    this.runtimeBuild = info.buildNumber;
+    this.runtimeBuildTime = info.buildTimeLabel;
+  }
   private checkUpdate(): void {
     promptAction.showToast({ message: '正在从 GitHub Releases 检测最新版本...' });
     AppUpdateService.getInstance().checkUpdate()
@@ -97,9 +108,14 @@ struct AboutPage {
                   .fontSize(15)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(AppColors.textPrimary)
-                Text(`v${Constants.APP_VERSION} (Build ${Constants.APP_BUILD_NUMBER})`)
+                Text(`v${this.runtimeVersion} (Build ${this.runtimeBuild})`)
                   .fontSize(13)
                   .fontColor(AppColors.hongguoRed)
+                if (this.runtimeBuildTime) {
+                  Text(`构建时间：${this.runtimeBuildTime}`)
+                    .fontSize(11.5)
+                    .fontColor(AppColors.textSecondary)
+                }
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
@@ -181,7 +197,7 @@ struct AboutPage {
           .alignItems(HorizontalAlign.Start)
 
           // 5. 版权信息
-          Text(`Copyright © 2026 ${Constants.APP_NAME}. All rights reserved.`)
+          Text(`Copyright © ${new Date().getFullYear()} ${Constants.APP_NAME}. All rights reserved.`)
             .fontSize(11)
             .fontColor(AppColors.textMuted)
             .margin({ top: 12, bottom: 24 })
