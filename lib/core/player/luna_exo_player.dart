@@ -283,10 +283,17 @@ class LunaExoPlayer implements Player {
     String url,
     Map<String, String> headers,
   ) async {
+    final lowerUrl = url.toLowerCase();
+    final acceptHeader = headers.entries
+        .where((entry) => entry.key.toLowerCase() == 'accept')
+        .map((entry) => entry.value.toLowerCase())
+        .join(',');
     bool isHls =
-        url.toLowerCase().contains('.m3u8') ||
-        url.toLowerCase().contains('hls') ||
-        (headers['accept']?.contains('mpegurl') ?? false);
+        RegExp(
+          r'(?:\.|/)m3u8(?:$|[?&/#])|[?&](?:format|type)=m3u8(?:&|$)',
+        ).hasMatch(lowerUrl) ||
+        lowerUrl.contains('hls') ||
+        acceptHeader.contains('mpegurl');
     var confirmedMp4 = false;
 
     final isLoopbackStream =

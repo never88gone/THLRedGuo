@@ -1422,6 +1422,16 @@ class DartCoreEngine {
     return {'drama': fullDrama, 'chapters': chapters};
   }
 
+  static final RegExp _hlsUrlPattern = RegExp(
+    r'(?:\.|/)m3u8(?:$|[?&/#])|[?&](?:format|type)=m3u8(?:&|$)',
+    caseSensitive: false,
+  );
+
+  static String _inferMimeType(String streamUrl) =>
+      _hlsUrlPattern.hasMatch(streamUrl)
+      ? 'application/x-mpegURL'
+      : 'video/mp4';
+
   Future<Map<String, dynamic>> _resolvePlayback(
     Map<String, dynamic> input,
   ) async {
@@ -1526,9 +1536,7 @@ class DartCoreEngine {
         }
         if (playRes.url.isNotEmpty) {
           final streamUrl = playRes.url;
-          final mimeType = streamUrl.contains('.m3u8')
-              ? 'application/x-mpegURL'
-              : 'video/mp4';
+          final mimeType = _inferMimeType(streamUrl);
           final detected = RegExp(
             r'/(2160|1080|720|480|360)p[./]',
           ).firstMatch(streamUrl);
@@ -1573,9 +1581,7 @@ class DartCoreEngine {
           caseSensitive: false,
         ).hasMatch(chapter['url'] as String)) {
       final streamUrl = chapter['url'] as String;
-      final mimeType = streamUrl.contains('.m3u8')
-          ? 'application/x-mpegURL'
-          : 'video/mp4';
+      final mimeType = _inferMimeType(streamUrl);
       final detected = RegExp(
         r'/(2160|1080|720|480|360)p[./]',
       ).firstMatch(streamUrl);

@@ -219,7 +219,9 @@ abstract final class DownloadJobExecutor {
       } else if (type == 'cancelled') {
         finish(null);
       } else if (type == 'error') {
-        finish(_WorkerFailure(StateError(message['error']?.toString() ?? '下载失败')));
+        finish(
+          _WorkerFailure(StateError(message['error']?.toString() ?? '下载失败')),
+        );
       }
     });
 
@@ -295,7 +297,8 @@ abstract final class DownloadJobExecutor {
   }) async {
     if (outcome == null || activeTask.isCancelled) return;
     if (outcome['needsHlsRemux'] != true) {
-      final finalLength = (outcome['finalLength'] as num?)?.toInt() ??
+      final finalLength =
+          (outcome['finalLength'] as num?)?.toInt() ??
           (await mp4File.exists() ? await mp4File.length() : 0);
       job['state'] = 'completed';
       job['bytes'] = finalLength;
@@ -451,8 +454,7 @@ abstract final class DownloadJobExecutor {
       final probeResp = await activeTask.client.send(probeReq);
       if (activeTask.isCancelled) return null;
 
-      final probeType =
-          (probeResp.headers['content-type'] ?? '').toLowerCase();
+      final probeType = (probeResp.headers['content-type'] ?? '').toLowerCase();
       if (probeType.contains('mpegurl') || probeType.contains('x-mpegurl')) {
         final range = _parseContentRange(probeResp.headers);
         if (probeResp.statusCode == 200 ||
@@ -562,8 +564,8 @@ abstract final class DownloadJobExecutor {
     final streamedResponse = await activeTask.client.send(request);
     if (activeTask.isCancelled) return null;
 
-    final contentType =
-        (streamedResponse.headers['content-type'] ?? '').toLowerCase();
+    final contentType = (streamedResponse.headers['content-type'] ?? '')
+        .toLowerCase();
     if (downloadedBytes == 0 &&
         (contentType.contains('mpegurl') ||
             contentType.contains('x-mpegurl'))) {
@@ -660,7 +662,9 @@ abstract final class DownloadJobExecutor {
         onProgress(
           downloadedBytes,
           totalBytes,
-          totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : null,
+          totalBytes > 0
+              ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
+              : null,
         );
 
         final now = DateTime.now();
@@ -700,7 +704,9 @@ abstract final class DownloadJobExecutor {
     return {'needsHlsRemux': false, 'finalLength': finalLength};
   }
 
-  static ({int end, int total}) _parseContentRange(Map<String, String> headers) {
+  static ({int end, int total}) _parseContentRange(
+    Map<String, String> headers,
+  ) {
     final raw = headers['content-range'];
     if (raw == null || raw.isEmpty) return (end: 0, total: 0);
     final match = RegExp(
@@ -709,7 +715,9 @@ abstract final class DownloadJobExecutor {
     ).firstMatch(raw);
     if (match == null) return (end: 0, total: 0);
     final end = int.tryParse(match.group(1)!) ?? 0;
-    final total = match.group(2) == '*' ? 0 : (int.tryParse(match.group(2)!) ?? 0);
+    final total = match.group(2) == '*'
+        ? 0
+        : (int.tryParse(match.group(2)!) ?? 0);
     return (end: end, total: total);
   }
 
@@ -775,14 +783,13 @@ abstract final class DownloadJobExecutor {
     await partsDir.create(recursive: true);
 
     final firstLen = firstChunk.length;
-    await File(p.join(partsDir.path, 'part_00000.bin')).writeAsBytes(firstChunk);
+    await File(
+      p.join(partsDir.path, 'part_00000.bin'),
+    ).writeAsBytes(firstChunk);
 
     final remaining = totalBytes - firstLen;
     final targetChunks = math.max(_maxRangeConcurrency, 12);
-    final chunkSize = math.max(
-      256 * 1024,
-      (remaining / targetChunks).ceil(),
-    );
+    final chunkSize = math.max(256 * 1024, (remaining / targetChunks).ceil());
 
     final chunks = <(int, int)>[(0, firstLen - 1)];
     var offset = firstLen;
@@ -796,7 +803,9 @@ abstract final class DownloadJobExecutor {
     await metaFile.writeAsString(
       jsonEncode({
         'total': totalBytes,
-        'chunks': [for (final c in chunks) [c.$1, c.$2]],
+        'chunks': [
+          for (final c in chunks) [c.$1, c.$2],
+        ],
       }),
     );
 
@@ -830,7 +839,9 @@ abstract final class DownloadJobExecutor {
     final pendingIndices = <int>[];
     for (var i = 0; i < chunks.length; i++) {
       final expectedLen = chunks[i].$2 - chunks[i].$1 + 1;
-      final file = File(p.join(partsDir.path, 'part_${i.toString().padLeft(5, '0')}.bin'));
+      final file = File(
+        p.join(partsDir.path, 'part_${i.toString().padLeft(5, '0')}.bin'),
+      );
       if (await file.exists() && await file.length() == expectedLen) {
         chunkProgress[i] = expectedLen;
       } else {
@@ -870,7 +881,10 @@ abstract final class DownloadJobExecutor {
         final (start, end) = chunks[chunkIdx];
         final expectedLen = end - start + 1;
         final partTarget = File(
-          p.join(partsDir.path, 'part_${chunkIdx.toString().padLeft(5, '0')}.bin'),
+          p.join(
+            partsDir.path,
+            'part_${chunkIdx.toString().padLeft(5, '0')}.bin',
+          ),
         );
         final partTmp = File('${partTarget.path}.tmp');
 
@@ -900,7 +914,8 @@ abstract final class DownloadJobExecutor {
             final resp = await activeTask.client
                 .send(req)
                 .timeout(const Duration(seconds: 30));
-            if (resp.statusCode != 206 && !(reqStart == 0 && resp.statusCode == 200)) {
+            if (resp.statusCode != 206 &&
+                !(reqStart == 0 && resp.statusCode == 200)) {
               throw StateError('分片响应异常 HTTP ${resp.statusCode}');
             }
             final sink = partTmp.openWrite(
@@ -933,9 +948,7 @@ abstract final class DownloadJobExecutor {
             }
             if (activeTask.isCancelled) return;
             if (chunkWritten != expectedLen) {
-              throw StateError(
-                '分片大小不完整 ($chunkWritten/$expectedLen)',
-              );
+              throw StateError('分片大小不完整 ($chunkWritten/$expectedLen)');
             }
             if (await partTarget.exists()) await partTarget.delete();
             await partTmp.rename(partTarget.path);
@@ -988,11 +1001,14 @@ abstract final class DownloadJobExecutor {
     return outcome;
   }
 
+  static final RegExp _hlsUrlPattern = RegExp(
+    r'(?:\.|/)m3u8(?:$|[?&/#])|[?&](?:format|type)=m3u8(?:&|$)',
+    caseSensitive: false,
+  );
+
   static bool _looksLikeHlsUrl(Uri uri, String mimeHint) {
-    final path = uri.path.toLowerCase();
-    return path.endsWith('.m3u8') ||
-        path.contains('.m3u8') ||
-        mimeHint.contains('mpegurl');
+    final full = uri.toString().toLowerCase();
+    return _hlsUrlPattern.hasMatch(full) || mimeHint.contains('mpegurl');
   }
 
   static Future<Uint8List> _readStreamBytes(
@@ -1019,7 +1035,9 @@ abstract final class DownloadJobExecutor {
       if (activeTask.isCancelled) throw StateError('下载已取消');
       try {
         final req = http.Request('GET', uri)..headers.addAll(headers);
-        final resp = await client.send(req).timeout(const Duration(seconds: 30));
+        final resp = await client
+            .send(req)
+            .timeout(const Duration(seconds: 30));
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           throw StateError('HTTP ${resp.statusCode}');
         }
@@ -1051,7 +1069,12 @@ abstract final class DownloadJobExecutor {
     var playlistText =
         initialPlaylistText ??
         utf8.decode(
-          await _fetchBytes(activeTask.client, playlistUri, headers, activeTask),
+          await _fetchBytes(
+            activeTask.client,
+            playlistUri,
+            headers,
+            activeTask,
+          ),
           allowMalformed: true,
         );
     if (activeTask.isCancelled) return null;
@@ -1144,12 +1167,7 @@ abstract final class DownloadJobExecutor {
           if (key != null && key.method == 'AES-128' && key.uri != null) {
             final keyBytes = keyCache[key.uri.toString()]!;
             final iv = key.iv ?? _sequenceIv(seg.sequence);
-            segBytes = await _decryptAes128Cbc(
-              aesCbc,
-              segBytes,
-              keyBytes,
-              iv,
-            );
+            segBytes = await _decryptAes128Cbc(aesCbc, segBytes, keyBytes, iv);
           }
           await segFile.writeAsBytes(segBytes);
           downloadedBytes += segBytes.length;
@@ -1176,8 +1194,9 @@ abstract final class DownloadJobExecutor {
       }
     }
 
-    final concurrency =
-        totalSegments < _hlsConcurrency ? totalSegments : _hlsConcurrency;
+    final concurrency = totalSegments < _hlsConcurrency
+        ? totalSegments
+        : _hlsConcurrency;
     await Future.wait(List.generate(concurrency, (_) => worker()));
     if (activeTask.isCancelled) return null;
 
@@ -1221,10 +1240,7 @@ abstract final class DownloadJobExecutor {
   ) async {
     if (cipherBytes.isEmpty) return cipherBytes;
     final box = SecretBox(cipherBytes, nonce: iv, mac: Mac.empty);
-    final decrypted = await aesCbc.decrypt(
-      box,
-      secretKey: SecretKey(keyBytes),
-    );
+    final decrypted = await aesCbc.decrypt(box, secretKey: SecretKey(keyBytes));
     return Uint8List.fromList(decrypted);
   }
 
