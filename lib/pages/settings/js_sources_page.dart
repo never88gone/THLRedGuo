@@ -298,7 +298,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '请输入远程 JavaScript 插件的直接下载地址 (如 GitHub Raw、Gist 或自建 CDN 链接)：',
+                  '请输入远程 .js 插件地址或 index.json 订阅索引地址：',
                   style: TextStyle(fontSize: 12, color: AppColors.grey),
                 ),
                 const SizedBox(height: 12),
@@ -306,8 +306,8 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                   controller: controller,
                   autofocus: true,
                   decoration: const InputDecoration(
-                    labelText: '插件脚本 URL',
-                    hintText: 'https://example.com/source.js',
+                    labelText: '插件脚本 / 索引 URL',
+                    hintText: 'https://example.com/source.js 或 index.json',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -341,9 +341,10 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
       final ok = await _service.importFromUrl(result);
       if (!mounted) return;
       if (ok) {
+        final summary = _service.lastImportSummary;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('成功从网络拉取并装载 JS 数据源插件'),
+          SnackBar(
+            content: Text(summary.isNotEmpty ? summary : '成功从网络拉取并装载 JS 数据源插件'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -646,9 +647,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                   color: isDark ? null : AppColors.glassSurfaceLightTop,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: isDark
-                        ? AppColors.white15
-                        : AppColors.lightBorder,
+                    color: isDark ? AppColors.white15 : AppColors.lightBorder,
                     width: 0.8,
                   ),
                 ),
@@ -706,7 +705,9 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
               if (sources.isEmpty)
                 Container(
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.glassElevatedDarkTop : AppColors.glassElevatedLightTop,
+                    color: isDark
+                        ? AppColors.glassElevatedDarkTop
+                        : AppColors.glassElevatedLightTop,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                       color: isDark
@@ -842,224 +843,233 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(18),
                         onTap: () => _handleSwitchSource(meta),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    gradient: isActive
-                                        ? AppGradients.primary
-                                        : null,
-                                    color: isActive
-                                        ? null
-                                        : (isDark
-                                              ? AppColors.glassCapsuleDarkTop
-                                              : AppColors.glassCapsuleLightTop),
-                                    shape: BoxShape.circle,
-                                    boxShadow: isActive
-                                        ? AppShadows.pillGlow
-                                        : null,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      gradient: isActive
+                                          ? AppGradients.primary
+                                          : null,
+                                      color: isActive
+                                          ? null
+                                          : (isDark
+                                                ? AppColors.glassCapsuleDarkTop
+                                                : AppColors
+                                                      .glassCapsuleLightTop),
+                                      shape: BoxShape.circle,
+                                      boxShadow: isActive
+                                          ? AppShadows.pillGlow
+                                          : null,
+                                    ),
+                                    child: Icon(
+                                      Icons.javascript_rounded,
+                                      color: isActive
+                                          ? AppColors.white
+                                          : AppColors.hongguoRed,
+                                      size: 22,
+                                    ),
                                   ),
-                                  child: Icon(
-                                    Icons.javascript_rounded,
-                                    color: isActive
-                                        ? AppColors.white
-                                        : AppColors.hongguoRed,
-                                    size: 22,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            meta.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 16,
-                                              color: isActive
-                                                  ? AppColors.hongguoRed
-                                                  : null,
-                                            ),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: isDark
-                                                  ? AppColors.glassCapsuleDarkTop
-                                                  : AppColors.glassSurfaceLightTop,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              'v${meta.version}',
-                                              style: const TextStyle(
-                                                fontSize: 11,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              meta.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
                                                 fontWeight: FontWeight.bold,
+                                                fontSize: 16,
+                                                color: isActive
+                                                    ? AppColors.hongguoRed
+                                                    : null,
                                               ),
                                             ),
-                                          ),
-                                          if (widget.store.isPrivateSource(
-                                            meta.id,
-                                          ))
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                    horizontal: 6,
+                                                    horizontal: 7,
                                                     vertical: 2,
                                                   ),
                                               decoration: BoxDecoration(
-                                                color: AppColors.accentSubtle12,
+                                                color: isDark
+                                                    ? AppColors
+                                                          .glassCapsuleDarkTop
+                                                    : AppColors
+                                                          .glassSurfaceLightTop,
                                                 borderRadius:
                                                     BorderRadius.circular(6),
                                               ),
-                                              child: const Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    Icons.lock_rounded,
-                                                    size: 11,
-                                                    color: AppColors.hongguoRed,
-                                                  ),
-                                                  SizedBox(width: 2),
-                                                  Text(
-                                                    '隐私',
-                                                    style: TextStyle(
-                                                      color:
-                                                          AppColors.hongguoRed,
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ],
+                                              child: Text(
+                                                'v${meta.version}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                             ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        '文件: ${meta.id}.js · 作者: ${meta.author.isNotEmpty ? meta.author : "内置"}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
+                                            if (widget.store.isPrivateSource(
+                                              meta.id,
+                                            ))
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      AppColors.accentSubtle12,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: const Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons.lock_rounded,
+                                                      size: 11,
+                                                      color:
+                                                          AppColors.hongguoRed,
+                                                    ),
+                                                    SizedBox(width: 2),
+                                                    Text(
+                                                      '隐私',
+                                                      style: TextStyle(
+                                                        color: AppColors
+                                                            .hongguoRed,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '文件: ${meta.id}.js · 作者: ${meta.author.isNotEmpty ? meta.author : "内置"}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.grey,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (isActive)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            gradient: AppGradients.primary,
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                            boxShadow: AppShadows.pillGlow,
+                                          ),
+                                          child: const Text(
+                                            '当前激活',
+                                            style: TextStyle(
+                                              color: AppColors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        TextButton(
+                                          onPressed: () =>
+                                              _handleSwitchSource(meta),
+                                          child: const Text(
+                                            '激活',
+                                            style: TextStyle(
+                                              color: AppColors.hongguoRed,
+                                            ),
+                                          ),
+                                        ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        key: ValueKey(
+                                          'delete-source-${meta.id}',
+                                        ),
+                                        tooltip: '删除数据源',
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 20,
                                           color: AppColors.grey,
                                         ),
+                                        onPressed: () =>
+                                            _confirmDeleteSource(meta),
                                       ),
                                     ],
                                   ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (isActive)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          gradient: AppGradients.primary,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                          boxShadow: AppShadows.pillGlow,
-                                        ),
-                                        child: const Text(
-                                          '当前激活',
-                                          style: TextStyle(
-                                            color: AppColors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      TextButton(
-                                        onPressed: () =>
-                                            _handleSwitchSource(meta),
-                                        child: const Text(
-                                          '激活',
-                                          style: TextStyle(
-                                            color: AppColors.hongguoRed,
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      key: ValueKey('delete-source-${meta.id}'),
-                                      tooltip: '删除数据源',
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 20,
-                                        color: AppColors.grey,
-                                      ),
-                                      onPressed: () =>
-                                          _confirmDeleteSource(meta),
-                                    ),
-                                  ],
+                                ],
+                              ),
+                              if (meta.description.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  meta.description,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    height: 1.4,
+                                  ),
                                 ),
                               ],
-                            ),
-                            if (meta.description.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                meta.description,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ],
-                            if (meta.features.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: meta.features.map((feat) {
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accentSubtle12,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      feat,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.hongguoRed,
-                                        fontWeight: FontWeight.w600,
+                              if (meta.features.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: meta.features.map((feat) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
                                       ),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accentSubtle12,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        feat,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.hongguoRed,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
                     ),
                   );
                 }),
