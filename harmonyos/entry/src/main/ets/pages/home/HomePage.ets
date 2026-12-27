@@ -463,8 +463,8 @@ export struct HomePage {
           }
         }
         .columnsTemplate(LayoutConfig.getColumnsTemplate(LayoutConfig.getHomeColumns(this.effectiveLayoutMode, this.windowWidthVp)))
-        .columnsGap(12)
-        .rowsGap(14)
+        .columnsGap(this.windowWidthVp < 600 ? 10 : 14)
+        .rowsGap(16)
         .padding({ left: 16, right: 16, top: 6, bottom: 16 })
         .scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.Spring)
