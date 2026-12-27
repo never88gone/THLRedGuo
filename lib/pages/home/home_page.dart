@@ -1029,7 +1029,7 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '请输入远程 JavaScript 插件的直接下载地址 (如 GitHub Raw 链接)：',
+                '请输入远程 .js 插件地址或 index.json 订阅索引地址：',
                 style: TextStyle(fontSize: 12, color: AppColors.grey),
               ),
               const SizedBox(height: 12),
@@ -1037,8 +1037,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: controller,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: '插件脚本 URL',
-                  hintText: 'https://example.com/source.js',
+                  labelText: '插件脚本 / 索引 URL',
+                  hintText: 'https://example.com/source.js 或 index.json',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -1069,9 +1069,10 @@ class _HomeScreenState extends State<HomeScreen> {
       final ok = await service.importFromUrl(result);
       if (!mounted) return;
       if (ok) {
+        final summary = service.lastImportSummary;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('成功拉取并激活远程插件'),
+          SnackBar(
+            content: Text(summary.isNotEmpty ? summary : '成功拉取并激活远程插件'),
             behavior: SnackBarBehavior.floating,
           ),
         );

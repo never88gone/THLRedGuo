@@ -852,6 +852,13 @@ class DartCoreEngine {
       final cleanScript = script.startsWith('\uFEFF')
           ? script.substring(1)
           : script;
+      final trimmed = cleanScript.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          jsonDecode(trimmed);
+          return null;
+        } catch (_) {}
+      }
       final rawMetaBlock = _extractMetaObjectBlock(cleanScript);
       final metaBlock = rawMetaBlock != null
           ? _stripJsComments(rawMetaBlock)
