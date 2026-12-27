@@ -17,6 +17,8 @@ public struct SavedLibraryView: View {
     @State private var actionErrorMessage: String?
     @State private var focusSequence = 0
     @State private var syncTask: Task<Void, Never>?
+    @State private var syncTaskRevision: UInt64?
+    @State private var syncTaskGeneration: UInt64 = 0
 
     @FocusState private var focusedTarget: LibraryFocusTarget?
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 28), count: 5)
@@ -442,6 +444,7 @@ public struct SavedLibraryView: View {
             .onDisappear {
                 syncTask?.cancel()
                 syncTask = nil
+                syncTaskRevision = nil
             }
             .onChange(of: viewModel.selectedTab) { _, tab in Task { await viewModel.loadAccount(tab) } }
             .onChange(of: focusedTarget) { _, target in
@@ -535,11 +538,29 @@ public struct SavedLibraryView: View {
 
     private func triggerAccountAndTabSync() {
         guard jsService.hasOfficialAccountCapability else { return }
+        let currentRevision = HongguoAccountVault.shared.snapshot.revision
         viewModel.syncAccountOwner()
-        syncTask?.cancel()
-        syncTask = Task {
+        if let existing = syncTask, !existing.isCancelled, syncTaskRevision == currentRevision {
+            return
+        }
+        let previousTask = syncTask
+        previousTask?.cancel()
+        syncTaskRevision = currentRevision
+        syncTaskGeneration &+= 1
+        let generation = syncTaskGeneration
+        syncTask = Task { @MainActor in
+            await previousTask?.value
+            guard !Task.isCancelled, generation == syncTaskGeneration else { return }
+            defer {
+                if generation == syncTaskGeneration {
+                    syncTask = nil
+                }
+            }
             if !viewModel.fixtureMode { await account.verify() }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == syncTaskGeneration else { return }
+            let latestRevision = HongguoAccountVault.shared.snapshot.revision
+            syncTaskRevision = latestRevision
+            viewModel.syncAccountOwner()
             await viewModel.loadAccount(viewModel.selectedTab)
         }
     }

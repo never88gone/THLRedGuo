@@ -29,6 +29,34 @@ public final class LibraryViewModel: ObservableObject {
     private var reserveEmptyPages: [Bool: Int] = [:]
     private var reserveErrors: [Bool: String] = [:]
     private var accountRevision: UInt64?
+    private var ownerGeneration: UInt64 = 0
+    private var loadTokenSequence: UInt64 = 0
+    private var activeTabTokens: [LibraryTab: UInt64] = [:]
+    private var activeReserveToken: UInt64 = 0
+
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError || Task.isCancelled { return true }
+        if let accountError = error as? HongguoAccountError {
+            switch accountError {
+            case .cancelled:
+                return true
+            case .preparation(let code):
+                return code.uppercased() == "CANCELLED"
+            default:
+                return false
+            }
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+    }
+
+    private func nextLoadToken() -> UInt64 {
+        loadTokenSequence &+= 1
+        return loadTokenSequence
+    }
 
     private(set) var fixtureMode = false
     var officialAccount: Bool { fixtureMode || isAccountAvailable() }
@@ -43,7 +71,8 @@ public final class LibraryViewModel: ObservableObject {
     func syncAccountOwner() {
         let revision = ownerRevision()
         guard revision != accountRevision else { return }
-        accountRevision = revision; accountLists = [:]; accountErrors = [:]; loadingTabs = []; loadingMoreTabs = []
+        accountRevision = revision; ownerGeneration &+= 1; accountLists = [:]; accountErrors = [:]; loadingTabs = []; loadingMoreTabs = []
+        activeTabTokens = [:]; activeReserveToken = 0
         officialLikes = []; officialAnchors = []; officialReservedComing = []; officialReservedOnline = []
         moreTabs = []; loadedTabs = []; failedRefresh = []; offsets = [:]; douyinOffset = 0; emptyPages = [:]
         reserveOffsets = [:]; reserveMore = []; reserveLoaded = []; reserveFailed = []; reserveEmptyPages = [:]; reserveErrors = [:]
@@ -73,14 +102,17 @@ public final class LibraryViewModel: ObservableObject {
         }()
         let shouldRefresh = effectiveRefresh || (!more && isCurrentTabEmpty && !loadedTabs.contains(tab))
         let revision = accountRevision!
+        let generation = ownerGeneration
         guard officialAccount, !loadingTabs.contains(tab),
               shouldRefresh || (more ? moreTabs.contains(tab) : !loadedTabs.contains(tab)) else { return }
         let isPagination = !effectiveRefresh && more
+        let token = nextLoadToken()
+        activeTabTokens[tab] = token
         loadingTabs.insert(tab)
         if isPagination { loadingMoreTabs.insert(tab) } else { loadingMoreTabs.remove(tab) }
         accountErrors[tab] = nil
         defer {
-            if accountRevision == revision {
+            if accountRevision == revision && ownerGeneration == generation && activeTabTokens[tab] == token {
                 loadingTabs.remove(tab)
                 loadingMoreTabs.remove(tab)
             }
@@ -91,7 +123,7 @@ public final class LibraryViewModel: ObservableObject {
             switch tab {
             case .anchors:
                 let page = try await followingRequest(offset, douyin)
-                guard accountRevision == revision, ownerRevision() == revision else { return }
+                guard accountRevision == revision, ownerRevision() == revision, activeTabTokens[tab] == token else { return }
                 try validateCursor(page, offset: offset, douyin: douyin)
                 let previousCount = effectiveRefresh ? 0 : officialAnchors.count
                 officialAnchors = merge(effectiveRefresh ? [] : officialAnchors, page.items, key: { $0.id })
@@ -99,20 +131,21 @@ public final class LibraryViewModel: ObservableObject {
                 douyinOffset = page.douyinOffset
             case .liked:
                 let page = try await likesRequest(offset)
-                guard accountRevision == revision, ownerRevision() == revision else { return }
+                guard accountRevision == revision, ownerRevision() == revision, activeTabTokens[tab] == token else { return }
                 try validateCursor(page, offset: offset, douyin: 0)
                 let previousCount = effectiveRefresh ? 0 : officialLikes.count
                 officialLikes = merge(effectiveRefresh ? [] : officialLikes, page.items, key: { $0.id })
                 acceptPage(tab, page: page, offset: offset, refresh: effectiveRefresh, added: officialLikes.count - previousCount)
             default:
                 let entries = try await HongguoAccountModel.shared.library(history: tab == .history)
-                guard accountRevision == revision, ownerRevision() == revision else { return }
+                guard accountRevision == revision, ownerRevision() == revision, activeTabTokens[tab] == token else { return }
                 accountLists[tab] = entries
             }
             failedRefresh.remove(tab)
             loadedTabs.insert(tab)
         } catch {
-            guard accountRevision == revision, ownerRevision() == revision else { return }
+            guard accountRevision == revision, ownerRevision() == revision, activeTabTokens[tab] == token else { return }
+            if Self.isCancellationError(error) { return }
             if refresh { failedRefresh.insert(tab) }
             accountErrors[tab] = (error as? HongguoAccountError)?.localizedDescription ?? "账号列表获取失败，请重试"
         }
@@ -123,15 +156,18 @@ public final class LibraryViewModel: ObservableObject {
         let currentItems = online ? officialReservedOnline : officialReservedComing
         let shouldRefresh = effectiveRefresh || (!more && currentItems.isEmpty && !reserveLoaded.contains(online))
         let revision = accountRevision!
+        let generation = ownerGeneration
         guard officialAccount, !loadingTabs.contains(.reservations),
               shouldRefresh || (more ? reserveMore.contains(online) : !reserveLoaded.contains(online)) else { return }
         let isPagination = !effectiveRefresh && more
+        let token = nextLoadToken()
+        activeReserveToken = token
         loadingTabs.insert(.reservations)
         if isPagination { loadingMoreTabs.insert(.reservations) } else { loadingMoreTabs.remove(.reservations) }
         reserveErrors[online] = nil
         if selectedReserveOnline == online { accountErrors[.reservations] = nil }
         defer {
-            if accountRevision == revision {
+            if accountRevision == revision && ownerGeneration == generation && activeReserveToken == token {
                 loadingTabs.remove(.reservations)
                 loadingMoreTabs.remove(.reservations)
             }
@@ -139,7 +175,7 @@ public final class LibraryViewModel: ObservableObject {
         let offset = effectiveRefresh ? 0 : (reserveOffsets[online] ?? 0)
         do {
             let page = try await reserveRequest(offset, online)
-            guard accountRevision == revision, ownerRevision() == revision else { return }
+            guard accountRevision == revision, ownerRevision() == revision, activeReserveToken == token else { return }
             try validateCursor(page, offset: offset, douyin: 0)
             let previous = effectiveRefresh ? [] : (online ? officialReservedOnline : officialReservedComing)
             let updated = merge(previous, page.items, key: { $0.key })
@@ -158,7 +194,8 @@ public final class LibraryViewModel: ObservableObject {
             reserveFailed.remove(online)
             reserveLoaded.insert(online)
         } catch {
-            guard accountRevision == revision, ownerRevision() == revision else { return }
+            guard accountRevision == revision, ownerRevision() == revision, activeReserveToken == token else { return }
+            if Self.isCancellationError(error) { return }
             if refresh { reserveFailed.insert(online) }
             let message = (error as? HongguoAccountError)?.localizedDescription ?? "我的预约获取失败，请重试"
             reserveErrors[online] = message
@@ -223,15 +260,25 @@ public final class LibraryViewModel: ObservableObject {
                 guard let self else { return }
                 self.objectWillChange.send()
                 Task { @MainActor in
+                    self.syncAccountOwner()
                     if self.officialAccount && !HongguoAccountModel.shared.busy {
                         let isEmpty: Bool
+                        let isLoaded: Bool
                         switch self.selectedTab {
-                        case .anchors: isEmpty = self.officialAnchors.isEmpty
-                        case .liked: isEmpty = self.officialLikes.isEmpty
-                        case .reservations: isEmpty = (self.selectedReserveOnline ? self.officialReservedOnline : self.officialReservedComing).isEmpty
-                        default: isEmpty = (self.accountLists[self.selectedTab] ?? []).isEmpty
+                        case .anchors:
+                            isEmpty = self.officialAnchors.isEmpty
+                            isLoaded = self.loadedTabs.contains(.anchors)
+                        case .liked:
+                            isEmpty = self.officialLikes.isEmpty
+                            isLoaded = self.loadedTabs.contains(.liked)
+                        case .reservations:
+                            isEmpty = (self.selectedReserveOnline ? self.officialReservedOnline : self.officialReservedComing).isEmpty
+                            isLoaded = self.reserveLoaded.contains(self.selectedReserveOnline)
+                        default:
+                            isEmpty = (self.accountLists[self.selectedTab] ?? []).isEmpty
+                            isLoaded = self.loadedTabs.contains(self.selectedTab)
                         }
-                        if isEmpty && !self.loadingTabs.contains(self.selectedTab) {
+                        if isEmpty && !isLoaded && !self.loadingTabs.contains(self.selectedTab) && self.accountErrors[self.selectedTab] == nil {
                             await self.loadAccount(self.selectedTab)
                         }
                     }

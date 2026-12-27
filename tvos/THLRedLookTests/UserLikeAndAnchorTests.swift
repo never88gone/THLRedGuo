@@ -445,4 +445,46 @@ final class UserLikeAndAnchorTests: XCTestCase {
         let invalidTimeEntry = WatchEntry(drama: drama, episode: 5, position: 50, duration: 100, updatedAt: Date(timeIntervalSince1970: 0))
         XCTAssertEqual(invalidTimeEntry.progressLabel(relativeTo: now, calendar: calendar), "第 5 集 · 看到 50%")
     }
+
+    func testLibraryViewModelIgnoresCancellationAndAllowsSubsequentLoad() async throws {
+        let model = await MainActor.run { LibraryViewModel() }
+        await MainActor.run {
+            model.isAccountAvailable = { true }
+        }
+        var attempts = 0
+        await MainActor.run {
+            model.likesRequest = { _ in
+                attempts += 1
+                if attempts == 1 {
+                    throw HongguoAccountError.preparation("CANCELLED")
+                }
+                if attempts == 2 {
+                    throw HongguoAccountError.cancelled
+                }
+                return HongguoCollectionPage(items: [], hasMore: false, nextOffset: nil)
+            }
+        }
+
+        await model.loadAccount(.liked)
+        let (err1, loading1) = await MainActor.run {
+            (model.accountErrors[.liked], model.loadingTabs.contains(.liked))
+        }
+        XCTAssertNil(err1)
+        XCTAssertFalse(loading1)
+
+        await model.loadAccount(.liked)
+        let (err2, loading2) = await MainActor.run {
+            (model.accountErrors[.liked], model.loadingTabs.contains(.liked))
+        }
+        XCTAssertNil(err2)
+        XCTAssertFalse(loading2)
+
+        await model.loadAccount(.liked)
+        let (err3, loading3) = await MainActor.run {
+            (model.accountErrors[.liked], model.loadingTabs.contains(.liked))
+        }
+        XCTAssertNil(err3)
+        XCTAssertFalse(loading3)
+        XCTAssertEqual(attempts, 3)
+    }
 }
