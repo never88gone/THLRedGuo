@@ -684,34 +684,87 @@ class PlayerViewportView extends StatelessWidget {
                 SafeArea(
                   child: Align(
                     alignment: Alignment.topCenter,
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: fullscreen ? '退出全屏' : '返回',
-                          onPressed: fullscreen
-                              ? (desktopFullscreen &&
-                                        onDesktopFullscreen != null
-                                    ? onDesktopFullscreen
-                                    : onRotate)
-                              : onBack,
-                          icon: Icon(
-                            fullscreen
-                                ? Icons.arrow_back_rounded
-                                : Icons.arrow_back_ios_new_rounded,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                      child: Row(
+                        children: [
+                          LiquidGlass(
+                            variant: LiquidGlassVariant.overlay,
+                            borderRadius: 999,
+                            blurSigma: 14,
+                            showShadow: false,
+                            child: IconButton(
+                              tooltip: fullscreen ? '退出全屏' : '返回',
+                              constraints: const BoxConstraints.tightFor(
+                                width: 40,
+                                height: 40,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: fullscreen
+                                  ? (desktopFullscreen &&
+                                            onDesktopFullscreen != null
+                                        ? onDesktopFullscreen
+                                        : onRotate)
+                                  : onBack,
+                              icon: Icon(
+                                fullscreen
+                                    ? Icons.arrow_back_rounded
+                                    : Icons.arrow_back_ios_new_rounded,
+                                color: AppColors.white,
+                                size: 20,
+                              ),
+                            ),
                           ),
-                        ),
-                        const Spacer(),
-                        if (onSynopsis != null)
-                          TextButton(
-                            onPressed: onSynopsis,
-                            child: const Text('简介'),
-                          ),
-                        TextButton(
-                          onPressed: () =>
-                              onOpenPanel(PlayerMenuSection.episodes),
-                          child: const Text('选集'),
-                        ),
-                      ],
+                          const Spacer(),
+                          if (error != null) ...[
+                            if (onSynopsis != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: LiquidGlass(
+                                  variant: LiquidGlassVariant.overlay,
+                                  borderRadius: 999,
+                                  blurSigma: 14,
+                                  showShadow: false,
+                                  child: IconButton(
+                                    tooltip: '剧集简介',
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 40,
+                                      height: 40,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: onSynopsis,
+                                    icon: const Icon(
+                                      Icons.info_outline_rounded,
+                                      color: AppColors.white,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            LiquidGlass(
+                              variant: LiquidGlassVariant.overlay,
+                              borderRadius: 999,
+                              blurSigma: 14,
+                              showShadow: false,
+                              child: IconButton(
+                                tooltip: '选集',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 40,
+                                  height: 40,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed: () =>
+                                    onOpenPanel(PlayerMenuSection.episodes),
+                                icon: const Icon(
+                                  Icons.playlist_play_rounded,
+                                  color: AppColors.white,
+                                  size: 22,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
