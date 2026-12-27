@@ -866,7 +866,8 @@ struct PlayerPage {
             items: this.danmakuItems,
             danmakuOpacity: this.danmakuOpacity,
             danmakuFontSize: this.danmakuFontSize,
-            danmakuAreaRatio: this.danmakuAreaRatio
+            danmakuAreaRatio: this.danmakuAreaRatio,
+            topInsetVp: (this.isFullscreen || LayoutConfig.isTabletOrDesktopDevice(this.windowWidthVp)) ? 12 : 38
           })
         }
 

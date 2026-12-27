@@ -435,7 +435,8 @@ export struct VideoFeedPage {
                     items: this.danmakuItems,
                     danmakuOpacity: this.danmakuOpacity,
                     danmakuFontSize: this.danmakuFontSize,
-                    danmakuAreaRatio: this.danmakuAreaRatio
+                    danmakuAreaRatio: this.danmakuAreaRatio,
+                    topInsetVp: 38
                   })
                 }
                 .width('100%')
