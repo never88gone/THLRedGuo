@@ -159,6 +159,7 @@ export interface AccountHttpRequestSpec {
 export class CatPawJsRuntime {
   private static instance: CatPawJsRuntime;
   private isInitialized: boolean = false;
+  private initPromise: Promise<void> | null = null;
 
   public static getInstance(): CatPawJsRuntime {
     if (!CatPawJsRuntime.instance) {
@@ -175,6 +176,20 @@ export class CatPawJsRuntime {
   }
 
   public async init(_context?: Context.UIAbilityContext): Promise<void> {
+    if (this.isInitialized) return;
+    if (this.initPromise !== null) {
+      await this.initPromise;
+      return;
+    }
+    this.initPromise = this.performInit();
+    try {
+      await this.initPromise;
+    } finally {
+      this.initPromise = null;
+    }
+  }
+
+  private async performInit(): Promise<void> {
     if (this.isInitialized) return;
     try {
       this.syncNativeSigningConfig();

@@ -24,7 +24,8 @@ export struct HomePage {
   @State categories: CategoryItem[] = [];
   @State selectedCategoryIndex: number = 0;
   @State dramas: DramaItem[] = [];
-  @State isLoading: boolean = false;
+  @State isLoading: boolean = true;
+  @State loadError: string = '';
 
   @State page: number = 1;
   @State isLoadingMore: boolean = false;
@@ -43,6 +44,8 @@ export struct HomePage {
   }
 
   async initData(): Promise<void> {
+    this.isLoading = true;
+    this.loadError = '';
     this.recentSearches = await LocalStore.getInstance().getRecentSearches();
     try {
       this.categories = await CoreEngine.getInstance().getCategories();
@@ -57,7 +60,23 @@ export struct HomePage {
         { typeId: 'app:discover:subscribe', typeName: '新剧预约', isSelected: false }
       ];
     }
-    this.loadDramas(1, false);
+    await this.loadDramas(1, false);
+  }
+
+  private getLatestDiagnosticHint(): string {
+    const logs = CoreEngine.getInstance().getNetworkDiagnostics();
+    if (logs.length > 0) {
+      const last = logs[logs.length - 1];
+      if (!last.ok) {
+        if (last.status > 0) {
+          return `数据源请求异常（HTTP ${last.status}），请稍后重试或检查站源诊断`;
+        }
+        if (last.error) {
+          return `网络连接异常：${last.error}`;
+        }
+      }
+    }
+    return '未能获取到短剧数据，请检查网络连接或数据源状态后重试';
   }
 
   async loadDramas(page: number = 1, isMore: boolean = false): Promise<void> {
@@ -66,6 +85,7 @@ export struct HomePage {
       this.isLoadingMore = true;
     } else {
       this.isLoading = true;
+      this.loadError = '';
       this.page = 1;
       this.hasMore = true;
       this.searchActiveKeyword = '';
@@ -95,11 +115,15 @@ export struct HomePage {
         this.dramas = results || [];
         this.page = 1;
         this.hasMore = results !== null && results.length > 0;
+        if (this.dramas.length === 0) {
+          this.loadError = this.getLatestDiagnosticHint();
+        }
       }
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'loadDramas error: %{public}s', JSON.stringify(e));
       if (!isMore) {
         this.dramas = [];
+        this.loadError = this.getLatestDiagnosticHint();
       }
       this.hasMore = false;
     } finally {
@@ -156,6 +180,7 @@ export struct HomePage {
       this.isLoadingMore = true;
     } else {
       this.isLoading = true;
+      this.loadError = '';
       this.page = 1;
       this.hasMore = true;
       this.searchActiveKeyword = trimmed;
@@ -217,6 +242,24 @@ export struct HomePage {
         itemType: drama.itemType || 1
       }
     });
+  }
+
+  private getLoadingMessage(): string {
+    if (this.searchActiveKeyword) {
+      return '正在搜索相关短剧...';
+    }
+    const cat = this.categories[this.selectedCategoryIndex];
+    if (cat && cat.typeName && this.selectedCategoryIndex > 0) {
+      return `正在加载「${cat.typeName}」短剧...`;
+    }
+    return '正在加载精选短剧...';
+  }
+
+  private getLoadingHint(): string {
+    if (this.categories.length === 0) {
+      return '正在连接短剧数据源，请稍候片刻';
+    }
+    return '数据加载中，请稍候片刻';
   }
 
   build() {
@@ -309,34 +352,66 @@ export struct HomePage {
         .width('100%')
       }
 
-      if (this.isLoading) {
+      if (this.isLoading && this.dramas.length === 0) {
         Column() {
-          TanghuluLoadingView({ label: '正在加载短剧列表...' })
+          TanghuluLoadingView({
+            label: this.getLoadingMessage(),
+            hint: this.getLoadingHint()
+          })
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.dramas.length === 0) {
         Column({ space: 12 }) {
-          Text('🔍')
-            .fontSize(40)
-          Text('暂无相关短剧')
-            .fontSize(14)
-            .fontColor(AppColors.textSecondary)
-          Button('重新加载')
+          Image(this.searchActiveKeyword ? $r('app.media.ic_search') : $r('app.media.ic_movie_filter'))
+            .width(44)
+            .height(44)
+            .fillColor(AppColors.hongguoRed)
+
+          Text(this.searchActiveKeyword ? '没有找到匹配的短剧' : '暂时无法加载')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppColors.textPrimary)
+
+          Text(this.searchActiveKeyword
+            ? '可以换个搜索词，或清除搜索后重试'
+            : (this.loadError || '未能获取到短剧数据，请检查网络连接或数据源状态后重试'))
             .fontSize(13)
-            .fontColor(AppColors.white)
-            .backgroundColor(AppColors.hongguoRed)
-            .borderRadius(18)
-            .height(34)
-            .padding({ left: 20, right: 20 })
-            .onClick(() => {
-              if (this.searchActiveKeyword) {
-                this.performSearch(this.searchActiveKeyword, 1, false);
-              } else {
-                this.loadDramas(1, false);
-              }
-            })
+            .fontColor(AppColors.textSecondary)
+            .textAlign(TextAlign.Center)
+            .padding({ left: 28, right: 28 })
+
+          Row({ space: 12 }) {
+            Button('重新加载')
+              .fontSize(13)
+              .fontColor(AppColors.white)
+              .backgroundColor(AppColors.hongguoRed)
+              .borderRadius(18)
+              .height(36)
+              .padding({ left: 22, right: 22 })
+              .onClick(() => {
+                if (this.searchActiveKeyword) {
+                  this.performSearch(this.searchActiveKeyword, 1, false);
+                } else {
+                  this.initData();
+                }
+              })
+
+            if (!this.searchActiveKeyword) {
+              Button('站源诊断')
+                .fontSize(13)
+                .fontColor(AppColors.textPrimary)
+                .backgroundColor(AppColors.bgCard)
+                .borderRadius(18)
+                .height(36)
+                .padding({ left: 18, right: 18 })
+                .onClick(() => {
+                  router.pushUrl({ url: 'pages/settings/SourceDiagnosticsPage' });
+                })
+            }
+          }
+          .margin({ top: 6 })
         }
         .width('100%')
         .layoutWeight(1)
