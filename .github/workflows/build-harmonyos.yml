@@ -177,11 +177,11 @@ jobs:
 
           latest_hap=$(basename "$(ls release/*.hap | head -n1)")
           if [[ "$latest_hap" == *unsigned.hap ]]; then
-            release_note="## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布
-
-> 注意：当前仓库未配置公开发布签名证书，产物 \`${latest_hap}\` 为**未签名 HAP**，侧载安装前需使用本地签名工具（如 DevEco Studio / 小白调试助手）自签名；正式签名版通过华为应用市场内部测试分发。"
+            printf '%s\n\n%s\n' \
+              "## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布" \
+              "> 注意：当前仓库未配置公开发布签名证书，产物 \`${latest_hap}\` 为**未签名 HAP**，侧载安装前需使用本地签名工具（如 DevEco Studio / 小白调试助手）自签名；正式签名版通过华为应用市场内部测试分发。" > release_note.md
           else
-            release_note="## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布"
+            printf '%s\n' "## 糖葫芦Haw (THLRedLook) v${base_version} 鸿蒙原生 (HarmonyOS NEXT) 版本发布" > release_note.md
           fi
 
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -194,11 +194,19 @@ jobs:
                 gh release delete-asset "$tag" "$old_hap" -y || true
               fi
             done
-            gh release upload "$tag" release/* --clobber
+            gh release upload "$tag" release/*.hap --clobber
+            encoded_hap=$(echo "$latest_hap" | sed 's/+/%2B/g')
+            gh release view "$tag" --json body --jq '.body' > old_body.md || true
+            if [ -s old_body.md ]; then
+              REPO="${{ github.repository }}" HAP_NAME="$latest_hap" ENC_NAME="$encoded_hap" TAG="$tag" python3 -c "import os, re; from pathlib import Path; p=Path('old_body.md'); b=p.read_text(encoding='utf-8'); u=f\"https://github.com/{os.environ['REPO']}/releases/download/{os.environ['TAG']}/{os.environ['ENC_NAME']}\"; nb=re.sub(r'\[THLRedLook-[^\]]*harmonyos[^\]]*\.hap\]\([^\)]*\)', f\"[{os.environ['HAP_NAME']}]({u})\", b); (Path('updated_body.md').write_text(nb, encoding='utf-8') if nb != b else None)"
+              if [ -f updated_body.md ]; then
+                gh release edit "$tag" --notes-file updated_body.md || true
+              fi
+            fi
           else
             echo "创建新 Release: $tag (Target: ${{ github.sha }})"
             gh release create "$tag" release/* \
               --title "糖葫芦Haw v${base_version}" \
-              --notes "$release_note" \
+              --notes-file release_note.md \
               --target "${{ github.sha }}"
           fi
