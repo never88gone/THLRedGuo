@@ -2483,7 +2483,7 @@ class PlayerScreenState extends State<PlayerScreen>
             !_preferences.quietEpisodeAdvance ||
             (!_television &&
                 !_showFullscreen &&
-                !_isImmersivePhoneLandscapeVideo));
+                !_isImmersivePhoneVideo));
     _showControlsOnPlaybackReady = effectiveShowControls;
     final isSeamlessAdvance =
         !effectiveShowControls &&
@@ -3049,12 +3049,8 @@ class PlayerScreenState extends State<PlayerScreen>
         size.shortestSide >= 700;
   }
 
-  bool get _isImmersivePhoneLandscapeVideo =>
-      !widget.feed &&
-      _mobile &&
-      !_television &&
-      !_isTablet &&
-      _aspectRatio >= 1.0;
+  bool get _isImmersivePhoneVideo =>
+      !widget.feed && _mobile && !_television && !_isTablet;
 
   bool get _showFullscreen =>
       !widget.feed &&
@@ -3789,7 +3785,7 @@ class PlayerScreenState extends State<PlayerScreen>
     final theme = Theme.of(context);
     final title = _detail.drama.title;
     final fullscreen = _showFullscreen;
-    final immersive = fullscreen || _isImmersivePhoneLandscapeVideo;
+    final immersive = fullscreen || _isImmersivePhoneVideo;
     final pictureInPicture = _pictureInPictureVisible;
     return PopScope(
       canPop: !_television && (pictureInPicture || !fullscreen),
@@ -4097,7 +4093,7 @@ class PlayerScreenState extends State<PlayerScreen>
 
   Widget _videoPane(BuildContext context, {double topPadding = 0.0}) {
     final scaleMode = _preferences.videoScaleMode;
-    final immersivePhoneLandscape = _isImmersivePhoneLandscapeVideo;
+    final immersivePhone = _isImmersivePhoneVideo;
     final overlayControls =
         !widget.feed && !_television && (_mobile || _showFullscreen);
     final showSourceResetAction =
@@ -4117,8 +4113,8 @@ class PlayerScreenState extends State<PlayerScreen>
       television: _television,
       fullscreen: _showFullscreen,
       showTopBar: _mobile || _showFullscreen,
-      safeTopBar: _showFullscreen || immersivePhoneLandscape,
-      showEpisodesAction: _showFullscreen || immersivePhoneLandscape,
+      safeTopBar: _showFullscreen || immersivePhone,
+      showEpisodesAction: _showFullscreen || immersivePhone,
       pictureInPictureVisible: _pictureInPictureVisible,
       mobile: _mobile,
       detail: _detail,
