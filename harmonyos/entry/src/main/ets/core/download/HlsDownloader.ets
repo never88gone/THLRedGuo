@@ -53,9 +53,9 @@ export class HlsDownloadController {
 
 export function looksLikeHlsUrl(url: string, mimeHint: string = ''): boolean {
   const lowerUrl = (url || '').toLowerCase();
-  const pathOnly = lowerUrl.split('?')[0].split('#')[0];
   const lowerMime = (mimeHint || '').toLowerCase();
-  return pathOnly.endsWith('.m3u8') || pathOnly.indexOf('.m3u8') >= 0 || lowerMime.indexOf('mpegurl') >= 0;
+  const hlsPattern = /(?:\.|\/)m3u8(?:$|[?&/#])|[?&](?:format|type)=m3u8(?:&|$)/i;
+  return hlsPattern.test(lowerUrl) || lowerMime.indexOf('mpegurl') >= 0;
 }
 
 function resolveRelativeUrl(baseUrl: string, ref: string): string {
