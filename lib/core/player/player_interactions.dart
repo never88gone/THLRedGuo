@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 
@@ -75,11 +76,14 @@ class PlayerInteractions extends ChangeNotifier {
     required this.baseSpeed,
     required this.onTogglePlayback,
     required this.onFullscreen,
+    this.onDesktopFullscreen,
     required this.onEpisode,
     this.canEpisodePrevious,
     this.canEpisodeNext,
     this.onSeek,
     this.onVolumeChanged,
+    this.onSpeedChanged,
+    this.onToggleDanmaku,
   }) {
     if (player.state.volume > 0) {
       _unmutedVolume = player.state.volume;
@@ -102,11 +106,14 @@ class PlayerInteractions extends ChangeNotifier {
   final double Function() baseSpeed;
   final VoidCallback onTogglePlayback;
   final VoidCallback onFullscreen;
+  final VoidCallback? onDesktopFullscreen;
   final String Function(int direction) onEpisode;
   final bool Function()? canEpisodePrevious;
   final bool Function()? canEpisodeNext;
   final Future<void> Function(Duration)? onSeek;
   ValueChanged<double>? onVolumeChanged;
+  final ValueChanged<double>? onSpeedChanged;
+  final VoidCallback? onToggleDanmaku;
   late final StreamSubscription<bool> _playing;
   Timer? _holdTimer;
   Timer? _hintTimer;
@@ -626,6 +633,45 @@ class PlayerInteractions extends ChangeNotifier {
     }
   }
 
+  void stepSpeed(int delta) {
+    if (!available() || delta == 0) return;
+    final current = baseSpeed();
+    var nearest = 0;
+    var bestDiff = (playbackSpeeds.first - current).abs();
+    for (var i = 1; i < playbackSpeeds.length; i++) {
+      final diff = (playbackSpeeds[i] - current).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        nearest = i;
+      }
+    }
+    final targetIndex = (nearest + (delta > 0 ? 1 : -1)).clamp(
+      0,
+      playbackSpeeds.length - 1,
+    );
+    final nextSpeed = playbackSpeeds[targetIndex];
+    if ((nextSpeed - current).abs() < 0.01) {
+      hint(delta > 0 ? '已是最高倍速 ${nextSpeed}x' : '已是最低倍速 ${nextSpeed}x');
+      return;
+    }
+    if (onSpeedChanged != null) {
+      onSpeedChanged!(nextSpeed);
+    } else {
+      unawaited(_setRate(nextSpeed));
+    }
+    hint('倍速 ${nextSpeed}x');
+  }
+
+  void resetSpeed() {
+    if (!available()) return;
+    if (onSpeedChanged != null) {
+      onSpeedChanged!(1.0);
+    } else {
+      unawaited(_setRate(1.0));
+    }
+    hint('倍速 1.0x');
+  }
+
   KeyEventResult key(KeyEvent event) {
     final key = event.logicalKey;
     if (event is KeyUpEvent) {
@@ -645,7 +691,7 @@ class PlayerInteractions extends ChangeNotifier {
     if (key == LogicalKeyboardKey.f11 || key == LogicalKeyboardKey.keyF) {
       if (event is KeyDownEvent) {
         cancel();
-        onFullscreen();
+        (onDesktopFullscreen ?? onFullscreen)();
       }
       return KeyEventResult.handled;
     }
@@ -657,19 +703,39 @@ class PlayerInteractions extends ChangeNotifier {
       if (event is KeyDownEvent) _beginHold(keyboard: true);
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       seek(-5);
+    } else if (key == LogicalKeyboardKey.keyJ) {
+      seek(-10);
+    } else if (key == LogicalKeyboardKey.keyL) {
+      seek(10);
     } else if (key == LogicalKeyboardKey.arrowUp) {
       changeVolume(5);
     } else if (key == LogicalKeyboardKey.arrowDown) {
       changeVolume(-5);
     } else if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.keyK ||
         key == LogicalKeyboardKey.mediaPlayPause) {
       if (event is KeyDownEvent) onTogglePlayback();
     } else if (key == LogicalKeyboardKey.keyM) {
       if (event is KeyDownEvent) toggleMute();
+    } else if (key == LogicalKeyboardKey.keyZ) {
+      if (event is KeyDownEvent) resetSpeed();
+    } else if (key == LogicalKeyboardKey.keyX) {
+      if (event is KeyDownEvent) stepSpeed(-1);
+    } else if (key == LogicalKeyboardKey.keyC) {
+      if (event is KeyDownEvent) stepSpeed(1);
+    } else if (key == LogicalKeyboardKey.keyD && onToggleDanmaku != null) {
+      if (event is KeyDownEvent) onToggleDanmaku!();
     } else if (key == LogicalKeyboardKey.mediaTrackNext ||
-        key == LogicalKeyboardKey.mediaTrackPrevious) {
+        key == LogicalKeyboardKey.pageDown ||
+        key == LogicalKeyboardKey.bracketRight) {
       if (event is KeyDownEvent) {
-        hint(onEpisode(key == LogicalKeyboardKey.mediaTrackNext ? 1 : -1));
+        hint(onEpisode(1));
+      }
+    } else if (key == LogicalKeyboardKey.mediaTrackPrevious ||
+        key == LogicalKeyboardKey.pageUp ||
+        key == LogicalKeyboardKey.bracketLeft) {
+      if (event is KeyDownEvent) {
+        hint(onEpisode(-1));
       }
     } else {
       return KeyEventResult.ignored;

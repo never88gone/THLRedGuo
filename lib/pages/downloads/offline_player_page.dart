@@ -82,6 +82,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
   StreamSubscription<VideoParams>? _videoParamsSub;
   Timer? _hideControlsTimer;
   bool _controlsVisible = true;
+  Offset? _lastDesktopHoverPosition;
   bool _isSeeking = false;
   double _seekPositionMs = 0;
   bool _isFullScreen = false;
@@ -279,8 +280,12 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         );
         _playingSub = _player!.stream.playing.listen((playing) {
           if (!playing) {
+            _hideControlsTimer?.cancel();
             _saveWatchProgress(force: true);
+          } else if (_controlsVisible && !_isSeeking) {
+            _startHideControlsTimer();
           }
+          if (mounted) setState(() {});
           if (BackgroundAudioService.instance.isRunning) {
             unawaited(
               BackgroundAudioService.instance.update(
@@ -330,6 +335,10 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           _startHideControlsTimer();
         },
         onFullscreen: () => unawaited(_toggleFullScreen()),
+        onDesktopFullscreen: _isDesktopHost
+            ? () => unawaited(_toggleFullScreen())
+            : null,
+        onSpeedChanged: (nextSpeed) => unawaited(_applySpeed(nextSpeed)),
         onEpisode: (direction) {
           final next = _currentIndex + direction;
           if (next < 0) return '已是第一集';
@@ -769,11 +778,20 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
     }
   }
 
-  void _handleDesktopHover() {
+  void _handleDesktopHover(PointerHoverEvent event) {
+    final previous = _lastDesktopHoverPosition;
+    if (previous != null && (event.position - previous).distanceSquared < 1.0) {
+      return;
+    }
+    _lastDesktopHoverPosition = event.position;
     if (!_controlsVisible) {
       setState(() => _controlsVisible = true);
     }
     _startHideControlsTimer();
+  }
+
+  void _handleDesktopEnter(PointerEnterEvent event) {
+    _lastDesktopHoverPosition = event.position;
   }
 
   void _scheduleSystemUi({bool force = false}) {
@@ -887,6 +905,9 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       }
     } finally {
       _rotating = false;
+      if (mounted && !AppLayout.isTelevision(context)) {
+        _playerFocus.requestFocus();
+      }
     }
   }
 
@@ -1196,7 +1217,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       opacity: _controlsVisible ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 200),
       child: ExcludeFocus(
-        excluding: !_controlsVisible,
+        excluding: !_controlsVisible || !AppLayout.isTelevision(context),
         child: IgnorePointer(
           ignoring: !_controlsVisible,
           child: Stack(
@@ -1229,7 +1250,22 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
       ],
     );
     if (!_isDesktopHost) return stack;
-    return MouseRegion(onHover: (_) => _handleDesktopHover(), child: stack);
+    final hideDesktopCursor =
+        _isFullScreen &&
+        !_controlsVisible &&
+        !_isSeeking &&
+        !_loading &&
+        _loadError == null &&
+        (_player?.state.playing ?? false) &&
+        !_pictureInPictureVisible;
+    return MouseRegion(
+      key: const ValueKey('offline-player-mouse-cursor-region'),
+      cursor: hideDesktopCursor ? SystemMouseCursors.none : MouseCursor.defer,
+      onEnter: _handleDesktopEnter,
+      onHover: _handleDesktopHover,
+      onExit: (_) => _lastDesktopHoverPosition = null,
+      child: stack,
+    );
   }
 
   Widget _wrapSwipeStage({required Widget child, GlobalKey? videoCaptureKey}) {
@@ -1270,14 +1306,40 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         : Focus(
             focusNode: _playerFocus,
             autofocus: true,
-            onKeyEvent: (_, event) => _interactions!.key(event),
+            onKeyEvent: (_, event) {
+              final focusedWidget =
+                  FocusManager.instance.primaryFocus?.context?.widget;
+              if (!_playerFocus.hasFocus || focusedWidget is EditableText) {
+                return KeyEventResult.ignored;
+              }
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape &&
+                  _isDesktopHost) {
+                if (_pictureInPictureVisible) {
+                  unawaited(_restoreFromPictureInPicture());
+                  return KeyEventResult.handled;
+                }
+                if (_isFullScreen) {
+                  unawaited(_toggleFullScreen());
+                  return KeyEventResult.handled;
+                }
+              }
+              return _interactions!.key(event);
+            },
             child: child,
           );
 
     final bindings = <ShortcutActivator, VoidCallback>{
-      if (_isDesktopHost && _isFullScreen)
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            unawaited(_toggleFullScreen()),
+      if (_isDesktopHost)
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_pictureInPictureVisible) {
+            unawaited(_restoreFromPictureInPicture());
+          } else if (_isFullScreen) {
+            unawaited(_toggleFullScreen());
+          } else {
+            Navigator.of(context).maybePop();
+          }
+        },
       if (_isDesktopHost && _canUsePictureInPicture)
         const SingleActivator(LogicalKeyboardKey.keyP): () =>
             unawaited(_enterPictureInPicture()),
