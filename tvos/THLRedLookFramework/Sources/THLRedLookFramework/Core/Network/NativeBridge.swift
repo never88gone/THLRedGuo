@@ -18,7 +18,9 @@ public actor NativeBridge {
     private var lastSuccessfulPlaybackAt: TimeInterval?
     private let timeProvider: @Sendable () -> TimeInterval
     private let playbackProfileRevision: @Sendable () -> UInt64
+    private let playbackDeviceCache: HongguoAccountPlaybackDeviceCache
     private var loadedPlaybackProfileRevision: UInt64?
+    private var forceFreshOfficialAccountDevice = false
 
     // 功能子系统协调服务组件（面向对象组合拆分，杜绝扩展）
     private let sourceRegistry: JSSourceRegistry
@@ -44,6 +46,17 @@ public actor NativeBridge {
         resetPlaybackCounters()
     }
 
+    public func resetOfficialAccountContext(freshDevice: Bool = false) {
+        jsContexts.removeValue(forKey: "__official_account")
+        if freshDevice {
+            forceFreshOfficialAccountDevice = true
+        }
+    }
+
+    private var sharesPlaybackDeviceCache: Bool {
+        ["播放取流", "下一集预加载"].contains(diagnosticContext)
+    }
+
     public func syncSourcesFromDisk(activeSourceId: String? = nil) async {
         try? await ensureInitialized()
         jsContexts.removeAll()
@@ -63,7 +76,8 @@ public actor NativeBridge {
         timeProvider: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 },
         playbackProfileLoader: @escaping @Sendable () throws -> HongguoApkProfile? = { try HongguoPlaybackProfileVault.load() },
         playbackProfileRevision: @escaping @Sendable () -> UInt64 = { HongguoPlaybackProfileVault.revision },
-        accountSnapshot: @escaping @Sendable () -> (record: HongguoAccountRecord?, revision: UInt64) = { HongguoAccountVault.shared.snapshot }
+        accountSnapshot: @escaping @Sendable () -> (record: HongguoAccountRecord?, revision: UInt64) = { HongguoAccountVault.shared.snapshot },
+        playbackDeviceCache: HongguoAccountPlaybackDeviceCache = .shared
     ) {
         if let httpSession {
             self.httpSession = httpSession
@@ -87,6 +101,7 @@ public actor NativeBridge {
         self.accountSnapshot = accountSnapshot
         self.timeProvider = timeProvider
         self.playbackProfileRevision = playbackProfileRevision
+        self.playbackDeviceCache = playbackDeviceCache
 
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
         #if THL_APPSTORE_NO_BUILTIN_SOURCE
@@ -216,7 +231,11 @@ public actor NativeBridge {
         }
         guard let context = JSContext() else { return nil }
 
-        polyfillService.setupContext(context: context, sourceId: sourceId, script: script, httpTrace: httpTrace)
+        let useCachedDevice = !(sourceId == "__official_account" && forceFreshOfficialAccountDevice)
+        if sourceId == "__official_account" {
+            forceFreshOfficialAccountDevice = false
+        }
+        polyfillService.setupContext(context: context, sourceId: sourceId, script: script, httpTrace: httpTrace, useCachedDevice: useCachedDevice)
         context.exception = nil
         context.evaluateScript(script)
 
@@ -550,6 +569,22 @@ public actor NativeBridge {
                 "avoidUrl": payload["avoidUrl"] as? String ?? ""
             ]]
             let started = timeProvider()
+            httpTrace.recordResolvedModelDevice(nil)
+            let resolveAccountSnapshot = accountSnapshot()
+            let shouldTrackPlaybackDevice = sharesPlaybackDeviceCache && targetSrc == "hongguo" && resolveAccountSnapshot.record?.hasSession == true
+            var usedSharedPlaybackDevice: [String: String]?
+            if shouldTrackPlaybackDevice,
+               let activeAccountId = resolveAccountSnapshot.record?.id,
+               let cachedPlaybackDevice = playbackDeviceCache.device(accountId: activeAccountId, revision: resolveAccountSnapshot.revision),
+               SavedGuestSession.validDevice(cachedPlaybackDevice) {
+                usedSharedPlaybackDevice = cachedPlaybackDevice
+                let polyfill = polyfillService
+                executionQueue.sync {
+                    if polyfill.currentDeviceId(in: ctx) != cachedPlaybackDevice["device_id"] {
+                        polyfill.applyCachedDevice(cachedPlaybackDevice, to: ctx)
+                    }
+                }
+            }
             let scriptExpr = try dramaParser.spiderExpression("play", ["", rawUrl, flags])
             let res = await evalAsync(context: ctx, scriptExpr: scriptExpr, timeoutSeconds: 55.0)
             try Task.checkCancellation()
@@ -557,10 +592,29 @@ public actor NativeBridge {
             guard res?["ok"] as? Bool == true, let data, let url = data["url"] as? String, !url.isEmpty, !url.contains("example.com") else {
                 let code = SourceDiagnostics.safeCode(res?["code"] ?? data?["error"])
                 if code == "CANCELLED" { throw CancellationError() }
+                if shouldTrackPlaybackDevice,
+                   let activeAccountId = resolveAccountSnapshot.record?.id,
+                   usedSharedPlaybackDevice != nil || playbackDeviceCache.device(accountId: activeAccountId, revision: resolveAccountSnapshot.revision) != nil,
+                   code == "EMPTY_RESPONSE" {
+                    playbackDeviceCache.clear(accountId: activeAccountId, revision: resolveAccountSnapshot.revision)
+                    let polyfill = polyfillService
+                    let fallbackDevice = resolveAccountSnapshot.record?.device
+                    executionQueue.sync {
+                        polyfill.applyCachedDevice(fallbackDevice, to: ctx)
+                    }
+                }
                 if let retried = try await tryGuestSyncRetry(targetSrc: targetSrc, code: code, payload: payload, started: started) {
                     return retried
                 }
                 throw dramaParser.playbackFailure(code: code.isEmpty ? "NO_STREAM_URL" : code, message: res?["error"] as? String ?? "", episode: epIndex, httpTrace: httpTrace, successfulPlaybackResolves: successfulPlaybackResolves, lastSuccessfulPlaybackAt: lastSuccessfulPlaybackAt)
+            }
+            if shouldTrackPlaybackDevice,
+               let activeAccount = resolveAccountSnapshot.record,
+               accountSnapshot().revision == resolveAccountSnapshot.revision,
+               let resolvedModelDevice = httpTrace.resolvedModelDevice,
+               SavedGuestSession.validDevice(resolvedModelDevice),
+               resolvedModelDevice["device_id"] != activeAccount.device?["device_id"] {
+                playbackDeviceCache.save(resolvedModelDevice, accountId: activeAccount.id, revision: resolveAccountSnapshot.revision)
             }
             successfulPlaybackResolves += 1
             lastSuccessfulPlaybackAt = timeProvider()

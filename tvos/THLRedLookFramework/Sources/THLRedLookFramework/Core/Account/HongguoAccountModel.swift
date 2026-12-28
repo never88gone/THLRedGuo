@@ -14,6 +14,7 @@ final class HongguoAccountModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     @Published private(set) var libraryVersion = 0
+    @Published private(set) var reserveVersion: UInt64 = 0
     @Published private(set) var libraryWriteError: String?
     @Published private(set) var socialStates: [String: HongguoSocialSnapshot] = [:]
     @Published private(set) var socialBusy: Set<String> = []
@@ -120,20 +121,23 @@ final class HongguoAccountModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            let (profile, _, _) = try await transportService.call("profile", owner: owner, attempt: attempt, existing: true, account: account, cookies: [])
+            let (profile, detectedDevice, _) = try await transportService.call("profile", owner: owner, attempt: attempt, existing: true, account: account, cookies: [])
             try transportService.check(owner: owner, attempt: attempt)
             guard let resolvedId = profile["id"] as? String, !resolvedId.isEmpty else { throw HongguoAccountError.invalid }
             if let current = account {
                 let resolvedName = (profile["nickname"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? current.nickname
                 let resolvedAvatar = (profile["avatar"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? current.avatar
+                let resolvedDevice = SavedGuestSession.validDevice(current.device)
+                    ? current.device
+                    : (SavedGuestSession.validDevice(detectedDevice) ? detectedDevice : current.device)
                 let updated = HongguoAccountRecord(
                     id: resolvedId,
                     nickname: resolvedName,
                     cookies: current.cookies,
-                    device: current.device,
+                    device: resolvedDevice,
                     avatar: resolvedAvatar
                 )
-                if updated.id != current.id || updated.nickname != current.nickname || updated.avatar != current.avatar {
+                if updated.id != current.id || updated.nickname != current.nickname || updated.avatar != current.avatar || updated.device != current.device {
                     try? vault.save(updated, expectedRevision: revision)
                 }
                 account = updated
@@ -352,8 +356,8 @@ final class HongguoAccountModel: ObservableObject {
         try await socialService.likedVideos(offset: offset, loggedIn: loggedIn, attempt: attempt, account: account)
     }
 
-    func subscribedDramas(offset: Int = 0, isOnline: Bool = false) async throws -> HongguoCollectionPage<HongguoSubscribeItem> {
-        try await socialService.subscribedDramas(offset: offset, isOnline: isOnline, loggedIn: loggedIn, attempt: attempt, account: account)
+    func subscribedDramas(offset: Int = 0, isOnline: Bool = false, sessionId: String = "") async throws -> HongguoCollectionPage<HongguoSubscribeItem> {
+        try await socialService.subscribedDramas(offset: offset, isOnline: isOnline, sessionId: sessionId, loggedIn: loggedIn, attempt: attempt, account: account)
     }
 
     func setDramaSubscribed(_ drama: Drama, subscribed: Bool) async throws {
@@ -383,6 +387,7 @@ final class HongguoAccountModel: ObservableObject {
                 onlineSubscribed: subscribed,
                 isOnline: current?.isOnline ?? (drama.releaseStatus != "upcoming")
             )
+            self.reserveVersion &+= 1
         }
     }
 
@@ -400,10 +405,12 @@ final class HongguoAccountModel: ObservableObject {
                 account: self.account
             )
             guard self.vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
-            for itemId in itemIds {
-                if let current = self.socialStates[itemId] {
-                    self.socialGeneration[itemId] = (self.socialGeneration[itemId] ?? 0) + 1
-                    self.socialStates[itemId] = HongguoSocialSnapshot(
+            for rawId in itemIds {
+                let id = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanId = id.hasPrefix("hongguo:") ? String(id.dropFirst("hongguo:".count)) : id
+                if let current = self.socialStates[cleanId] {
+                    self.socialGeneration[cleanId] = (self.socialGeneration[cleanId] ?? 0) + 1
+                    self.socialStates[cleanId] = HongguoSocialSnapshot(
                         episodes: current.episodes,
                         creators: current.creators,
                         creatorError: current.creatorError,
@@ -412,6 +419,7 @@ final class HongguoAccountModel: ObservableObject {
                     )
                 }
             }
+            self.reserveVersion &+= 1
         }
     }
 

@@ -67,18 +67,18 @@ export class LayoutConfig {
   public static getHomeColumns(effectiveMode: string, windowWidthVp: number): number {
     const w = windowWidthVp > 0 ? windowWidthVp : 390;
     if (effectiveMode === 'mobile') {
-      return w >= 560 ? 3 : 2;
+      return w >= 560 ? 4 : 3;
     }
     if (effectiveMode === 'tv') {
       if (w >= 1150) return 6;
       if (w >= 850) return 5;
       if (w >= 600) return 4;
-      return w >= 480 ? 3 : 2;
+      return 3;
     }
     if (w >= 1220) return 6;
     if (w >= 960) return 5;
     if (w >= 680) return 4;
-    return w >= 480 ? 3 : 2;
+    return 3;
   }
 
   public static getAccountColumns(effectiveMode: string, windowWidthVp: number): number {

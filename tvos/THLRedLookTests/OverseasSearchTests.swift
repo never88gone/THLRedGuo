@@ -180,6 +180,8 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
     private static var webRequests = 0
     private static var implicitCookieRequests = 0
     private static var searchOffsets: [String] = []
+    private static var searchDeviceIds: [String] = []
+    private static var failSearchWithRisk = false
     private static var onFourthModel: (() -> Void)?
 
     static func configure(nonUTF8: Bool = false, savedGuestMode: String = "") {
@@ -195,8 +197,13 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
         webRequests = 0
         implicitCookieRequests = 0
         searchOffsets = []
+        searchDeviceIds = []
+        failSearchWithRisk = false
         onFourthModel = nil
     }
+
+    static var observedSearchDeviceIds: [String] { lock.withLock { searchDeviceIds } }
+    static func setFailSearchWithRisk(_ value: Bool) { lock.withLock { failSearchWithRisk = value } }
 
     static func expireRegisteredGuest() {
         lock.withLock { registeredGuestExpired = true }
@@ -245,7 +252,12 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
         if multi || legacy { Self.modelRoutes.append((url.host ?? "") + url.path) }
         if url.host == "hongguoduanju.com" { Self.webRequests += 1 }
         let searchOffset = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value ?? "0"
-        if url.path.contains("search/tab/v") { Self.searchOffsets.append(searchOffset) }
+        let requestDeviceId = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "device_id" }?.value ?? ""
+        if url.path.contains("search/tab/v") {
+            Self.searchOffsets.append(searchOffset)
+            Self.searchDeviceIds.append(requestDeviceId)
+        }
+        let failSearch = Self.failSearchWithRisk && url.path.contains("search/tab/v")
         let fourthAction = Self.modelRoutes.count == 4 && (multi || legacy) ? Self.onFourthModel : nil
         Self.lock.unlock()
         fourthAction?()
@@ -262,12 +274,16 @@ private final class PlaybackResponseFixtureProtocol: URLProtocol {
             headers["Content-Type"] = "video/mp4"
         } else if url.path.contains("search/tab/v") {
             status = 200
-            let id = searchOffset == "0" ? "7345678901234567123" : "7345678901234567124"
-            bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
-                "tab_type": 29, "title": "剧集", "has_more": searchOffset == "0", "next_offset": 6,
-                "passback": "sticky-cursor", "search_id": "synthetic-search",
-                "data": [["video_data": [["series_id": id, "title": "合成剧", "episode_cnt": 30]]]]
-            ]]])
+            if failSearch {
+                bytes = try! JSONSerialization.data(withJSONObject: ["code": 1001, "message": "SEARCH_REJECTED"])
+            } else {
+                let id = searchOffset == "0" ? "7345678901234567123" : "7345678901234567124"
+                bytes = try! JSONSerialization.data(withJSONObject: ["code": 0, "search_tabs": [[
+                    "tab_type": 29, "title": "剧集", "has_more": searchOffset == "0", "next_offset": 6,
+                    "passback": "sticky-cursor", "search_id": "synthetic-search",
+                    "data": [["video_data": [["series_id": id, "title": "合成剧", "episode_cnt": 30]]]]
+                ]]])
+            }
         } else if multi || legacy {
             let old = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "device_id" && $0.value == "7335678901234567100" } == true
             status = mode == "forbidden" ? 403 : 200
@@ -794,6 +810,95 @@ final class SavedGuestPlaybackTests: XCTestCase {
         catch { XCTAssertEqual((error as NSError).userInfo["diagnosticCode"] as? String, "HTTP_403") }
         XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 0)
         XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.modelRoutes.count, 1)
+    }
+
+    func testLoggedInAccountSharesRecoveredPlaybackDeviceAcrossBridgesWithoutMutatingAccountDevice() async throws {
+        let suite = "THLRedLook.LoggedInSharedPlayback." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(#"{"device_id":"7995678901234567100","iid":"7995678901234567200"}"#, forKey: "thl_tv_hongguo_device_session")
+
+        PlaybackResponseFixtureProtocol.configure(savedGuestMode: "recover")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PlaybackResponseFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let accountDevice = [
+            "device_id": "7335678901234567100",
+            "iid": "7335678901234567200",
+            "cdid": "11111111-1111-4111-8111-111111111111"
+        ]
+        let account = HongguoAccountRecord(
+            id: "acc-shared-test",
+            nickname: "测试账号",
+            cookies: [HongguoCookie(name: "sessionid", value: "synthetic-active", domain: "snssdk.com", path: "/", expires: .distantFuture)],
+            device: accountDevice
+        )
+        let cache = HongguoAccountPlaybackDeviceCache()
+        let recorder = SourceDiagnostics()
+
+        let mainBridge = NativeBridge(
+            baseDirectory: root.appendingPathComponent("main"),
+            httpSession: session,
+            diagnostics: recorder,
+            diagnosticContext: "日常使用",
+            deviceDefaults: defaults,
+            accountSnapshot: { (account, 1) },
+            playbackDeviceCache: cache
+        )
+        let playbackBridge = NativeBridge(
+            baseDirectory: root.appendingPathComponent("playback"),
+            httpSession: session,
+            diagnostics: recorder,
+            diagnosticContext: "播放取流",
+            deviceDefaults: defaults,
+            accountSnapshot: { (account, 1) },
+            playbackDeviceCache: cache
+        )
+        let preloadingBridge = NativeBridge(
+            baseDirectory: root.appendingPathComponent("preload"),
+            httpSession: session,
+            diagnostics: recorder,
+            diagnosticContext: "下一集预加载",
+            deviceDefaults: defaults,
+            accountSnapshot: { (account, 1) },
+            playbackDeviceCache: cache
+        )
+
+        let first = try await playbackBridge.request(action: "resolve", payload: payload)
+        XCTAssertEqual(first["quality"] as? Int, 1080)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
+        XCTAssertEqual(cache.device(accountId: "acc-shared-test", revision: 1)?["device_id"], "7345678901234567100")
+
+        let preloaded = try await preloadingBridge.request(action: "resolve", payload: payload)
+        XCTAssertEqual(preloaded["quality"] as? Int, 1080)
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.counts.registrations, 1)
+
+        _ = try await mainBridge.request(action: "catalog", payload: ["source": "hongguo", "query": "合成剧", "page": 1])
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.observedSearchDeviceIds.last, "7335678901234567100")
+
+        PlaybackResponseFixtureProtocol.setFailSearchWithRisk(true)
+        do {
+            _ = try await mainBridge.request(action: "catalog", payload: ["source": "hongguo", "query": "风险测试", "page": 1])
+            XCTFail("Search rejection must surface error")
+        } catch {}
+        XCTAssertEqual(defaults.string(forKey: "thl_tv_hongguo_device_session"), #"{"device_id":"7995678901234567100","iid":"7995678901234567200"}"#)
+        PlaybackResponseFixtureProtocol.setFailSearchWithRisk(false)
+        _ = try await mainBridge.request(action: "catalog", payload: ["source": "hongguo", "query": "正常剧", "page": 1])
+        XCTAssertEqual(PlaybackResponseFixtureProtocol.observedSearchDeviceIds.last, "7335678901234567100")
+
+        PlaybackResponseFixtureProtocol.rejectAllModels()
+        var refresh = payload
+        refresh["avoidUrl"] = "https://fixture.qznovelvod.com/expired.mp4"
+        do {
+            _ = try await preloadingBridge.request(action: "resolve", payload: refresh)
+            XCTFail("Empty responses must clear invalid shared playback device")
+        } catch {}
+        XCTAssertNil(cache.device(accountId: "acc-shared-test", revision: 1))
     }
 }
 

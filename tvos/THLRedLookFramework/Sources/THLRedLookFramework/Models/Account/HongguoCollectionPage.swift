@@ -6,4 +6,5 @@ struct HongguoCollectionPage<Item> {
     let nextOffset: Int?
     var douyinOffset = 0
     var unsupportedCount = 0
+    var sessionId = ""
 }

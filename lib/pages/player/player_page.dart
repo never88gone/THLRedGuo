@@ -38,6 +38,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 import 'package:THLRedLook/core/player/playback_loader.dart';
 import 'package:THLRedLook/core/player/playback_preloader.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
@@ -87,6 +88,7 @@ class PlayerScreen extends StatefulWidget {
     this.initialSeriesEntries,
     this.onSeasonChanged,
     this.feed = false,
+    this.feedActive = true,
     this.initialFullscreen = false,
     this.playbackQueue,
     this.onOpenDetail,
@@ -104,6 +106,7 @@ class PlayerScreen extends StatefulWidget {
   final List<HongguoSeriesEntry>? initialSeriesEntries;
   final ValueChanged<DramaDetail>? onSeasonChanged;
   final bool feed;
+  final bool feedActive;
   final bool initialFullscreen;
   final PlaybackLeaseQueue? playbackQueue;
   final VoidCallback? onOpenDetail;
@@ -176,6 +179,8 @@ class PlayerScreenState extends State<PlayerScreen>
   bool? _systemFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
+  bool _feedActive = true;
+  bool _globalServicesBound = false;
   bool _acceptErrors = false;
   bool _foreground = true;
   bool _playIntent = true;
@@ -243,6 +248,7 @@ class PlayerScreenState extends State<PlayerScreen>
     quietEpisodeAdvance: widget.store.playbackPreferences.quietEpisodeAdvance,
     verticalEpisodeSwipe: _verticalEpisodeSwipe,
     dualPlayerSwitch: _dualPlayerSwitch,
+    feedPlayerMode: widget.store.playbackPreferences.feedPlayerMode,
   );
   String get _qualityLabel {
     if (_plan?.offline == true) return '本地原画';
@@ -264,10 +270,74 @@ class PlayerScreenState extends State<PlayerScreen>
         : _resumePosition;
   }
 
+  void _bindGlobalServices() {
+    if (_closed || _globalServicesBound) return;
+    _globalServicesBound = true;
+    final castService = HawCastService.instance;
+    castService.addListener(_onCastServiceChanged);
+    castService.onExternalCastActivated = _handleExternalCastActivated;
+    castService.onExternalCastStopped = _handleExternalCastStopped;
+    castService.onExternalCastEnded = _handleExternalCastEnded;
+    CarPlayBridgeService.instance.registerInAppPauseCallback(
+      this,
+      _pauseForCarPlayHandoff,
+    );
+    BackgroundAudioService.instance.registerCallbacks(
+      onTogglePlayback: _togglePlayback,
+      onPrevious: () {
+        if (_index > 0) unawaited(_play(_index - 1));
+      },
+      onNext: () {
+        if (_index + 1 < _detail.episodes.length) {
+          unawaited(_play(_index + 1));
+        }
+      },
+    );
+    unawaited(
+      BackgroundAudioService.instance.setPolicy(
+        _listeningMode || widget.store.playbackPreferences.backgroundAudio,
+      ),
+    );
+  }
+
+  void _unbindGlobalServices({bool stopBackgroundAudio = false}) {
+    if (!_globalServicesBound) return;
+    _globalServicesBound = false;
+    CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
+    final castService = HawCastService.instance;
+    castService.removeListener(_onCastServiceChanged);
+    if (identical(
+      castService.onExternalCastActivated,
+      _handleExternalCastActivated,
+    )) {
+      castService.onExternalCastActivated = null;
+    }
+    if (identical(
+      castService.onExternalCastStopped,
+      _handleExternalCastStopped,
+    )) {
+      castService.onExternalCastStopped = null;
+    }
+    if (identical(castService.onExternalCastEnded, _handleExternalCastEnded)) {
+      castService.onExternalCastEnded = null;
+    }
+    final ownsBackgroundAudio = identical(
+      BackgroundAudioService.instance.onTogglePlayback,
+      _togglePlayback,
+    );
+    if (ownsBackgroundAudio) {
+      BackgroundAudioService.instance.unregisterCallbacks();
+      if (stopBackgroundAudio) {
+        unawaited(BackgroundAudioService.instance.stop(clearPolicy: true));
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _detail = widget.detail;
+    _feedActive = !widget.feed || widget.feedActive;
     if (widget.initialFullscreen && !widget.feed) {
       _fullscreen = true;
     }
@@ -278,7 +348,9 @@ class PlayerScreenState extends State<PlayerScreen>
             .catchError((Object _) {}),
       );
     }
-    _playbackLease = widget.playbackQueue?.acquire();
+    if (_feedActive) {
+      _playbackLease = widget.playbackQueue?.acquire();
+    }
     WidgetsBinding.instance.addObserver(this);
     if (_isDesktopWindowHost && !widget.feed) {
       windowManager.addListener(this);
@@ -319,16 +391,10 @@ class PlayerScreenState extends State<PlayerScreen>
     _danmaku = DanmakuController(widget.repository)
       ..setEnabled(_danmakuEnabled);
     widget.store.addListener(_accessChanged);
-    final castService = HawCastService.instance;
-    castService.addListener(_onCastServiceChanged);
-    castService.onExternalCastActivated = _handleExternalCastActivated;
-    castService.onExternalCastStopped = _handleExternalCastStopped;
-    castService.onExternalCastEnded = _handleExternalCastEnded;
-    CarPlayBridgeService.instance.registerInAppPauseCallback(
-      this,
-      _pauseForCarPlayHandoff,
-    );
-    unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
+    if (_feedActive) {
+      _bindGlobalServices();
+      unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
+    }
     _dualPool = DualPlayerPool(
       enabled: _dualPlayerSwitch && !widget.feed,
       createRawPlayer: _createRawPlayer,
@@ -341,7 +407,7 @@ class PlayerScreenState extends State<PlayerScreen>
       },
     );
     _syncVideoAspectRatioFromState();
-    unawaited(_player.setVolume(preferences.volume));
+    unawaited(_player.setVolume(_feedActive ? preferences.volume : 0));
     _enhancement = VideoEnhancementController(
       player: _player,
       video: _video,
@@ -465,6 +531,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _subscriptions.add(
       _player.stream.completed.listen((completed) {
         if (completed &&
+            _feedActive &&
             !_loading &&
             !_closed &&
             _acceptErrors &&
@@ -523,7 +590,9 @@ class PlayerScreenState extends State<PlayerScreen>
     _subscriptions.add(
       _player.stream.playing.listen((playing) {
         if (!playing) _recovery.interruptProgress();
-        if (!_closed && BackgroundAudioService.instance.isRunning) {
+        if (!_closed &&
+            _feedActive &&
+            BackgroundAudioService.instance.isRunning) {
           unawaited(
             BackgroundAudioService.instance.update(
               isPlaying: playing,
@@ -557,6 +626,7 @@ class PlayerScreenState extends State<PlayerScreen>
           setState(() {});
           _scheduleSystemUi();
           _syncNativePictureInPictureConfig();
+          if (!_feedActive) return;
           if (BackgroundAudioService.instance.isRunning) {
             unawaited(
               BackgroundAudioService.instance.update(
@@ -590,6 +660,7 @@ class PlayerScreenState extends State<PlayerScreen>
     );
     _healthTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_closed &&
+          _feedActive &&
           _acceptErrors &&
           !_loading &&
           _error == null &&
@@ -610,20 +681,6 @@ class PlayerScreenState extends State<PlayerScreen>
         if (_handoffOwned && !_closed) await _stopForLan();
       };
     }
-    BackgroundAudioService.instance.registerCallbacks(
-      onTogglePlayback: _togglePlayback,
-      onPrevious: () {
-        if (_index > 0) unawaited(_play(_index - 1));
-      },
-      onNext: () {
-        if (_index + 1 < _detail.episodes.length) {
-          unawaited(_play(_index + 1));
-        }
-      },
-    );
-    unawaited(
-      BackgroundAudioService.instance.setPolicy(preferences.backgroundAudio),
-    );
     if (_profileEpoch != widget.store.profileEpoch ||
         handoff?.cancelled == true) {
       handoff?.fail('接收用户已变更，推送已取消');
@@ -637,6 +694,7 @@ class PlayerScreenState extends State<PlayerScreen>
         _index,
         position: widget.initialPosition,
         handoffPlan: handoff?.plan,
+        playWhenReady: _feedActive,
       );
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -894,6 +952,54 @@ class PlayerScreenState extends State<PlayerScreen>
   void _syncNativePictureInPictureConfig({bool force = false}) =>
       _pipCoordinator.syncNativeConfig(force: force);
 
+  @override
+  void didUpdateWidget(covariant PlayerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.feed && oldWidget.feedActive != widget.feedActive) {
+      _syncFeedActive(widget.feedActive);
+    }
+  }
+
+  void _syncFeedActive(bool nextActive) {
+    if (_closed || _feedActive == nextActive) return;
+    if (nextActive) {
+      _feedActive = true;
+      _playIntent = _foreground;
+      _bindGlobalServices();
+      unawaited(CarPlayBridgeService.instance.stopCarPlayPlayback());
+      unawaited(_player.setVolume(widget.store.playbackPreferences.volume));
+      _health.reset();
+      if (_error != null) {
+        unawaited(
+          _play(_index, position: _resumePosition, playWhenReady: true),
+        );
+      } else if (!_loading && _openedIndex == _index && _foreground) {
+        if (_player.state.completed) {
+          unawaited(_play(_index, playWhenReady: true));
+        } else {
+          unawaited(_player.play());
+        }
+        unawaited(_saveProgress());
+      }
+      _syncDanmaku();
+      _syncPreload();
+      _syncPlaybackWakeLock();
+      if (mounted) setState(() {});
+    } else {
+      _playIntent = false;
+      _interactions.cancel();
+      unawaited(_saveProgress(flush: true, force: true));
+      _feedActive = false;
+      unawaited(_player.pause());
+      unawaited(_player.setVolume(0));
+      _syncDanmaku();
+      _syncPreload();
+      _syncPlaybackWakeLock();
+      _unbindGlobalServices(stopBackgroundAudio: false);
+      if (mounted) setState(() {});
+    }
+  }
+
   void _applyLifecycleVisibility({bool pauseWhenHidden = true}) {
     if (_closed) return;
     final visible =
@@ -906,6 +1012,7 @@ class PlayerScreenState extends State<PlayerScreen>
     _syncPreload();
     _syncPlaybackWakeLock();
     _health.reset();
+    if (!_feedActive) return;
     if (!visible) _interactions.cancel();
     final bgAudio = widget.store.playbackPreferences.backgroundAudio;
     final keepBackgroundAudio = _listeningMode || bgAudio;
@@ -972,6 +1079,7 @@ class PlayerScreenState extends State<PlayerScreen>
   void _syncPlaybackWakeLock() {
     final active =
         !_closed &&
+        _feedActive &&
         widget.videoBuilder == null &&
         _foreground &&
         !_listeningMode &&
@@ -1530,7 +1638,8 @@ class PlayerScreenState extends State<PlayerScreen>
 
   void _syncPreload() {
     if (_closed || _switchingEpisode) return;
-    if (!_preloadEnabled ||
+    if (!_feedActive ||
+        !_preloadEnabled ||
         !_foreground ||
         widget.localOnly ||
         _plan?.offline == true ||
@@ -1924,6 +2033,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _enteredDesktopFullscreenFromPlayer = false;
       _preDesktopWindowFullscreen = null;
       await windowManager.setFullScreen(false).catchError((Object _) {});
+      WindowsWindowTitleBar.syncWindowState();
     }
     if (!widget.feed &&
         _showFullscreen &&
@@ -2061,6 +2171,7 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   void _onVolumeChanged(double volume) {
+    if (widget.feed && !_feedActive) return;
     _volumeSaveTimer?.cancel();
     _volumeSaveTimer = Timer(const Duration(milliseconds: 350), () {
       if (_closed || !mounted) return;
@@ -2096,7 +2207,10 @@ class PlayerScreenState extends State<PlayerScreen>
 
   final int _watchAccountRevision = HongguoAccountSession.shared.revision;
 
-  Future<void> _saveProgress({bool flush = false}) async {
+  Future<void> _saveProgress({bool flush = false, bool force = false}) async {
+    if (!force && widget.feed && !_feedActive) {
+      return;
+    }
     if (_openedIndex < 0 ||
         widget.store.profileEpoch != _profileEpoch ||
         _watchAccountRevision != HongguoAccountSession.shared.revision) {
@@ -2270,6 +2384,16 @@ class PlayerScreenState extends State<PlayerScreen>
       _switchingSlowHint = false;
     });
     _dismissTransitionSnapshot();
+    if (widget.feed &&
+        _feedActive &&
+        _playIntent &&
+        _foreground &&
+        _openedIndex == _index &&
+        _error == null &&
+        !_player.state.playing) {
+      unawaited(_player.play());
+      _syncPlaybackWakeLock();
+    }
   }
 
   Future<void> _waitForNextFrameReady(
@@ -2495,9 +2619,7 @@ class PlayerScreenState extends State<PlayerScreen>
         showControlsOnReady ??
         (!isEpisodeSwitch ||
             !_preferences.quietEpisodeAdvance ||
-            (!_television &&
-                !_showFullscreen &&
-                !_isImmersivePhoneVideo));
+            (!_television && !_showFullscreen && !_isImmersivePhoneVideo));
     _showControlsOnPlaybackReady = effectiveShowControls;
     final isSeamlessAdvance =
         !effectiveShowControls &&
@@ -2607,7 +2729,7 @@ class PlayerScreenState extends State<PlayerScreen>
           handoffPlan == null &&
           recoveryAction == null &&
           _dualPool.standbySlot?.episodeIndex == index) {
-        final shouldStartPlay = _foreground && _playIntent;
+        final shouldStartPlay = _foreground && _playIntent && _feedActive;
         final promoted = await _dualPool.tryPromoteStandby(
           targetIndex: index,
           volume: _player.state.volume,
@@ -2826,7 +2948,7 @@ class PlayerScreenState extends State<PlayerScreen>
         DiaryService.add(
           '[Play] 打开媒体: 剧=${_detail.drama.cleanSourceId}, 集=${_detail.episodes[index].number}, local=${plan.local}, encrypted=${plan.decryptionKey.isNotEmpty}, host=${Uri.tryParse(plan.url)?.host}',
         );
-        final shouldStartPlay = _foreground && _playIntent;
+        final shouldStartPlay = _foreground && _playIntent && _feedActive;
         var switchedViaDualSlot = false;
         if (canDualSwitch) {
           switchedViaDualSlot = await _dualPool.openInFreshSlot(
@@ -2905,6 +3027,7 @@ class PlayerScreenState extends State<PlayerScreen>
           _acknowledgeHandoff();
           _menuRevision.value++;
           _syncNativePictureInPictureConfig();
+          if (!_feedActive) return;
           if (BackgroundAudioService.instance.isRunning) {
             unawaited(
               BackgroundAudioService.instance.update(
@@ -2993,7 +3116,7 @@ class PlayerScreenState extends State<PlayerScreen>
               errorMessage: effectiveError,
             );
             _syncNativePictureInPictureConfig();
-            if (BackgroundAudioService.instance.isRunning) {
+            if (_feedActive && BackgroundAudioService.instance.isRunning) {
               unawaited(
                 BackgroundAudioService.instance.update(
                   title: _detail.drama.title,
@@ -3127,6 +3250,7 @@ class PlayerScreenState extends State<PlayerScreen>
     });
     try {
       await windowManager.setFullScreen(target);
+      WindowsWindowTitleBar.syncWindowState();
     } catch (e) {
       DiaryService.warn('Screen', '全桌面全屏切换失败', e);
       if (mounted && !_closed) {
@@ -3682,7 +3806,7 @@ class PlayerScreenState extends State<PlayerScreen>
   @override
   void dispose() {
     unawaited(ScreenWakeController.instance.setPlaybackAwake(this, false));
-    CarPlayBridgeService.instance.unregisterInAppPauseCallback(this);
+    final shouldPersistVolume = !widget.feed || _feedActive;
     final retainStream =
         Platform.isIOS &&
         _pictureInPictureVisible &&
@@ -3691,12 +3815,9 @@ class PlayerScreenState extends State<PlayerScreen>
     if (retainStream) {
       PipManager.instance.retainPlaybackResource(_encryptedPlayback.close);
     }
+    final wasGlobalBound = _globalServicesBound;
     _closed = true;
-    final castService = HawCastService.instance;
-    castService.removeListener(_onCastServiceChanged);
-    castService.onExternalCastActivated = null;
-    castService.onExternalCastStopped = null;
-    castService.onExternalCastEnded = null;
+    _unbindGlobalServices(stopBackgroundAudio: wasGlobalBound);
     _syncNativePictureInPictureConfig(force: true);
     final activeRaw = _rawPlayer;
     if (activeRaw is LunaExoPlayer) {
@@ -3710,8 +3831,6 @@ class PlayerScreenState extends State<PlayerScreen>
     _preloader.removeListener(_syncPrewarmedPlayer);
     _preloader.dispose();
     _generation++;
-    BackgroundAudioService.instance.unregisterCallbacks();
-    unawaited(BackgroundAudioService.instance.stop(clearPolicy: true));
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktopWindowHost && !widget.feed) {
       windowManager.removeListener(this);
@@ -3723,14 +3842,16 @@ class PlayerScreenState extends State<PlayerScreen>
     _pipCoordinator.dispose();
     _diagnosticsTimer?.cancel();
     _volumeSaveTimer?.cancel();
-    final latestVolume = _player.state.volume;
-    final pref = widget.store.playbackPreferences;
-    if ((pref.volume - latestVolume).abs() > 0.5) {
-      unawaited(
-        widget.store.setPlaybackPreferences(
-          pref.copyWith(volume: latestVolume),
-        ),
-      );
+    if (shouldPersistVolume) {
+      final latestVolume = _player.state.volume;
+      final pref = widget.store.playbackPreferences;
+      if ((pref.volume - latestVolume).abs() > 0.5) {
+        unawaited(
+          widget.store.setPlaybackPreferences(
+            pref.copyWith(volume: latestVolume),
+          ),
+        );
+      }
     }
     _switchingHintTimer?.cancel();
     _snapshotFadeTimer?.cancel();
@@ -3763,7 +3884,12 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!widget.feed &&
         _isDesktopWindowHost &&
         _enteredDesktopFullscreenFromPlayer) {
-      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+      unawaited(
+        windowManager
+            .setFullScreen(false)
+            .catchError((Object _) {})
+            .whenComplete(WindowsWindowTitleBar.syncWindowState),
+      );
     } else if (!widget.feed && (_mobile || _television && Platform.isAndroid)) {
       unawaited(
         (_orientationController?.releasePlayback(this) ??
@@ -3801,7 +3927,9 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _buildPlayer(BuildContext context) {
-    if (widget.feed) return _videoPane(context);
+    if (widget.feed) {
+      return ExcludeFocus(excluding: !_feedActive, child: _videoPane(context));
+    }
     final theme = Theme.of(context);
     final title = _detail.drama.title;
     final fullscreen = _showFullscreen;
@@ -4116,6 +4244,8 @@ class PlayerScreenState extends State<PlayerScreen>
             onDetail: widget.onOpenDetail ?? () {},
             onDanmaku: () => unawaited(_toggleDanmaku()),
             onSettings: () => unawaited(_openPanel(PlayerMenuSection.settings)),
+            feedActive: _feedActive,
+            television: _television,
           ),
         );
       },

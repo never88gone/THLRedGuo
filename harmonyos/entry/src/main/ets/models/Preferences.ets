@@ -26,7 +26,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   speed: 1.0,
   quality: 1080,
   autoAdvance: true,
-  pictureInPicture: false,
+  pictureInPicture: true,
   danmaku: true,
   hardwareDecode: true,
   fillStyle: 'black',

@@ -50,6 +50,15 @@ enum PlaybackDecoderMode {
   final String description;
 }
 
+enum FeedPlayerMode {
+  single('单播放器（默认）', '仅保留当前 1 个播放器，省内存与解码资源'),
+  triple('三播放器预加载', '同时预加载上下相邻视频，滑动无感秒切');
+
+  const FeedPlayerMode(this.label, this.description);
+  final String label;
+  final String description;
+}
+
 class PlaybackPreferences {
   const PlaybackPreferences({
     this.speed = 1,
@@ -71,6 +80,7 @@ class PlaybackPreferences {
     this.quietEpisodeAdvance = true,
     this.verticalEpisodeSwipe = true,
     this.dualPlayerSwitch = true,
+    this.feedPlayerMode = FeedPlayerMode.single,
   });
 
   final double speed;
@@ -92,6 +102,7 @@ class PlaybackPreferences {
   final bool quietEpisodeAdvance;
   final bool verticalEpisodeSwipe;
   final bool dualPlayerSwitch;
+  final FeedPlayerMode feedPlayerMode;
 
   int get nextEpisodeWarmupBytes => (bufferSizeMb.clamp(4, 256) * 256 * 1024)
       .clamp(4 * 1024 * 1024, 16 * 1024 * 1024);
@@ -116,6 +127,7 @@ class PlaybackPreferences {
     bool? quietEpisodeAdvance,
     bool? verticalEpisodeSwipe,
     bool? dualPlayerSwitch,
+    FeedPlayerMode? feedPlayerMode,
   }) => PlaybackPreferences(
     speed: speed ?? this.speed,
     quality: quality ?? this.quality,
@@ -139,6 +151,7 @@ class PlaybackPreferences {
     quietEpisodeAdvance: quietEpisodeAdvance ?? this.quietEpisodeAdvance,
     verticalEpisodeSwipe: verticalEpisodeSwipe ?? this.verticalEpisodeSwipe,
     dualPlayerSwitch: dualPlayerSwitch ?? this.dualPlayerSwitch,
+    feedPlayerMode: feedPlayerMode ?? this.feedPlayerMode,
   );
 
   Map<String, dynamic> toJson() => {
@@ -161,6 +174,7 @@ class PlaybackPreferences {
     'quietEpisodeAdvance': quietEpisodeAdvance,
     'verticalEpisodeSwipe': verticalEpisodeSwipe,
     'dualPlayerSwitch': dualPlayerSwitch,
+    'feedPlayerMode': feedPlayerMode.name,
   };
 
   factory PlaybackPreferences.fromJson(Map<String, dynamic> value) {
@@ -205,6 +219,11 @@ class PlaybackPreferences {
     final quietEpisodeAdvance = value['quietEpisodeAdvance'] as bool? ?? true;
     final verticalEpisodeSwipe = value['verticalEpisodeSwipe'] as bool? ?? true;
     final dualPlayerSwitch = value['dualPlayerSwitch'] as bool? ?? true;
+    final feedPlayerModeStr = value['feedPlayerMode'] as String?;
+    final feedPlayerMode = FeedPlayerMode.values.firstWhere(
+      (e) => e.name == feedPlayerModeStr,
+      orElse: () => FeedPlayerMode.single,
+    );
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
       throw const FormatException('播放偏好无效');
     }
@@ -228,6 +247,7 @@ class PlaybackPreferences {
       quietEpisodeAdvance: quietEpisodeAdvance,
       verticalEpisodeSwipe: verticalEpisodeSwipe,
       dualPlayerSwitch: dualPlayerSwitch,
+      feedPlayerMode: feedPlayerMode,
     );
   }
 }

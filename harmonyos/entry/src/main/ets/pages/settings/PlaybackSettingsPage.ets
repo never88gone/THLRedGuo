@@ -15,6 +15,7 @@ import {
 @Component
 struct PlaybackSettingsPage {
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
 
   aboutToAppear(): void {
@@ -266,6 +267,25 @@ struct PlaybackSettingsPage {
             .padding(14)
             .backgroundColor(AppColors.bgCard)
             .borderRadius({ topLeft: 12, topRight: 12 })
+
+            if (this.effectiveLayoutMode !== 'tv') {
+              Row() {
+                Column({ space: 4 }) {
+                  Text('小窗播放（画中画）').fontSize(15).fontColor(AppColors.textPrimary)
+                  Text(this.prefs.pictureInPicture ? '已开启，播放时支持悬浮小窗及切出应用自动进入小窗' : '关闭后播放器隐藏小窗入口且不自动开启画中画')
+                    .fontSize(12)
+                    .fontColor(AppColors.textSecondary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                Toggle({ type: ToggleType.Switch, isOn: this.prefs.pictureInPicture })
+                  .selectedColor(AppColors.hongguoRed)
+                  .onChange((isOn: boolean) => this.updatePrefs(this.cloneWithFlag('pictureInPicture', isOn)))
+              }
+              .width('100%')
+              .padding(14)
+              .backgroundColor(AppColors.bgCard)
+            }
 
             Row() {
               Column({ space: 4 }) {

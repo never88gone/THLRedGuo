@@ -65,6 +65,12 @@ class WindowsWindowTitleBar extends StatefulWidget {
 
   static const double height = 34;
 
+  static final ValueNotifier<int> _externalSyncTick = ValueNotifier<int>(0);
+
+  static void syncWindowState() {
+    _externalSyncTick.value++;
+  }
+
   final WindowsTitleBarAdapter? adapter;
   final DesktopPipController? pipController;
   final bool forceVisibleForTesting;
@@ -84,6 +90,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   bool _fullScreen = false;
   bool _syncing = false;
   bool _syncQueued = false;
+  Timer? _postEventSyncTimer;
 
   bool get _isWindows =>
       widget.forceVisibleForTesting ||
@@ -93,6 +100,9 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   void initState() {
     super.initState();
     _pip.addListener(_onPipChanged);
+    WindowsWindowTitleBar._externalSyncTick.addListener(
+      _onExternalSyncRequested,
+    );
     if (_isWindows) {
       WidgetsBinding.instance.addObserver(this);
       _adapter.addListener(this);
@@ -102,12 +112,31 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
 
   @override
   void dispose() {
+    _postEventSyncTimer?.cancel();
+    WindowsWindowTitleBar._externalSyncTick.removeListener(
+      _onExternalSyncRequested,
+    );
     _pip.removeListener(_onPipChanged);
     if (_isWindows) {
       WidgetsBinding.instance.removeObserver(this);
       _adapter.removeListener(this);
     }
     super.dispose();
+  }
+
+  void _onExternalSyncRequested() {
+    if (!mounted || !_isWindows) return;
+    unawaited(_syncWindowState());
+  }
+
+  void _schedulePostEventSync() {
+    if (widget.forceVisibleForTesting || !mounted) return;
+    _postEventSyncTimer?.cancel();
+    _postEventSyncTimer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) {
+        unawaited(_syncWindowState());
+      }
+    });
   }
 
   void _onPipChanged() {
@@ -120,6 +149,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   void didChangeMetrics() {
     if (!mounted) return;
     unawaited(_syncWindowState());
+    _schedulePostEventSync();
   }
 
   Future<void> _syncWindowState() async {
@@ -165,6 +195,20 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   void onWindowResize() {
     if (!mounted) return;
     unawaited(_syncWindowState());
+    _schedulePostEventSync();
+  }
+
+  @override
+  void onWindowRestore() {
+    if (!mounted) return;
+    unawaited(_syncWindowState());
+    _schedulePostEventSync();
+  }
+
+  @override
+  void onWindowMove() {
+    if (!mounted || !_fullScreen) return;
+    _schedulePostEventSync();
   }
 
   @override

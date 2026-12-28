@@ -56,6 +56,7 @@ export class LocalStore {
   private static instance: LocalStore;
   private prefStore: preferences.Preferences | null = null;
   private context: Context.UIAbilityContext | null = null;
+  private initPromise: Promise<void> | null = null;
   private cachedPrefs: PlaybackPreferences = LocalStore.clonePrefs(DEFAULT_PLAYBACK_PREFERENCES);
   private prefsListeners: Set<PreferencesListener> = new Set();
 
@@ -96,6 +97,20 @@ export class LocalStore {
 
   public async init(ctx: Context.UIAbilityContext): Promise<void> {
     this.context = ctx;
+    if (this.prefStore) return;
+    if (this.initPromise !== null) {
+      await this.initPromise;
+      return;
+    }
+    this.initPromise = this.performInit(ctx);
+    try {
+      await this.initPromise;
+    } finally {
+      this.initPromise = null;
+    }
+  }
+
+  private async performInit(ctx: Context.UIAbilityContext): Promise<void> {
     try {
       this.prefStore = await preferences.getPreferences(ctx, Constants.PREF_STORE_NAME);
       await this.loadPreferencesInternal();
@@ -103,6 +118,12 @@ export class LocalStore {
       AppTheme.apply(this.cachedPrefs.themeMode);
     } catch (err) {
       hilog.error(0x0000, 'LocalStore', 'init error: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private async ensureStoreReady(): Promise<void> {
+    if (!this.prefStore && this.initPromise !== null) {
+      await this.initPromise;
     }
   }
 
@@ -289,6 +310,7 @@ export class LocalStore {
   }
 
   public async getRecentSearches(): Promise<string[]> {
+    await this.ensureStoreReady();
     if (!this.prefStore) return [];
     try {
       const jsonStr = await this.prefStore.get(Constants.KEY_SEARCH_HISTORY, '[]') as string;

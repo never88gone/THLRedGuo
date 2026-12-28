@@ -28,6 +28,7 @@ struct HongguoLikedVideo: Identifiable {
 
 struct HongguoSubscribeItem: Identifiable {
     let key: String
+    let seriesId: String
     let itemId: String
     let title: String
     let subtitle: String
@@ -37,31 +38,52 @@ struct HongguoSubscribeItem: Identifiable {
 
     var id: String { key }
 
+    var deleteIds: [String] {
+        var result: [String] = []
+        for candidate in [itemId, seriesId] where !candidate.isEmpty && !result.contains(candidate) {
+            result.append(candidate)
+        }
+        return result
+    }
+
     init?(row: [String: Any], isOnlineTab: Bool = false) {
-        let rawId = (row["itemId"] as? String ?? row["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawId.isEmpty else { return nil }
-        itemId = rawId
+        let parsedSeriesId = (row["id"] as? String ?? row["itemId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !parsedSeriesId.isEmpty else { return nil }
+        seriesId = parsedSeriesId
+        let parsedItemId = (row["itemId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        itemId = parsedItemId.isEmpty ? parsedSeriesId : parsedItemId
         let online = row["isOnline"] as? Bool ?? isOnlineTab
         isOnline = online
         subscribed = row["subscribed"] as? Bool ?? true
-        key = "\(online ? "on" : "pre"):\(rawId)"
+        key = "\(online ? "on" : "pre"):\(parsedSeriesId)"
         let rawTitle = (row["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         title = rawTitle.isEmpty ? "待上线短剧" : rawTitle
-        let sub = (row["subtitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        subtitle = sub
-        let status = (row["releaseStatus"] as? String ?? (online ? "finished" : "upcoming")).trimmingCharacters(in: .whitespacesAndNewlines)
         let date = (row["onlineDate"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let heat = (row["heat"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let epCount = (row["episodes"] as? NSNumber)?.intValue ?? 0
+        let rawSub = (row["subtitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rawSub.isEmpty {
+            subtitle = rawSub
+        } else if online && epCount > 0 {
+            subtitle = "已上线 · 全 \(epCount) 集"
+        } else if !date.isEmpty {
+            subtitle = date
+        } else if !heat.isEmpty {
+            subtitle = heat
+        } else {
+            subtitle = online ? "已上线" : "待上线"
+        }
+        let rawStatus = (row["releaseStatus"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let status = online ? (rawStatus.isEmpty ? "finished" : rawStatus) : (rawStatus.isEmpty ? "upcoming" : rawStatus)
         let desc = (row["description"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cover = (row["cover"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let epCount = (row["episodes"] as? NSNumber)?.intValue ?? 0
         let tags = row["tags"] as? [String] ?? []
         let rawContentType = (row["contentType"] as? NSNumber)?.intValue ?? 0
         let rawItemType = (row["itemType"] as? NSNumber)?.intValue ?? 0
         drama = Drama(
-            id: "hongguo:\(rawId)",
+            id: "hongguo:\(parsedSeriesId)",
             source: "hongguo",
-            sourceId: rawId,
+            sourceId: parsedSeriesId,
             title: title,
             description: desc,
             cover: cover,

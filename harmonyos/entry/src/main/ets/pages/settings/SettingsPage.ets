@@ -7,6 +7,7 @@ import { Constants } from '../../common/Constants';
 import { LocalStore } from '../../core/store/LocalStore';
 import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHelper';
 import { WebDavSyncService } from '../../core/sync/WebDavSyncService';
+import { getRuntimeVersionInfo } from '../../core/update/AppVersionInfo';
 import { AppUpdateService } from '../../core/update/AppUpdateService';
 import {
   PlaybackPreferences,
@@ -27,10 +28,13 @@ import { SettingsAboutSection } from './components/SettingsAboutSection';
 @Component
 export struct SettingsPage {
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('isIndexVisible') @Watch('onIndexVisibleChange') isIndexVisible: boolean = true;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
   @State webDavStatus: string = '尚未配置 · 支持跨端加密云同步';
+  @State appVersion: string = Constants.APP_VERSION;
+  @State appBuild: string = Constants.APP_BUILD_NUMBER;
 
   private prefsListener = (next: PlaybackPreferences) => {
     this.prefs = next;
@@ -57,6 +61,9 @@ export struct SettingsPage {
 
   private syncState(): void {
     this.prefs = LocalStore.getInstance().getPlaybackPreferences();
+    const verInfo = getRuntimeVersionInfo();
+    this.appVersion = verInfo.versionName;
+    this.appBuild = verInfo.buildNumber;
     const summary = StorageHelper.getSummary(LocalStore.getInstance().getContext());
     const usedTotal = summary.cacheBytes + summary.downloadsBytes;
     this.storageSubtitle = `已占用 ${formatStorageBytes(usedTotal)} · 机身可用 ${formatStorageBytes(summary.freeBytes)}`;
@@ -133,11 +140,20 @@ export struct SettingsPage {
             selectedSpeed: getSpeedLabel(this.prefs.speed),
             fillStyleLabel: getFillStyleLabel(this.prefs.fillStyle),
             danmakuEnabled: this.prefs.danmaku,
+            pictureInPicture: this.prefs.pictureInPicture,
+            isTvMode: this.effectiveLayoutMode === 'tv',
             onOpenPlaybackSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlaybackSettingsPage' });
             },
             onOpenFillStyleSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlayerFillSettingsPage' });
+            },
+            onTogglePictureInPicture: (isOn: boolean) => {
+              const next = LocalStore.getInstance().getPlaybackPreferences();
+              next.pictureInPicture = isOn;
+              next.sourceUpdatedAt = Date.now();
+              this.prefs = next;
+              LocalStore.getInstance().savePlaybackPreferences(next);
             }
           })
 
@@ -167,8 +183,8 @@ export struct SettingsPage {
           })
 
           SettingsAboutSection({
-            appVersion: Constants.APP_VERSION,
-            appBuild: Constants.APP_BUILD_NUMBER,
+            appVersion: this.appVersion,
+            appBuild: this.appBuild,
             onCheckUpdate: () => this.checkAppUpdate(),
             onShowReleaseNotes: () => router.pushUrl({ url: 'pages/about/ReleaseNotesPage' }),
             onShowAppIntro: () => router.pushUrl({ url: 'pages/about/AppIntroPage' }),

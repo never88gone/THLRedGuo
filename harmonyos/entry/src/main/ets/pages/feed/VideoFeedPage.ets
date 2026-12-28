@@ -54,6 +54,7 @@ export struct VideoFeedPage {
   private loadedDanmakuBuckets: Set<number> = new Set();
   private danmakuRetries: Map<number, number> = new Map();
   private feedPage: number = 1;
+  private feedFetchPromise: Promise<void> | null = null;
   private hideChromeTimer: number = -1;
   private prefsListener = (prefs: PlaybackPreferences) => {
     this.danmakuEnabled = prefs.danmaku;
@@ -73,7 +74,9 @@ export struct VideoFeedPage {
     this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
     LocalStore.getInstance().addPreferencesListener(this.prefsListener);
     this.initPlayer();
-    this.loadFeed();
+    if (this.activeMainTab === 1) {
+      this.loadFeed();
+    }
   }
 
   aboutToDisappear(): void {
@@ -85,6 +88,9 @@ export struct VideoFeedPage {
   onTabActiveChange(): void {
     if (this.activeMainTab === 1) {
       this.chromeVisible = true;
+      if (this.feedItems.length === 0 && !this.feedFetchPromise) {
+        this.loadFeed();
+      }
       this.scheduleHideChrome();
     }
     this.syncPlaybackActive();
@@ -191,6 +197,19 @@ export struct VideoFeedPage {
   }
 
   async loadFeed(): Promise<void> {
+    if (this.feedFetchPromise) {
+      await this.feedFetchPromise;
+      return;
+    }
+    this.feedFetchPromise = this.performLoadFeed();
+    try {
+      await this.feedFetchPromise;
+    } finally {
+      this.feedFetchPromise = null;
+    }
+  }
+
+  private async performLoadFeed(): Promise<void> {
     this.isLoading = true;
     this.feedPage = 1;
     try {
@@ -400,6 +419,31 @@ export struct VideoFeedPage {
           TanghuluLoadingView({ label: '正在加载精选短剧视频...' })
         }
         .justifyContent(FlexAlign.Center)
+      } else if (this.feedItems.length === 0) {
+        Column({ space: 12 }) {
+          Text('暂时无法加载推荐视频')
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppColors.textPrimary)
+          Text('请检查网络连接或数据源状态后重试')
+            .fontSize(12.5)
+            .fontColor(AppColors.textSecondary)
+          Button('重新加载')
+            .fontSize(13)
+            .fontColor(AppColors.white)
+            .backgroundColor(AppColors.hongguoRed)
+            .borderRadius(18)
+            .height(36)
+            .padding({ left: 22, right: 22 })
+            .margin({ top: 4 })
+            .onClick(() => {
+              this.loadFeed();
+            })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(AppColors.bgDark)
       } else {
         Swiper(this.swiperController) {
           ForEach(this.feedItems, (drama: DramaItem, index: number) => {
@@ -435,7 +479,8 @@ export struct VideoFeedPage {
                     items: this.danmakuItems,
                     danmakuOpacity: this.danmakuOpacity,
                     danmakuFontSize: this.danmakuFontSize,
-                    danmakuAreaRatio: this.danmakuAreaRatio
+                    danmakuAreaRatio: this.danmakuAreaRatio,
+                    topInsetVp: 38
                   })
                 }
                 .width('100%')

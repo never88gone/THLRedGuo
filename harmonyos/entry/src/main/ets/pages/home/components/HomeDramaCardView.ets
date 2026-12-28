@@ -44,7 +44,7 @@ export struct HomeDramaCardView {
       .aspectRatio(0.72)
 
       Text(this.drama.title)
-        .fontSize(13)
+        .fontSize(12.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(AppColors.textPrimary)
         .maxLines(1)
