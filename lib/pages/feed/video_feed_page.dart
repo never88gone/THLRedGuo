@@ -436,171 +436,175 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                 opacity: _chromeVisible ? 1.0 : 0.0,
                                 duration: const Duration(milliseconds: 220),
                                 curve: Curves.easeOutCubic,
-                                child: IgnorePointer(
-                                  ignoring: !_chromeVisible,
-                                  child: Padding(
-                                    padding: isLandscapeWide
-                                        ? const EdgeInsets.fromLTRB(
-                                            28,
-                                            14,
-                                            28,
-                                            0,
-                                          )
-                                        : const EdgeInsets.fromLTRB(
-                                            16,
-                                            4,
-                                            8,
-                                            0,
-                                          ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              '推荐',
-                                              style: TextStyle(
-                                                color: AppColors.white,
-                                                fontSize: isLandscapeWide
-                                                    ? 23
-                                                    : 21,
-                                                fontWeight: FontWeight.bold,
-                                                shadows: const [
-                                                  Shadow(
-                                                    color: AppColors.black,
-                                                    blurRadius: 6,
-                                                  ),
-                                                ],
-                                              ),
+                                child: ExcludeFocus(
+                                  excluding: !_chromeVisible,
+                                  child: IgnorePointer(
+                                    ignoring: !_chromeVisible,
+                                    child: Padding(
+                                      padding: isLandscapeWide
+                                          ? const EdgeInsets.fromLTRB(
+                                              28,
+                                              14,
+                                              28,
+                                              0,
+                                            )
+                                          : const EdgeInsets.fromLTRB(
+                                              16,
+                                              4,
+                                              8,
+                                              0,
                                             ),
-                                            const SizedBox(width: 12),
-                                            if (isLandscapeWide)
-                                              Expanded(
-                                                child: Align(
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  child: DecoratedBox(
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          AppColors.blackWithAlpha(
-                                                            0.38,
-                                                          ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            999,
-                                                          ),
-                                                      border: Border.all(
-                                                        color:
-                                                            AppColors.white12,
-                                                        width: 0.7,
-                                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Text(
+                                                '推荐',
+                                                style: TextStyle(
+                                                  color: AppColors.white,
+                                                  fontSize: isLandscapeWide
+                                                      ? 23
+                                                      : 21,
+                                                  fontWeight: FontWeight.bold,
+                                                  shadows: const [
+                                                    Shadow(
+                                                      color: AppColors.black,
+                                                      blurRadius: 6,
                                                     ),
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 4,
-                                                          ),
-                                                      child: Text(
-                                                        headerLabel,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              if (isLandscapeWide)
+                                                Expanded(
+                                                  child: Align(
+                                                    alignment:
+                                                        Alignment.centerLeft,
+                                                    heightFactor: 1.0,
+                                                    child: DecoratedBox(
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            AppColors.blackWithAlpha(
+                                                              0.38,
+                                                            ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              999,
+                                                            ),
+                                                        border: Border.all(
                                                           color:
-                                                              AppColors.white80,
-                                                          fontSize: 12,
+                                                              AppColors.white12,
+                                                          width: 0.7,
+                                                        ),
+                                                      ),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 10,
+                                                              vertical: 4,
+                                                            ),
+                                                        child: Text(
+                                                          headerLabel,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                                color: AppColors
+                                                                    .white80,
+                                                                fontSize: 12,
+                                                              ),
                                                         ),
                                                       ),
                                                     ),
                                                   ),
-                                                ),
-                                              )
-                                            else
-                                              Expanded(
-                                                child: Text(
-                                                  headerLabel,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    color: AppColors.white70,
-                                                    fontSize: 12,
-                                                  ),
-                                                ),
-                                              ),
-                                            if (isLandscapeWide) ...[
-                                              const SizedBox(width: 16),
-                                              DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      AppColors.blackWithAlpha(
-                                                        0.45,
-                                                      ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
-                                                      ),
-                                                  border: Border.all(
-                                                    color: AppColors.white12,
-                                                    width: 0.8,
-                                                  ),
-                                                ),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 4,
-                                                        vertical: 2,
-                                                      ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: navActions,
-                                                  ),
-                                                ),
-                                              ),
-                                            ] else
-                                              ...navActions,
-                                          ],
-                                        ),
-                                        if (feed.loadingMore)
-                                          const LinearProgressIndicator(
-                                            minHeight: 2,
-                                          ),
-                                        if (feed.moreError != null)
-                                          Material(
-                                            color: AppColors.feedOverlayDark,
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                const SizedBox(width: 10),
-                                                const Expanded(
+                                                )
+                                              else
+                                                Expanded(
                                                   child: Text(
-                                                    '更多推荐暂时加载失败',
-                                                    style: TextStyle(
+                                                    headerLabel,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: AppColors.white70,
                                                       fontSize: 12,
                                                     ),
                                                   ),
                                                 ),
-                                                TextButton(
-                                                  key: const ValueKey(
-                                                    'feed-retry-more',
+                                              if (isLandscapeWide) ...[
+                                                const SizedBox(width: 16),
+                                                DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        AppColors.blackWithAlpha(
+                                                          0.45,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: AppColors.white12,
+                                                      width: 0.8,
+                                                    ),
                                                   ),
-                                                  onPressed: () => unawaited(
-                                                    feed.retryMore(),
-                                                  ),
-                                                  child: Text(
-                                                    feed.restartRequired
-                                                        ? '刷新'
-                                                        : '重试',
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 4,
+                                                          vertical: 2,
+                                                        ),
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: navActions,
+                                                    ),
                                                   ),
                                                 ),
-                                              ],
-                                            ),
+                                              ] else
+                                                ...navActions,
+                                            ],
                                           ),
-                                      ],
+                                          if (feed.loadingMore)
+                                            const LinearProgressIndicator(
+                                              minHeight: 2,
+                                            ),
+                                          if (feed.moreError != null)
+                                            Material(
+                                              color: AppColors.feedOverlayDark,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: Row(
+                                                children: [
+                                                  const SizedBox(width: 10),
+                                                  const Expanded(
+                                                    child: Text(
+                                                      '更多推荐暂时加载失败',
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  TextButton(
+                                                    key: const ValueKey(
+                                                      'feed-retry-more',
+                                                    ),
+                                                    onPressed: () => unawaited(
+                                                      feed.retryMore(),
+                                                    ),
+                                                    child: Text(
+                                                      feed.restartRequired
+                                                          ? '刷新'
+                                                          : '重试',
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),

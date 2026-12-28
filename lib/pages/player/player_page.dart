@@ -3919,7 +3919,9 @@ class PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _buildPlayer(BuildContext context) {
-    if (widget.feed) return _videoPane(context);
+    if (widget.feed) {
+      return ExcludeFocus(excluding: !_feedActive, child: _videoPane(context));
+    }
     final theme = Theme.of(context);
     final title = _detail.drama.title;
     final fullscreen = _showFullscreen;
@@ -4234,6 +4236,8 @@ class PlayerScreenState extends State<PlayerScreen>
             onDetail: widget.onOpenDetail ?? () {},
             onDanmaku: () => unawaited(_toggleDanmaku()),
             onSettings: () => unawaited(_openPanel(PlayerMenuSection.settings)),
+            feedActive: _feedActive,
+            television: _television,
           ),
         );
       },
