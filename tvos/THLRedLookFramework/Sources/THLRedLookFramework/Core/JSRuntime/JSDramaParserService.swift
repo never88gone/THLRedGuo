@@ -180,6 +180,7 @@ final class JSDramaParserService {
                 let errMsg = evaluated?["error"] as? String ?? "JS 执行无响应或超时"
                 let rawCat = evaluated?["category"] as? String ?? ""
                 let rawCode = evaluated?["code"] as? String ?? ""
+                let isLoggedIn = ctx.evaluateScript("globalThis.__hongguoAccountActive === true")?.toBool() == true
                 let errCat: DiagnosticCategory
                 if rawCode.hasPrefix("LOCAL_PROFILE_") {
                     errCat = .configuration
@@ -191,8 +192,10 @@ final class JSDramaParserService {
                     errCat = .invalidResponse
                 } else if rawCode == "SEARCH_REJECTED" || rawCode == "BUSINESS_REJECTED" || rawCode == "GUEST_REGISTRATION_FAILED" || errMsg.contains("官方搜索") || errMsg.contains("官方会话") {
                     errCat = .businessRejected
-                    if persistentDeviceSession { deviceDefaults.set("", forKey: "thl_tv_hongguo_device_session") }
-                    ctx.evaluateScript("delete globalThis.__hongguoCachedDevice; if (typeof Ae !== 'undefined') Ae = null;")
+                    if !isLoggedIn {
+                        if persistentDeviceSession { deviceDefaults.set("", forKey: "thl_tv_hongguo_device_session") }
+                        ctx.evaluateScript("delete globalThis.__hongguoCachedDevice; if (typeof Ae !== 'undefined') Ae = null;")
+                    }
                 } else {
                     errCat = .jsError
                 }
@@ -200,7 +203,7 @@ final class JSDramaParserService {
                 let advice = SourceDiagnostics.advice(SourceDiagnosticEntry(context: diagnosticContext, stage: "搜索执行", errorCode: rawCode, category: errCat, errorDetail: errDetail))
                 let trace = httpTrace.snapshot
                 let hasCached = persistentDeviceSession && !(deviceDefaults.string(forKey: "thl_tv_hongguo_device_session") ?? "").isEmpty
-                let sessionStatus = hasCached ? "使用本地缓存设备凭据" : "全新游客会话"
+                let sessionStatus = isLoggedIn ? "已登录红果账号会话" : (hasCached ? "使用本地缓存设备凭据" : "全新游客会话")
                 diagnostics.add(SourceDiagnosticEntry(
                     context: diagnosticContext, stage: "搜索执行", host: URL(string: trace.url)?.host ?? "reading.snssdk.com",
                     url: trace.url, method: trace.method, logId: trace.logId, status: trace.status,

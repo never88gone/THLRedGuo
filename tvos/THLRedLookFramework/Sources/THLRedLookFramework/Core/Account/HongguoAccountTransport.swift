@@ -3,8 +3,13 @@ import Foundation
 // MARK: - 红果官方账号接口网络传输与 RPC 调度服务类
 
 final class HongguoAccountTransport: @unchecked Sendable {
+    private let bridge: NativeBridge
     private var transport: URLSession?
     private var lastTrace = ""
+
+    init(bridge: NativeBridge = .shared) {
+        self.bridge = bridge
+    }
 
     func setTransport(_ session: URLSession?) {
         self.transport = session
@@ -65,12 +70,15 @@ final class HongguoAccountTransport: @unchecked Sendable {
         try check(owner: owner, attempt: attempt)
         let vault = HongguoAccountVault.shared
         let revision = vault.snapshot.revision
-        let command = try await NativeBridge.shared.accountRequest(action, payload: payload)
+        let command = try await bridge.accountRequest(action, payload: payload)
         guard !existing || vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
         guard let value = command["url"] as? String, let url = URL(string: value) else { throw HongguoAccountError.invalid }
         var detectedDevice: [String: String]?
         if action == "profile", let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
-            detectedDevice = Dictionary(uniqueKeysWithValues: query.filter { ["iid", "device_id", "cdid"].contains($0.name) && $0.value != nil }.map { ($0.name, $0.value!) })
+            detectedDevice = Dictionary(
+                query.filter { ["iid", "device_id", "cdid"].contains($0.name) && $0.value != nil }.map { ($0.name, $0.value!) },
+                uniquingKeysWith: { _, last in last }
+            )
         }
         let (body, newCookies) = try await request(
             url,
@@ -88,7 +96,7 @@ final class HongguoAccountTransport: @unchecked Sendable {
         guard !existing || vault.snapshot.revision == revision else { throw HongguoAccountError.cancelled }
         let result: [String: Any]
         do {
-            result = try await NativeBridge.shared.accountParse(action, body: body)
+            result = try await bridge.accountParse(action, body: body)
         } catch {
             NSLog("[Account] parse failed for action=%@ error=%@ bodyPreview=%@", action, String(describing: error), String(body.prefix(300)))
             trace(phase: action, error: error, existing: existing, account: account, cookies: cookies)

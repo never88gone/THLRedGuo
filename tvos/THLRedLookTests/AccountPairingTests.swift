@@ -54,7 +54,7 @@ final class AccountPairingTests: XCTestCase {
         defaults.set("{\"iid\":\"7345678901234567200\",\"device_id\":\"7345678901234567100\",\"cdid\":\"synthetic-device\"}", forKey: "thl_tv_hongguo_device_session")
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [WritebackBlockedProtocol.self]
-        let bridge = NativeBridge(httpSession: URLSession(configuration: config), deviceDefaults: defaults)
+        let bridge = NativeBridge(httpSession: URLSession(configuration: config), deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
         let id = "7688558312157088793"
         let follow = try await bridge.accountRequest("favoriteUpdate", payload: ["id": id, "follow": "1"])
         XCTAssertEqual(follow["method"] as? String, "POST")
@@ -227,6 +227,138 @@ final class AccountPairingTests: XCTestCase {
 
         let untrustedCookie = HongguoCookie(name: "sessionid", value: "evil", domain: "untrusted.com", path: "/", expires: nil)
         XCTAssertFalse(untrustedCookie.valid)
+    }
+
+    func testSavedGuestSessionValidDeviceAndLoginCompletionRetriesCleanDevice() async throws {
+        XCTAssertTrue(SavedGuestSession.validDevice(["device_id": "7345678901234567100", "iid": "7345678901234567200"]))
+        XCTAssertFalse(SavedGuestSession.validDevice(nil))
+        XCTAssertFalse(SavedGuestSession.validDevice(["device_id": "7345678901234567100"]))
+        XCTAssertFalse(SavedGuestSession.validDevice(["device_id": "bad", "iid": "7345678901234567200"]))
+
+        let serviceName = "THLRedLook.hongguo.account.test.\(UUID().uuidString)"
+        let vault = HongguoAccountVault(service: serviceName)
+        defer { try? vault.logout() }
+
+        let defaultsSuite = "THLAccountLoginTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuite))
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+        defaults.set(#"{"device_id":"7335678901234567100","iid":"7335678901234567200","cdid":"stale-guest"}"#, forKey: "thl_tv_hongguo_device_session")
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        LoginCompletionFixtureProtocol.configure(failAllProfiles: false)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LoginCompletionFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, diagnostics: SourceDiagnostics(), deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let transport = HongguoAccountTransport(bridge: bridge)
+        transport.setTransport(session)
+        let resetLock = NSLock()
+        var resetCount = 0
+        let loginService = HongguoAccountLoginService(
+            transportService: transport,
+            vault: vault,
+            resetOfficialAccountContext: {
+                resetLock.withLock { resetCount += 1 }
+                await bridge.resetOfficialAccountContext(freshDevice: true)
+            }
+        )
+        let sessionCookies = [
+            HongguoCookie(name: "sessionid", value: "synthetic-login-session", domain: ".snssdk.com", path: "/", expires: .distantFuture)
+        ]
+
+        let saved = try await loginService.completeLoginSession(
+            owner: 1,
+            attempt: 1,
+            revision: vault.snapshot.revision,
+            initialCookies: sessionCookies
+        )
+        XCTAssertEqual(resetLock.withLock { resetCount }, 1)
+        XCTAssertEqual(saved.id, "9001")
+        XCTAssertEqual(saved.nickname, "红果测试账号")
+        XCTAssertEqual(saved.device?["device_id"], "7355678901234567100")
+        XCTAssertTrue(SavedGuestSession.validDevice(saved.device))
+        XCTAssertEqual(vault.snapshot.record?.device?["device_id"], "7355678901234567100")
+
+        let failVault = HongguoAccountVault(service: serviceName + ".fail")
+        defer { try? failVault.logout() }
+        LoginCompletionFixtureProtocol.configure(failAllProfiles: true)
+        let failSession = URLSession(configuration: config)
+        defer { failSession.invalidateAndCancel() }
+        let failBridge = NativeBridge(baseDirectory: root.appendingPathComponent("fail"), httpSession: failSession, diagnostics: SourceDiagnostics(), deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let failTransport = HongguoAccountTransport(bridge: failBridge)
+        failTransport.setTransport(failSession)
+        let failService = HongguoAccountLoginService(
+            transportService: failTransport,
+            vault: failVault,
+            resetOfficialAccountContext: {
+                await failBridge.resetOfficialAccountContext(freshDevice: true)
+            }
+        )
+        do {
+            _ = try await failService.completeLoginSession(
+                owner: 2,
+                attempt: 2,
+                revision: failVault.snapshot.revision,
+                initialCookies: sessionCookies
+            )
+            XCTFail("Failed profile lookup must not store device-less account record")
+        } catch {}
+        XCTAssertNil(failVault.snapshot.record)
+    }
+}
+
+private final class LoginCompletionFixtureProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var failAllProfiles = false
+    private static var profileAttempts = 0
+    private static var registrations = 0
+
+    static func configure(failAllProfiles: Bool) {
+        lock.withLock {
+            self.failAllProfiles = failAllProfiles
+            self.profileAttempts = 0
+            self.registrations = 0
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let url = request.url!
+        let bytes: Data
+        let status: Int
+        if url.path.contains("device_register") {
+            let count = Self.lock.withLock { Self.registrations += 1; return Self.registrations }
+            status = 200
+            let prefix = count == 1 ? "735" : "736"
+            bytes = Data("{\"device_id_str\":\"\(prefix)5678901234567100\",\"install_id_str\":\"\(prefix)5678901234567200\"}".utf8)
+        } else if url.path.contains("/passport/account/info/v2") {
+            status = 200
+            bytes = Data(#"{"message":"success","data":{"user_id_str":"9001","name":"网页昵称"}}"#.utf8)
+        } else if url.path.contains("/reading/") || url.path.contains("/novel/") {
+            let (failAll, attempt) = Self.lock.withLock {
+                Self.profileAttempts += 1
+                return (Self.failAllProfiles, Self.profileAttempts)
+            }
+            if failAll || attempt == 1 {
+                status = 403
+                bytes = Data()
+            } else {
+                status = 200
+                bytes = Data(#"{"code":0,"data":{"user_info":{"user_id":"9001","user_name":"红果测试账号","avatar_url":""}}}"#.utf8)
+            }
+        } else {
+            status = 404
+            bytes = Data()
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: bytes)
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

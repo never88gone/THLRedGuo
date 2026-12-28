@@ -6,6 +6,7 @@ import Foundation
 final class HongguoAccountLoginService {
     private let transportService: HongguoAccountTransport
     private let vault: HongguoAccountVault
+    private let resetOfficialAccountContext: @Sendable () async -> Void
 
     private var loginTask: Task<Void, Never>?
     private var phoneIdentity = ""
@@ -17,9 +18,16 @@ final class HongguoAccountLoginService {
     private var cookies: [HongguoCookie] = []
     private var profileDevice: [String: String]?
 
-    init(transportService: HongguoAccountTransport, vault: HongguoAccountVault = .shared) {
+    init(
+        transportService: HongguoAccountTransport,
+        vault: HongguoAccountVault = .shared,
+        resetOfficialAccountContext: @escaping @Sendable () async -> Void = {
+            await NativeBridge.shared.resetOfficialAccountContext(freshDevice: true)
+        }
+    ) {
         self.transportService = transportService
         self.vault = vault
+        self.resetOfficialAccountContext = resetOfficialAccountContext
     }
 
     func cancel(onReset: () -> Void) {
@@ -137,36 +145,7 @@ final class HongguoAccountLoginService {
                         }
                         let sessionReady = HongguoAccountRecord(id: "", nickname: "", cookies: cookies).hasSession
                         if sessionReady {
-                            onUpdate(nil, 0, true, "手机已确认，正在校验红果账号")
-                            var webProfile: [String: Any]?
-                            if let webCall = try? await transportService.call("webInfo", owner: owner, attempt: attempt, account: nil, cookies: cookies) {
-                                if let webCookies = webCall.updatedCookies {
-                                    self.cookies = webCookies
-                                }
-                                webProfile = webCall.result
-                            }
-                            let profileCall = try? await transportService.call("profile", owner: owner, attempt: attempt, account: nil, cookies: cookies)
-                            if let profCookies = profileCall?.updatedCookies { self.cookies = profCookies }
-                            let profile = profileCall?.result ?? webProfile ?? [:]
-                            let dev = profileCall?.profileDevice ?? profileDevice
-                            try transportService.check(owner: owner, attempt: attempt)
-                            let profileId = Self.resolveProfileId(profile: profile, webProfile: webProfile, cookies: cookies)
-                            guard !profileId.isEmpty else { throw HongguoAccountError.invalid }
-                            let resolvedNickname = Self.resolveNickname(profile: profile, webProfile: webProfile)
-                            let record = HongguoAccountRecord(
-                                id: profileId,
-                                nickname: resolvedNickname,
-                                cookies: cookies,
-                                device: dev,
-                                avatar: profile["avatar"] as? String ?? profile["avatar_url"] as? String ?? webProfile?["avatar"] as? String
-                            )
-                            try vault.save(record, expectedRevision: revision)
-                            releaseLoginResources()
-                            transportService.trace(phase: "saved", existing: true, account: record, cookies: cookies)
-                            token = ""
-                            cookies = []
-                            onSuccess(record)
-                            return
+                            break
                         } else if isConfirmed {
                             onUpdate(value, remaining, true, "手机已确认，正在同步登录会话...")
                         }
@@ -183,6 +162,12 @@ final class HongguoAccountLoginService {
                         }
                         if failures >= 8 { throw error }
                     }
+                }
+                if HongguoAccountRecord(id: "", nickname: "", cookies: cookies).hasSession {
+                    onUpdate(nil, 0, true, "手机已确认，正在校验红果账号")
+                    let record = try await completeLoginSession(owner: owner, attempt: attempt, revision: revision)
+                    onSuccess(record)
+                    return
                 }
                 if isConfirmed {
                     throw HongguoAccountError.invalid
@@ -245,34 +230,69 @@ final class HongguoAccountLoginService {
             if let smsCookies { cookies = smsCookies }
             try transportService.check(owner: owner, attempt: attempt)
             guard HongguoAccountRecord(id: "", nickname: "", cookies: cookies).hasSession else { throw HongguoAccountError.invalid }
-            var webProfile: [String: Any]?
-            if let webCall = try? await transportService.call("webInfo", owner: owner, attempt: attempt, account: nil, cookies: cookies) {
-                if let webCookies = webCall.updatedCookies { cookies = webCookies }
-                webProfile = webCall.result
-            }
-            let profileCall = try? await transportService.call("profile", owner: owner, attempt: attempt, account: nil, cookies: cookies)
-            if let profCookies = profileCall?.updatedCookies { cookies = profCookies }
-            let profile = profileCall?.result ?? webProfile ?? [:]
-            let dev = profileCall?.profileDevice ?? profileDevice
-            try transportService.check(owner: owner, attempt: attempt)
-            let profileId = Self.resolveProfileId(profile: profile, webProfile: webProfile, cookies: cookies)
-            guard !profileId.isEmpty else { throw HongguoAccountError.invalid }
-            let resolvedNickname = Self.resolveNickname(profile: profile, webProfile: webProfile)
-            let record = HongguoAccountRecord(
-                id: profileId,
-                nickname: resolvedNickname,
-                cookies: cookies,
-                device: dev,
-                avatar: profile["avatar"] as? String ?? profile["avatar_url"] as? String ?? webProfile?["avatar"] as? String
-            )
-            try vault.save(record, expectedRevision: revision)
-            releaseLoginResources()
-            transportService.trace(phase: "saved", existing: true, account: record, cookies: cookies)
-            return record
+            return try await completeLoginSession(owner: owner, attempt: attempt, revision: revision)
         } catch {
             transportService.trace(phase: stage, error: error, account: nil, cookies: cookies)
             throw error
         }
+    }
+
+    func completeLoginSession(
+        owner: Int,
+        attempt: Int,
+        revision: UInt64,
+        initialCookies: [HongguoCookie]? = nil
+    ) async throws -> HongguoAccountRecord {
+        if let initialCookies {
+            self.cookies = initialCookies
+        }
+        var webProfile: [String: Any]?
+        if let webCall = try? await transportService.call("webInfo", owner: owner, attempt: attempt, account: nil, cookies: cookies) {
+            if let webCookies = webCall.updatedCookies { cookies = webCookies }
+            webProfile = webCall.result
+        }
+        let profileCall: (result: [String: Any], profileDevice: [String: String]?, updatedCookies: [HongguoCookie]?)
+        do {
+            let firstCall = try await transportService.call("profile", owner: owner, attempt: attempt, account: nil, cookies: cookies)
+            if let profCookies = firstCall.updatedCookies { cookies = profCookies }
+            if SavedGuestSession.validDevice(firstCall.profileDevice ?? profileDevice) {
+                profileCall = firstCall
+            } else {
+                try transportService.check(owner: owner, attempt: attempt)
+                await resetOfficialAccountContext()
+                let retryCall = try await transportService.call("profile", owner: owner, attempt: attempt, account: nil, cookies: cookies)
+                if let retryCookies = retryCall.updatedCookies { cookies = retryCookies }
+                profileCall = retryCall
+            }
+        } catch {
+            try transportService.check(owner: owner, attempt: attempt)
+            if let issue = error as? HongguoAccountError, issue == .cancelled || issue == .expired || issue == .challenge {
+                throw issue
+            }
+            await resetOfficialAccountContext()
+            let retryCall = try await transportService.call("profile", owner: owner, attempt: attempt, account: nil, cookies: cookies)
+            if let retryCookies = retryCall.updatedCookies { cookies = retryCookies }
+            profileCall = retryCall
+        }
+        try transportService.check(owner: owner, attempt: attempt)
+        let profile = profileCall.result
+        guard let dev = [profileCall.profileDevice, profileDevice].compactMap({ $0 }).first(where: { SavedGuestSession.validDevice($0) }) else {
+            throw HongguoAccountError.invalid
+        }
+        let profileId = Self.resolveProfileId(profile: profile, webProfile: webProfile, cookies: cookies)
+        guard !profileId.isEmpty else { throw HongguoAccountError.invalid }
+        let resolvedNickname = Self.resolveNickname(profile: profile, webProfile: webProfile)
+        let record = HongguoAccountRecord(
+            id: profileId,
+            nickname: resolvedNickname,
+            cookies: cookies,
+            device: dev,
+            avatar: profile["avatar"] as? String ?? profile["avatar_url"] as? String ?? webProfile?["avatar"] as? String
+        )
+        try vault.save(record, expectedRevision: revision)
+        releaseLoginResources()
+        transportService.trace(phase: "saved", existing: true, account: record, cookies: record.cookies)
+        return record
     }
 
     func prepareTransferred(_ candidate: HongguoAccountRecord, expectedRevision: UInt64, attempt: Int, isCurrent: () -> Bool) async throws -> HongguoVerifiedTransfer {

@@ -101,7 +101,8 @@ final class JSPolyfillService {
         context: JSContext,
         sourceId: String,
         script: String,
-        httpTrace: HttpTraceHolder
+        httpTrace: HttpTraceHolder,
+        useCachedDevice: Bool = true
     ) {
         let entropy = (0..<64).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
         context.evaluateScript("globalThis.__hongguoEntropy = '\(entropy)';")
@@ -145,22 +146,15 @@ final class JSPolyfillService {
 
         let account = accountSnapshot().record
         let isLoggedIn = trustedAccountSource && account?.hasSession == true
-        let accountDevice = (isLoggedIn ? account?.device : nil).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.map { String(decoding: $0, as: UTF8.self) }
-        if let accountDevice, SavedGuestSession.valid(accountDevice) {
-            context.evaluateScript("""
-            try {
-                var raw = \(accountDevice.debugDescription);
-                globalThis.__hongguoCachedDevice = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            } catch(_) {}
-            """)
-        } else if persistentDeviceSession,
+        if isLoggedIn {
+            applyCachedDevice(account?.device, to: context)
+        } else if useCachedDevice,
+                  persistentDeviceSession,
                   let cachedDevice = defaults.string(forKey: "thl_tv_hongguo_device_session"),
                   SavedGuestSession.valid(cachedDevice) {
-            if !isLoggedIn {
-                let savedCreated = defaults.double(forKey: "thl_tv_hongguo_guest_created_at")
-                let validCreated = (savedCreated > 0 && savedCreated <= 4_102_444_800) ? savedCreated : 0
-                httpTrace.recordGuest(json: cachedDevice, createdAt: validCreated)
-            }
+            let savedCreated = defaults.double(forKey: "thl_tv_hongguo_guest_created_at")
+            let validCreated = (savedCreated > 0 && savedCreated <= 4_102_444_800) ? savedCreated : 0
+            httpTrace.recordGuest(json: cachedDevice, createdAt: validCreated)
             context.evaluateScript("""
             try {
                 var raw = \(cachedDevice.debugDescription);
@@ -271,6 +265,10 @@ final class JSPolyfillService {
             if accountChanged {
                 return ["status": 0, "headers": [:], "body": "", "error": "CANCELLED"]
             }
+            if isModel,
+               let resolvedDevice = Self.extractValidPlaybackDevice(from: url, responseStatus: response.status, bodyBytes: response.bodyBytes, body: response.body) {
+                httpTrace.recordResolvedModelDevice(resolvedDevice)
+            }
 
             var tabsDesc = ""
             var snippet = ""
@@ -360,6 +358,43 @@ final class JSPolyfillService {
         httpTrace.recordGuest(json: latest, createdAt: created)
         diagnostics.add(SourceDiagnosticEntry(context: diagnosticContext, stage: "游客会话同步", sessionStatus: "请求前载入其他运行环境更新的游客会话，保留搜索和详情缓存"))
         return true
+    }
+
+    func applyCachedDevice(_ device: [String: String]?, to context: JSContext) {
+        if SavedGuestSession.validDevice(device),
+           let device,
+           let jsonData = try? JSONSerialization.data(withJSONObject: device) {
+            let json = String(decoding: jsonData, as: UTF8.self)
+            context.evaluateScript("""
+            try {
+                var raw = \(json.debugDescription);
+                globalThis.__hongguoCachedDevice = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            } catch(_) {}
+            """)
+        } else {
+            context.evaluateScript("delete globalThis.__hongguoCachedDevice; if (typeof Ae !== 'undefined') Ae = null;")
+        }
+    }
+
+    func currentDeviceId(in context: JSContext) -> String {
+        let value = context.evaluateScript("String(globalThis.__hongguoCachedDevice?.device_id || '')")?.toString() ?? ""
+        return value == "undefined" || value == "null" ? "" : value
+    }
+
+    private static func extractValidPlaybackDevice(from url: URL, responseStatus: Int, bodyBytes: Int, body: String) -> [String: String]? {
+        guard responseStatus == 200, bodyBytes > 0 else { return nil }
+        if let data = body.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let bizCode = (json["code"] as? NSNumber)?.intValue ?? (json["Code"] as? NSNumber)?.intValue,
+           bizCode != 0 {
+            return nil
+        }
+        guard let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        let device = Dictionary(
+            query.filter { ["iid", "device_id", "cdid"].contains($0.name) && !($0.value ?? "").isEmpty }.map { ($0.name, $0.value!) },
+            uniquingKeysWith: { _, last in last }
+        )
+        return SavedGuestSession.validDevice(device) ? device : nil
     }
 
     static func isTrustedHongguoSource(sourceId: String, script: String) -> Bool {

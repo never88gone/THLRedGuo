@@ -120,20 +120,23 @@ final class HongguoAccountModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            let (profile, _, _) = try await transportService.call("profile", owner: owner, attempt: attempt, existing: true, account: account, cookies: [])
+            let (profile, detectedDevice, _) = try await transportService.call("profile", owner: owner, attempt: attempt, existing: true, account: account, cookies: [])
             try transportService.check(owner: owner, attempt: attempt)
             guard let resolvedId = profile["id"] as? String, !resolvedId.isEmpty else { throw HongguoAccountError.invalid }
             if let current = account {
                 let resolvedName = (profile["nickname"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? current.nickname
                 let resolvedAvatar = (profile["avatar"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? current.avatar
+                let resolvedDevice = SavedGuestSession.validDevice(current.device)
+                    ? current.device
+                    : (SavedGuestSession.validDevice(detectedDevice) ? detectedDevice : current.device)
                 let updated = HongguoAccountRecord(
                     id: resolvedId,
                     nickname: resolvedName,
                     cookies: current.cookies,
-                    device: current.device,
+                    device: resolvedDevice,
                     avatar: resolvedAvatar
                 )
-                if updated.id != current.id || updated.nickname != current.nickname || updated.avatar != current.avatar {
+                if updated.id != current.id || updated.nickname != current.nickname || updated.avatar != current.avatar || updated.device != current.device {
                     try? vault.save(updated, expectedRevision: revision)
                 }
                 account = updated

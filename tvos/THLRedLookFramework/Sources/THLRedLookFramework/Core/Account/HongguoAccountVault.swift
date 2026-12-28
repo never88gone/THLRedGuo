@@ -6,10 +6,11 @@ final class HongguoAccountVault: @unchecked Sendable {
     private let lock = NSLock()
     private var value: HongguoAccountRecord?
     private var generation: UInt64 = 0
-    private let service = "THLRedLook.hongguo.account"
+    private let service: String
     static let credentialNames: Set<String> = ["sessionid", "sessionid_ss", "sid_guard", "sid_tt", "uid_tt", "uid_tt_ss", "sid_ucp_v1", "ssid_ucp_v1", "passport_auth_status", "passport_auth_status_ss"]
 
-    init() {
+    init(service: String = "THLRedLook.hongguo.account") {
+        self.service = service
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -65,6 +66,7 @@ final class HongguoAccountVault: @unchecked Sendable {
         try lock.withLock {
             value = nil
             generation += 1
+            HongguoAccountPlaybackDeviceCache.shared.clearAll()
             let status = SecItemDelete([
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
