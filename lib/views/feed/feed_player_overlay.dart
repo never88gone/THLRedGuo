@@ -514,6 +514,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           constraints.maxWidth > constraints.maxHeight;
       final compact = constraints.maxHeight < 480;
       final narrowWide = isLandscapeWide && constraints.maxWidth < 940;
+      final useHorizontalActions = isLandscapeWide || compact;
+      final compactAction = compact || narrowWide;
       final effectiveAnchor = widget.anchorName.isNotEmpty
           ? widget.anchorName
           : '精选短剧';
@@ -526,8 +528,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
             widget.onLike!,
             color: widget.isLiked ? AppColors.hongguoRed : AppColors.white,
             subText: widget.likeCount > 0 ? '${widget.likeCount}' : '点赞',
-            horizontal: isLandscapeWide,
-            compact: narrowWide,
+            horizontal: useHorizontalActions,
+            compact: compactAction,
           )
         else if (widget.onSocial != null)
           _action(
@@ -535,8 +537,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
             Icons.favorite_border,
             '点赞与关注',
             widget.onSocial!,
-            horizontal: isLandscapeWide,
-            compact: narrowWide,
+            horizontal: useHorizontalActions,
+            compact: compactAction,
           ),
         _action(
           'favorite',
@@ -544,8 +546,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           widget.following ? '已追剧' : '加入追剧',
           widget.onFavorite,
           subText: widget.following ? '已追剧' : '追剧',
-          horizontal: isLandscapeWide,
-          compact: narrowWide,
+          horizontal: useHorizontalActions,
+          compact: compactAction,
         ),
         _action(
           'episodes',
@@ -553,8 +555,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '选集',
           widget.onEpisodes,
           subText: '选集',
-          horizontal: isLandscapeWide,
-          compact: narrowWide,
+          horizontal: useHorizontalActions,
+          compact: compactAction,
         ),
         if (widget.onFullscreen != null)
           _action(
@@ -563,8 +565,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
             '全屏播放',
             widget.onFullscreen!,
             subText: '全屏',
-            horizontal: isLandscapeWide,
-            compact: narrowWide,
+            horizontal: useHorizontalActions,
+            compact: compactAction,
           ),
         _action(
           'danmaku',
@@ -572,8 +574,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           widget.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
           widget.onDanmaku,
           subText: '弹幕',
-          horizontal: isLandscapeWide,
-          compact: narrowWide,
+          horizontal: useHorizontalActions,
+          compact: compactAction,
         ),
         _action(
           'detail',
@@ -581,8 +583,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '剧集详情',
           widget.onDetail,
           subText: '详情',
-          horizontal: isLandscapeWide,
-          compact: narrowWide,
+          horizontal: useHorizontalActions,
+          compact: compactAction,
         ),
         _action(
           'settings',
@@ -590,8 +592,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '播放设置',
           widget.onSettings,
           subText: '设置',
-          horizontal: isLandscapeWide,
-          compact: narrowWide,
+          horizontal: useHorizontalActions,
+          compact: compactAction,
         ),
       ];
       final progress = widget.duration.inMilliseconds > 0
@@ -701,6 +703,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                             narrowWide ? 20 : 28,
                             compact ? 10 : 18,
                           )
+                        : compact
+                        ? const EdgeInsets.fromLTRB(16, 12, 16, 10)
                         : const EdgeInsets.fromLTRB(16, 40, 16, 12),
                     child: isLandscapeWide
                         ? Column(
@@ -805,6 +809,61 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                                 fallbackProgress: progress,
                               ),
                             ],
+                          )
+                        : compact
+                        ? SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: _buildAnchorRow(effectiveAnchor),
+                                ),
+                                Text(
+                                  widget.title,
+                                  key: const ValueKey('feed-title'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                _buildEpisodeButton(landscapeWide: false),
+                                const SizedBox(height: 8),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.blackWithAlpha(0.45),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: AppColors.white12,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: actions,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                _buildSeekBar(
+                                  context,
+                                  landscapeWide: false,
+                                  fallbackProgress: progress,
+                                ),
+                              ],
+                            ),
                           )
                         : Column(
                             mainAxisSize: MainAxisSize.min,

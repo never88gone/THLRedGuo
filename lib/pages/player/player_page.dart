@@ -38,6 +38,7 @@ import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/danmaku/danmaku_models.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 import 'package:THLRedLook/core/player/playback_loader.dart';
 import 'package:THLRedLook/core/player/playback_preloader.dart';
 import 'package:THLRedLook/core/player/playback_recovery.dart';
@@ -2032,6 +2033,7 @@ class PlayerScreenState extends State<PlayerScreen>
       _enteredDesktopFullscreenFromPlayer = false;
       _preDesktopWindowFullscreen = null;
       await windowManager.setFullScreen(false).catchError((Object _) {});
+      WindowsWindowTitleBar.syncWindowState();
     }
     if (!widget.feed &&
         _showFullscreen &&
@@ -3248,6 +3250,7 @@ class PlayerScreenState extends State<PlayerScreen>
     });
     try {
       await windowManager.setFullScreen(target);
+      WindowsWindowTitleBar.syncWindowState();
     } catch (e) {
       DiaryService.warn('Screen', '全桌面全屏切换失败', e);
       if (mounted && !_closed) {
@@ -3881,7 +3884,12 @@ class PlayerScreenState extends State<PlayerScreen>
     if (!widget.feed &&
         _isDesktopWindowHost &&
         _enteredDesktopFullscreenFromPlayer) {
-      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+      unawaited(
+        windowManager
+            .setFullScreen(false)
+            .catchError((Object _) {})
+            .whenComplete(WindowsWindowTitleBar.syncWindowState),
+      );
     } else if (!widget.feed && (_mobile || _television && Platform.isAndroid)) {
       unawaited(
         (_orientationController?.releasePlayback(this) ??

@@ -33,6 +33,7 @@ import 'package:THLRedLook/views/player/player_gesture_hud_overlay.dart';
 import 'package:THLRedLook/views/player/player_pip_placeholder_view.dart';
 import 'package:THLRedLook/views/player/player_speed_sheet_view.dart';
 import 'package:THLRedLook/views/player/player_swipe_stage_view.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 class OfflinePlayerPage extends StatefulWidget {
   const OfflinePlayerPage({
@@ -863,6 +864,7 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
           if (currentNative != target) {
             await windowManager.setFullScreen(target);
           }
+          WindowsWindowTitleBar.syncWindowState();
         } on MissingPluginException {
           _ignoreDesktopLeaveUntil = null;
         }
@@ -988,7 +990,12 @@ class _OfflinePlayerPageState extends State<OfflinePlayerPage>
         windowManager.removeListener(this);
       }
       if (_enteredDesktopFullScreen) {
-        unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
+        unawaited(
+          windowManager
+              .setFullScreen(false)
+              .catchError((Object _) {})
+              .whenComplete(WindowsWindowTitleBar.syncWindowState),
+        );
       }
     } else if (_isFullScreen) {
       unawaited(

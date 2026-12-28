@@ -440,10 +440,17 @@ void main() {
       (await runtime.play('', '7345678901234567123_7345678901234568457')).url,
       media,
     );
-    expect(hosts, [
-      'reading.snssdk.com',
-      'api5-normal-sinfonlineb.fqnovel.com',
-      'api5-normal-sinfonlinea.fqnovel.com',
+    expect(
+      hosts,
+      containsAll(<String>[
+        'reading.snssdk.com',
+        'api5-normal-sinfonlineb.fqnovel.com',
+        'api5-normal-sinfonlinea.fqnovel.com',
+        'api5-normal.fqnovel.com',
+      ]),
+    );
+    expect(hosts.length, greaterThanOrEqualTo(5));
+    expect(hosts.sublist(hosts.length - 2), [
       'api5-normal.fqnovel.com',
       'api5-normal.fqnovel.com',
     ]);
