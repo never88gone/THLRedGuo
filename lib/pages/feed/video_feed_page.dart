@@ -1,5 +1,6 @@
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -10,8 +11,10 @@ import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/utils/navigation/app_route_observer.dart';
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/feed/feed_player_overlay.dart';
+import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 
 class VideoFeedScreen extends StatefulWidget {
@@ -359,108 +362,250 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                         ),
                         SafeArea(
                           bottom: false,
-                          child: AnimatedOpacity(
-                            opacity: _chromeVisible ? 1.0 : 0.0,
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            child: IgnorePointer(
-                              ignoring: !_chromeVisible,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Row(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final isLandscapeWide =
+                                  constraints.maxWidth >= 680 &&
+                                  constraints.maxWidth >
+                                      MediaQuery.sizeOf(context).height;
+                              final isDesktop =
+                                  defaultTargetPlatform ==
+                                      TargetPlatform.macOS ||
+                                  defaultTargetPlatform ==
+                                      TargetPlatform.windows ||
+                                  defaultTargetPlatform == TargetPlatform.linux;
+                              final isTv =
+                                  feed.store.displayMode == 'television' ||
+                                  (!isDesktop &&
+                                      AppLayout.isTelevision(context));
+                              final hintText = isTv
+                                  ? 'PageUp/Down 换剧'
+                                  : isDesktop
+                                  ? '拖拽或 PageUp/Down 换剧'
+                                  : '上滑换剧';
+                              final headerLabel = feed.sourceName.isNotEmpty
+                                  ? '${feed.sourceName} · $hintText'
+                                  : hintText;
+                              Widget headerButton({
+                                required Key key,
+                                required String tooltip,
+                                required VoidCallback? onPressed,
+                                required IconData icon,
+                              }) {
+                                final btn = IconButton(
+                                  key: key,
+                                  tooltip: tooltip,
+                                  onPressed: onPressed,
+                                  color: AppColors.white,
+                                  icon: Icon(icon),
+                                );
+                                if (!isLandscapeWide) return btn;
+                                return TvFocusHighlight(
+                                  shape: BoxShape.circle,
+                                  borderWidth: 2.2,
+                                  highContrast: true,
+                                  ensureVisible: false,
+                                  child: btn,
+                                );
+                              }
+
+                              final navActions = [
+                                headerButton(
+                                  key: const ValueKey('feed-refresh'),
+                                  tooltip: '刷新推荐',
+                                  onPressed: feed.loading ? null : _refresh,
+                                  icon: Icons.refresh,
+                                ),
+                                headerButton(
+                                  key: const ValueKey('feed-previous'),
+                                  tooltip: '上一部',
+                                  onPressed: feed.index > 0
+                                      ? () => unawaited(_move(-1))
+                                      : null,
+                                  icon: Icons.keyboard_arrow_up,
+                                ),
+                                headerButton(
+                                  key: const ValueKey('feed-next'),
+                                  tooltip: '下一部',
+                                  onPressed: () => unawaited(_move(1)),
+                                  icon: Icons.keyboard_arrow_down,
+                                ),
+                              ];
+
+                              return AnimatedOpacity(
+                                opacity: _chromeVisible ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: IgnorePointer(
+                                  ignoring: !_chromeVisible,
+                                  child: Padding(
+                                    padding: isLandscapeWide
+                                        ? const EdgeInsets.fromLTRB(
+                                            28,
+                                            14,
+                                            28,
+                                            0,
+                                          )
+                                        : const EdgeInsets.fromLTRB(
+                                            16,
+                                            4,
+                                            8,
+                                            0,
+                                          ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Text(
-                                          '推荐',
-                                          style: TextStyle(
-                                            color: AppColors.white,
-                                            fontSize: 21,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            feed.sourceName.isNotEmpty
-                                                ? '${feed.sourceName} · 上滑换剧'
-                                                : '上滑换剧',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: AppColors.white70,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          key: const ValueKey('feed-refresh'),
-                                          tooltip: '刷新推荐',
-                                          onPressed: feed.loading
-                                              ? null
-                                              : _refresh,
-                                          color: AppColors.white,
-                                          icon: const Icon(Icons.refresh),
-                                        ),
-                                        IconButton(
-                                          key: const ValueKey('feed-previous'),
-                                          tooltip: '上一部',
-                                          onPressed: feed.index > 0
-                                              ? () => unawaited(_move(-1))
-                                              : null,
-                                          color: AppColors.white,
-                                          icon: const Icon(
-                                            Icons.keyboard_arrow_up,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          key: const ValueKey('feed-next'),
-                                          tooltip: '下一部',
-                                          onPressed: () => unawaited(_move(1)),
-                                          color: AppColors.white,
-                                          icon: const Icon(
-                                            Icons.keyboard_arrow_down,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    if (feed.loadingMore)
-                                      const LinearProgressIndicator(
-                                        minHeight: 2,
-                                      ),
-                                    if (feed.moreError != null)
-                                      Material(
-                                        color: AppColors.feedOverlayDark,
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Row(
+                                        Row(
                                           children: [
-                                            const SizedBox(width: 10),
-                                            const Expanded(
-                                              child: Text(
-                                                '更多推荐暂时加载失败',
-                                                style: TextStyle(fontSize: 12),
+                                            Text(
+                                              '推荐',
+                                              style: TextStyle(
+                                                color: AppColors.white,
+                                                fontSize: isLandscapeWide
+                                                    ? 23
+                                                    : 21,
+                                                fontWeight: FontWeight.bold,
+                                                shadows: const [
+                                                  Shadow(
+                                                    color: AppColors.black,
+                                                    blurRadius: 6,
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                            TextButton(
-                                              key: const ValueKey(
-                                                'feed-retry-more',
+                                            const SizedBox(width: 12),
+                                            if (isLandscapeWide)
+                                              Expanded(
+                                                child: Align(
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: DecoratedBox(
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          AppColors.blackWithAlpha(
+                                                            0.38,
+                                                          ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            999,
+                                                          ),
+                                                      border: Border.all(
+                                                        color:
+                                                            AppColors.white12,
+                                                        width: 0.7,
+                                                      ),
+                                                    ),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 10,
+                                                            vertical: 4,
+                                                          ),
+                                                      child: Text(
+                                                        headerLabel,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          color:
+                                                              AppColors.white80,
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
+                                            else
+                                              Expanded(
+                                                child: Text(
+                                                  headerLabel,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: AppColors.white70,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
                                               ),
-                                              onPressed: () =>
-                                                  unawaited(feed.retryMore()),
-                                              child: Text(
-                                                feed.restartRequired
-                                                    ? '刷新'
-                                                    : '重试',
+                                            if (isLandscapeWide) ...[
+                                              const SizedBox(width: 16),
+                                              DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      AppColors.blackWithAlpha(
+                                                        0.45,
+                                                      ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                  border: Border.all(
+                                                    color: AppColors.white12,
+                                                    width: 0.8,
+                                                  ),
+                                                ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 2,
+                                                      ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: navActions,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
+                                            ] else
+                                              ...navActions,
                                           ],
                                         ),
-                                      ),
-                                  ],
+                                        if (feed.loadingMore)
+                                          const LinearProgressIndicator(
+                                            minHeight: 2,
+                                          ),
+                                        if (feed.moreError != null)
+                                          Material(
+                                            color: AppColors.feedOverlayDark,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                const SizedBox(width: 10),
+                                                const Expanded(
+                                                  child: Text(
+                                                    '更多推荐暂时加载失败',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                    ),
+                                                  ),
+                                                ),
+                                                TextButton(
+                                                  key: const ValueKey(
+                                                    'feed-retry-more',
+                                                  ),
+                                                  onPressed: () => unawaited(
+                                                    feed.retryMore(),
+                                                  ),
+                                                  child: Text(
+                                                    feed.restartRequired
+                                                        ? '刷新'
+                                                        : '重试',
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
                         ),
                       ],

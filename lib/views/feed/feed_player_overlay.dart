@@ -154,6 +154,16 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
     }
   }
 
+  String _formatDuration(Duration value) {
+    final total = value.inSeconds.clamp(0, 86400 * 10);
+    final hours = total ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    final seconds = total % 60;
+    final mm = minutes.toString().padLeft(2, '0');
+    final ss = seconds.toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$mm:$ss' : '$mm:$ss';
+  }
+
   Widget _action(
     String id,
     IconData icon,
@@ -161,42 +171,286 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
     VoidCallback action, {
     Color color = AppColors.white,
     String? subText,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          key: ValueKey('feed-$id'),
-          tooltip: label,
-          onPressed: _wrapAction(action),
-          style: IconButton.styleFrom(
-            foregroundColor: color,
-            backgroundColor: AppColors.black33,
-            minimumSize: const Size(48, 48),
+    bool horizontal = false,
+    bool compact = false,
+  }) {
+    final button = TvFocusHighlight(
+      shape: horizontal ? BoxShape.rectangle : BoxShape.circle,
+      borderRadius: 12,
+      borderWidth: 2.2,
+      highContrast: true,
+      ensureVisible: false,
+      onFocusChange: (focused) {
+        if (focused) _bumpAutoHide();
+      },
+      child: horizontal
+          ? Material(
+              color: AppColors.transparent,
+              child: InkWell(
+                key: ValueKey('feed-$id'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: _wrapAction(action),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 8 : 11,
+                    vertical: compact ? 6 : 8,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: compact ? 20 : 22, color: color),
+                      if (subText != null && subText.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          subText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : IconButton(
+              key: ValueKey('feed-$id'),
+              tooltip: label,
+              onPressed: _wrapAction(action),
+              style: IconButton.styleFrom(
+                foregroundColor: color,
+                backgroundColor: AppColors.black33,
+                minimumSize: const Size(48, 48),
+              ),
+              icon: Icon(icon, size: 27, color: color),
+            ),
+    );
+    if (horizontal) return button;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button,
+          if (subText != null && subText.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              subText,
+              style: const TextStyle(
+                color: AppColors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                shadows: [Shadow(color: AppColors.black, blurRadius: 4)],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnchorRow(String effectiveAnchor) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: TvFocusableControl(
+          key: const ValueKey('feed-anchor-info'),
+          borderRadius: 14,
+          highContrast: true,
+          semanticLabel: '查看作者详情',
+          onTap: widget.onOpenAnchorDetail == null
+              ? null
+              : _wrapAction(widget.onOpenAnchorDetail!),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 14,
+                backgroundColor: AppColors.hongguoRed.withValues(alpha: 0.25),
+                child: Text(
+                  effectiveAnchor.substring(0, 1),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '@$effectiveAnchor',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    shadows: [Shadow(color: AppColors.black, blurRadius: 4)],
+                  ),
+                ),
+              ),
+            ],
           ),
-          icon: Icon(icon, size: 27, color: color),
         ),
-        if (subText != null && subText.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(
-            subText,
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              shadows: [Shadow(color: AppColors.black, blurRadius: 4)],
+      ),
+      if (widget.onToggleFollowAnchor != null) ...[
+        const SizedBox(width: 10),
+        TvFocusHighlight(
+          borderRadius: 12,
+          highContrast: true,
+          ensureVisible: false,
+          onFocusChange: (focused) {
+            if (focused) _bumpAutoHide();
+          },
+          child: InkWell(
+            key: const ValueKey('feed-anchor-follow-btn'),
+            onTap: _wrapAction(widget.onToggleFollowAnchor!),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: widget.isAnchorFollowed
+                    ? AppColors.white20
+                    : AppColors.hongguoRed,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.isAnchorFollowed ? Icons.check : Icons.add,
+                    size: 13,
+                    color: AppColors.white,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    widget.isAnchorFollowed ? '已关注' : '关注',
+                    style: const TextStyle(
+                      color: AppColors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
+        ),
       ],
+    ],
+  );
+
+  Widget _buildEpisodeButton({required bool landscapeWide}) => TvFocusHighlight(
+    borderRadius: 999,
+    highContrast: true,
+    ensureVisible: false,
+    onFocusChange: (focused) {
+      if (focused) _bumpAutoHide();
+    },
+    child: TextButton.icon(
+      key: const ValueKey('feed-current-episode'),
+      onPressed: _wrapAction(widget.onEpisodes),
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.white,
+        backgroundColor: landscapeWide
+            ? AppColors.white12
+            : AppColors.transparent,
+        padding: landscapeWide
+            ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+            : EdgeInsets.zero,
+        minimumSize: landscapeWide ? const Size(0, 32) : null,
+        shape: const StadiumBorder(),
+        side: landscapeWide
+            ? const BorderSide(color: AppColors.white20, width: 0.6)
+            : BorderSide.none,
+        alignment: Alignment.centerLeft,
+      ),
+      icon: const Icon(Icons.play_circle_outline, size: 17),
+      label: Text(
+        widget.episodeText,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
+
+  Widget _buildSeekBar(
+    BuildContext context, {
+    required bool landscapeWide,
+    required double fallbackProgress,
+  }) => RepaintBoundary(
+    child: StreamBuilder<Duration>(
+      stream: _chromeVisible ? widget.positionStream : null,
+      initialData: widget.position,
+      builder: (context, snapshot) {
+        final currentPos = _chromeVisible
+            ? (snapshot.data ?? widget.position)
+            : widget.position;
+        final sliderProgress = widget.duration.inMilliseconds > 0
+            ? (currentPos.inMilliseconds / widget.duration.inMilliseconds)
+                  .clamp(0.0, 1.0)
+            : fallbackProgress;
+        final slider = SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            thumbColor: AppColors.hongguoRed,
+            activeTrackColor: AppColors.hongguoRed,
+            inactiveTrackColor: AppColors.white24,
+            thumbShape: RoundSliderThumbShape(
+              enabledThumbRadius: landscapeWide ? 7 : 5,
+            ),
+            trackHeight: landscapeWide ? 4 : 2,
+            trackShape: const RectangularSliderTrackShape(),
+            overlayColor: AppColors.hongguoRed.withValues(alpha: 0.24),
+            overlayShape: landscapeWide
+                ? const RoundSliderOverlayShape(overlayRadius: 14)
+                : SliderComponentShape.noOverlay,
+          ),
+          child: Slider(
+            key: const ValueKey('feed-seek-slider'),
+            value: sliderProgress,
+            onChanged: widget.enabled
+                ? (val) {
+                    _bumpAutoHide();
+                    widget.onSeek(val);
+                  }
+                : null,
+          ),
+        );
+        if (!landscapeWide) return slider;
+        const timeStyle = TextStyle(
+          color: AppColors.white80,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          fontFeatures: [FontFeature.tabularFigures()],
+          shadows: [Shadow(color: AppColors.black, blurRadius: 4)],
+        );
+        return Row(
+          children: [
+            Text(_formatDuration(currentPos), style: timeStyle),
+            const SizedBox(width: 12),
+            Expanded(child: slider),
+            const SizedBox(width: 12),
+            Text(_formatDuration(widget.duration), style: timeStyle),
+          ],
+        );
+      },
     ),
   );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final isLandscapeWide =
+          constraints.maxWidth >= 680 &&
+          constraints.maxWidth > constraints.maxHeight;
       final compact = constraints.maxHeight < 480;
+      final narrowWide = isLandscapeWide && constraints.maxWidth < 940;
       final effectiveAnchor = widget.anchorName.isNotEmpty
           ? widget.anchorName
           : '精选短剧';
@@ -209,15 +463,26 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
             widget.onLike!,
             color: widget.isLiked ? AppColors.hongguoRed : AppColors.white,
             subText: widget.likeCount > 0 ? '${widget.likeCount}' : '点赞',
+            horizontal: isLandscapeWide,
+            compact: narrowWide,
           )
         else if (widget.onSocial != null)
-          _action('social', Icons.favorite_border, '点赞与关注', widget.onSocial!),
+          _action(
+            'social',
+            Icons.favorite_border,
+            '点赞与关注',
+            widget.onSocial!,
+            horizontal: isLandscapeWide,
+            compact: narrowWide,
+          ),
         _action(
           'favorite',
           widget.following ? Icons.bookmark : Icons.bookmark_border,
           widget.following ? '已追剧' : '加入追剧',
           widget.onFavorite,
           subText: widget.following ? '已追剧' : '追剧',
+          horizontal: isLandscapeWide,
+          compact: narrowWide,
         ),
         _action(
           'episodes',
@@ -225,6 +490,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '选集',
           widget.onEpisodes,
           subText: '选集',
+          horizontal: isLandscapeWide,
+          compact: narrowWide,
         ),
         if (widget.onFullscreen != null)
           _action(
@@ -233,6 +500,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
             '全屏播放',
             widget.onFullscreen!,
             subText: '全屏',
+            horizontal: isLandscapeWide,
+            compact: narrowWide,
           ),
         _action(
           'danmaku',
@@ -240,6 +509,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           widget.danmakuEnabled ? '关闭弹幕' : '开启弹幕',
           widget.onDanmaku,
           subText: '弹幕',
+          horizontal: isLandscapeWide,
+          compact: narrowWide,
         ),
         _action(
           'detail',
@@ -247,6 +518,8 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '剧集详情',
           widget.onDetail,
           subText: '详情',
+          horizontal: isLandscapeWide,
+          compact: narrowWide,
         ),
         _action(
           'settings',
@@ -254,12 +527,17 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
           '播放设置',
           widget.onSettings,
           subText: '设置',
+          horizontal: isLandscapeWide,
+          compact: narrowWide,
         ),
       ];
       final progress = widget.duration.inMilliseconds > 0
           ? (widget.position.inMilliseconds / widget.duration.inMilliseconds)
                 .clamp(0.0, 1.0)
           : 0.0;
+      final bottomGradientHeight = isLandscapeWide
+          ? (constraints.maxHeight * 0.42).clamp(180.0, 260.0)
+          : 280.0;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -275,19 +553,56 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
                 : null,
             child: Center(
               child: !widget.playing && widget.enabled
-                  ? const Icon(
-                      Icons.play_arrow_rounded,
-                      size: 76,
-                      color: AppColors.white70,
+                  ? DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: isLandscapeWide
+                            ? AppColors.blackWithAlpha(0.45)
+                            : AppColors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(isLandscapeWide ? 14 : 0),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 64,
+                          color: AppColors.white80,
+                        ),
+                      ),
                     )
                   : const SizedBox.shrink(),
             ),
           ),
+          if (isLandscapeWide)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 88,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _chromeVisible ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          AppColors.blackWithAlpha(0.65),
+                          AppColors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            height: 280,
+            height: bottomGradientHeight,
             child: IgnorePointer(
               child: AnimatedOpacity(
                 opacity: _chromeVisible ? 1.0 : 0.0,
@@ -314,216 +629,183 @@ class _FeedPlayerOverlayState extends State<FeedPlayerOverlay> {
               child: IgnorePointer(
                 ignoring: !_chromeVisible,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 40, 16, 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
+                  padding: isLandscapeWide
+                      ? EdgeInsets.fromLTRB(
+                          narrowWide ? 20 : 28,
+                          16,
+                          narrowWide ? 20 : 28,
+                          compact ? 10 : 18,
+                        )
+                      : const EdgeInsets.fromLTRB(16, 40, 16, 12),
+                  child: isLandscapeWide
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      TvFocusableControl(
-                                        key: const ValueKey('feed-anchor-info'),
-                                        borderRadius: 14,
-                                        highContrast: true,
-                                        semanticLabel: '查看作者详情',
-                                        onTap: widget.onOpenAnchorDetail == null
-                                            ? null
-                                            : _wrapAction(
-                                                widget.onOpenAnchorDetail!,
-                                              ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            CircleAvatar(
-                                              radius: 14,
-                                              backgroundColor: AppColors
-                                                  .hongguoRed
-                                                  .withValues(alpha: 0.2),
-                                              child: Text(
-                                                effectiveAnchor.substring(0, 1),
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color: AppColors.white,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              '@$effectiveAnchor',
-                                              style: const TextStyle(
-                                                color: AppColors.white,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
+                                Expanded(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 460,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: _buildAnchorRow(
+                                            effectiveAnchor,
+                                          ),
                                         ),
-                                      ),
-                                      if (widget.onToggleFollowAnchor !=
-                                          null) ...[
-                                        const SizedBox(width: 8),
-                                        TvFocusHighlight(
-                                          borderRadius: 12,
-                                          highContrast: true,
-                                          child: InkWell(
-                                            key: const ValueKey(
-                                              'feed-anchor-follow-btn',
-                                            ),
-                                            onTap: _wrapAction(
-                                              widget.onToggleFollowAnchor!,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
+                                        Text(
+                                          widget.title,
+                                          key: const ValueKey('feed-title'),
+                                          maxLines: compact ? 1 : 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: AppColors.white,
+                                            fontSize: compact ? 18 : 22,
+                                            fontWeight: FontWeight.w700,
+                                            shadows: const [
+                                              Shadow(
+                                                color: AppColors.black,
+                                                blurRadius: 8,
                                               ),
-                                              decoration: BoxDecoration(
-                                                color: widget.isAnchorFollowed
-                                                    ? AppColors.white20
-                                                    : AppColors.hongguoRed,
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    widget.isAnchorFollowed
-                                                        ? Icons.check
-                                                        : Icons.add,
-                                                    size: 13,
-                                                    color: AppColors.white,
-                                                  ),
-                                                  const SizedBox(width: 2),
-                                                  Text(
-                                                    widget.isAnchorFollowed
-                                                        ? '已关注'
-                                                        : '关注',
-                                                    style: const TextStyle(
-                                                      color: AppColors.white,
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.bold,
-                                                    ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _buildEpisodeButton(
+                                          landscapeWide: true,
+                                        ),
+                                        if (!compact &&
+                                            widget.description.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
+                                            ),
+                                            child: Text(
+                                              widget.description,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: AppColors.white70,
+                                                fontSize: 13,
+                                                height: 1.4,
+                                                shadows: [
+                                                  Shadow(
+                                                    color: AppColors.black,
+                                                    blurRadius: 6,
                                                   ),
                                                 ],
                                               ),
                                             ),
                                           ),
-                                        ),
                                       ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 20),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.blackWithAlpha(0.45),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: AppColors.white12,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: narrowWide ? 4 : 8,
+                                      vertical: narrowWide ? 2 : 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: actions,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: compact ? 6 : 12),
+                            _buildSeekBar(
+                              context,
+                              landscapeWide: true,
+                              fallbackProgress: progress,
+                            ),
+                          ],
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: _buildAnchorRow(effectiveAnchor),
+                                      ),
+                                      Text(
+                                        widget.title,
+                                        key: const ValueKey('feed-title'),
+                                        maxLines: compact ? 1 : 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: AppColors.white,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      _buildEpisodeButton(landscapeWide: false),
+                                      if (!compact &&
+                                          widget.description.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 4,
+                                          ),
+                                          child: Text(
+                                            widget.description,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: AppColors.white70,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
-                                Text(
-                                  widget.title,
-                                  key: const ValueKey('feed-title'),
-                                  maxLines: compact ? 1 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: AppColors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                const SizedBox(width: 12),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: actions,
                                 ),
-                                const SizedBox(height: 6),
-                                TextButton.icon(
-                                  key: const ValueKey('feed-current-episode'),
-                                  onPressed: _wrapAction(widget.onEpisodes),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: AppColors.white,
-                                    padding: EdgeInsets.zero,
-                                    alignment: Alignment.centerLeft,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.play_circle_outline,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    widget.episodeText,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (!compact && widget.description.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      widget.description,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: AppColors.white70,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: actions,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      RepaintBoundary(
-                        child: StreamBuilder<Duration>(
-                          stream: _chromeVisible ? widget.positionStream : null,
-                          initialData: widget.position,
-                          builder: (context, snapshot) {
-                            final currentPos = _chromeVisible
-                                ? (snapshot.data ?? widget.position)
-                                : widget.position;
-                            final sliderProgress =
-                                widget.duration.inMilliseconds > 0
-                                ? (currentPos.inMilliseconds /
-                                          widget.duration.inMilliseconds)
-                                      .clamp(0.0, 1.0)
-                                : progress;
-                            return SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                thumbColor: AppColors.hongguoRed,
-                                activeTrackColor: AppColors.hongguoRed,
-                                inactiveTrackColor: AppColors.white24,
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 5,
-                                ),
-                                trackHeight: 2,
-                                trackShape: const RectangularSliderTrackShape(),
-                                overlayShape: SliderComponentShape.noOverlay,
-                              ),
-                              child: Slider(
-                                key: const ValueKey('feed-seek-slider'),
-                                value: sliderProgress,
-                                onChanged: widget.enabled
-                                    ? (val) {
-                                        _bumpAutoHide();
-                                        widget.onSeek(val);
-                                      }
-                                    : null,
-                              ),
-                            );
-                          },
+                            const SizedBox(height: 8),
+                            _buildSeekBar(
+                              context,
+                              landscapeWide: false,
+                              fallbackProgress: progress,
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
