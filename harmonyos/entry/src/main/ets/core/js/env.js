@@ -344,7 +344,7 @@ globalThis.fetch = function(url, options) {
   var wantsBlob = responseType === 'blob';
   var wantsBase64 = responseType === 'base64';
   var isBinary = wantsBlob || wantsBase64;
-  var timeoutMs = Math.min(30000, Math.max(Number(options.timeoutMs) || 15000, 5000));
+  var timeoutMs = Math.min(30000, Math.max(Number(options.timeoutMs) || 15000, 15000));
   var reqOpts = {
     method: httpMethod,
     header: headers,
