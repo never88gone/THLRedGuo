@@ -19,6 +19,8 @@ export struct PlayerControlsView {
   @Prop isAudioOnly: boolean = false;
   @Prop isOfflineMode: boolean = false;
   @Prop danmakuEnabled: boolean = true;
+  @Prop showPiPButton: boolean = false;
+  @Prop isPiPActive: boolean = false;
   @Prop qualityLabel: string = '1080P';
   @Prop speed: number = 1.0;
   @Prop currentPosition: number = 0;
@@ -35,6 +37,7 @@ export struct PlayerControlsView {
   onToggleDanmaku: () => void = () => {};
   onToggleAudioOnly: () => void = () => {};
   onToggleFullscreen: () => void = () => {};
+  onTogglePiP: () => void = () => {};
   onSeek: (val: number) => void = () => {};
   onOpenComments: () => void = () => {};
 
@@ -82,6 +85,29 @@ export struct PlayerControlsView {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
+
+        if (this.showPiPButton && !this.isAudioOnly) {
+          Button() {
+            Row({ space: 4 }) {
+              Image($r('app.media.ic_pip'))
+                .width(16)
+                .height(16)
+                .fillColor(this.isPiPActive ? AppColors.white : AppColors.white)
+              Text(this.isPiPActive ? '还原' : '小窗')
+                .fontSize(11.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(AppColors.white)
+            }
+          }
+          .backgroundColor(this.isPiPActive ? AppColors.hongguoRed : AppColors.maskDark45)
+          .border({ width: 0.8, color: this.isPiPActive ? AppColors.hongguoRed : AppColors.whiteAlpha20 })
+          .height(32)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(16)
+          .onClick(() => {
+            this.onTogglePiP();
+          })
+        }
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: this.isFullscreen ? 14 : 38, bottom: 8 })

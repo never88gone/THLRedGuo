@@ -28,6 +28,7 @@ import { SettingsAboutSection } from './components/SettingsAboutSection';
 @Component
 export struct SettingsPage {
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('isIndexVisible') @Watch('onIndexVisibleChange') isIndexVisible: boolean = true;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
@@ -139,11 +140,20 @@ export struct SettingsPage {
             selectedSpeed: getSpeedLabel(this.prefs.speed),
             fillStyleLabel: getFillStyleLabel(this.prefs.fillStyle),
             danmakuEnabled: this.prefs.danmaku,
+            pictureInPicture: this.prefs.pictureInPicture,
+            isTvMode: this.effectiveLayoutMode === 'tv',
             onOpenPlaybackSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlaybackSettingsPage' });
             },
             onOpenFillStyleSettings: () => {
               router.pushUrl({ url: 'pages/settings/PlayerFillSettingsPage' });
+            },
+            onTogglePictureInPicture: (isOn: boolean) => {
+              const next = LocalStore.getInstance().getPlaybackPreferences();
+              next.pictureInPicture = isOn;
+              next.sourceUpdatedAt = Date.now();
+              this.prefs = next;
+              LocalStore.getInstance().savePlaybackPreferences(next);
             }
           })
 

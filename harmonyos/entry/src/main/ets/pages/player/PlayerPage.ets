@@ -1,6 +1,7 @@
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import window from '@ohos.window';
+import PiPWindow from '@ohos.PiPWindow';
 import common from '@ohos.app.ability.common';
 import hilog from '@ohos.hilog';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
@@ -78,9 +79,12 @@ struct PlayerPage {
   @State isLoadingReplies: boolean = false;
 
   @StorageProp('isAppForeground') @Watch('onForegroundChange') isAppForeground: boolean = true;
-  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('effectiveLayoutMode') @Watch('onLayoutModeChange') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @State pipEnabledPref: boolean = true;
+  @State pipSupported: boolean = false;
+  @State isPiPActive: boolean = false;
   @State cloudProgressFailureToast: boolean = false;
   @State verticalEpisodeSwipe: boolean = true;
   @State isVerticalSwiping: boolean = false;
@@ -90,6 +94,13 @@ struct PlayerPage {
 
   private playerController: PlayerController = new PlayerController();
   private xComponentController: XComponentController = new XComponentController();
+  private pipController: PiPWindow.PiPController | null = null;
+  private pipCreatingPromise: Promise<PiPWindow.PiPController | null> | null = null;
+  private isPiPTransitioning: boolean = false;
+  private lastPiPPlayingState: boolean | null = null;
+  private videoWidthPx: number = 0;
+  private videoHeightPx: number = 0;
+  private bgPiPCheckTimer: number = -1;
   private surfaceId: string = '';
   private controlsTimer: number = -1;
   private warningTimer: number = -1;
@@ -118,7 +129,12 @@ struct PlayerPage {
     this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
     this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
     this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
+    this.pipEnabledPref = prefs.pictureInPicture;
     this.playerController.setAutoAdvance(prefs.autoAdvance);
+    if (!this.pipEnabledPref && this.isPiPActive && this.pipController) {
+      this.pipController.stopPiP().catch(() => {});
+    }
+    this.syncPiPAutoStart();
   };
 
   aboutToAppear(): void {
@@ -135,6 +151,8 @@ struct PlayerPage {
       this.quietEpisodeAdvance = prefs.quietEpisodeAdvance;
       this.verticalEpisodeSwipe = prefs.verticalEpisodeSwipe;
       this.cloudProgressFailureToast = prefs.cloudProgressFailureToast;
+      this.pipEnabledPref = prefs.pictureInPicture;
+      this.pipSupported = this.checkPiPSupport();
       this.playerController.setAutoAdvance(prefs.autoAdvance);
       LocalStore.getInstance().addPreferencesListener(this.prefsListener);
 
@@ -156,11 +174,23 @@ struct PlayerPage {
         this.currentPosition = state.currentPosition;
         this.duration = state.duration;
         this.speed = state.speed;
+        if (state.videoWidth && state.videoWidth > 0 && state.videoHeight && state.videoHeight > 0) {
+          this.videoWidthPx = state.videoWidth;
+          this.videoHeightPx = state.videoHeight;
+          this.syncPiPContentSize();
+        }
         if (state.aspectRatio && state.aspectRatio > 0) {
           this.videoRatio = state.aspectRatio;
           if (this.isFullscreen) {
             this.applyFullscreenOrientation(true);
           }
+        }
+        if (this.lastPiPPlayingState !== state.isPlaying) {
+          this.lastPiPPlayingState = state.isPlaying;
+          this.syncPiPPlaybackStatus();
+        }
+        if (state.duration > 0) {
+          this.syncPiPAutoStart();
         }
 
         if (this.danmakuEnabled && this.danmakuId && state.duration > 0) {
@@ -199,9 +229,200 @@ struct PlayerPage {
     }
   }
 
+  onLayoutModeChange(): void {
+    this.pipSupported = this.checkPiPSupport();
+    this.syncPiPAutoStart();
+  }
+
   onFullscreenChange(): void {
     this.applySystemBars(this.isFullscreen, false);
     this.applyFullscreenOrientation(this.isFullscreen);
+  }
+
+  private checkPiPSupport(): boolean {
+    if (this.effectiveLayoutMode === 'tv') {
+      return false;
+    }
+    try {
+      return PiPWindow.isPiPEnabled();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private shouldAutoStartPiP(): boolean {
+    return this.pipSupported &&
+      this.pipEnabledPref &&
+      !this.isAudioOnly &&
+      !this.isDisappeared &&
+      this.effectiveLayoutMode !== 'tv' &&
+      this.duration > 0;
+  }
+
+  private syncPiPAutoStart(): void {
+    if (!this.pipController) return;
+    try {
+      this.pipController.setAutoStartEnabled(this.shouldAutoStartPiP());
+    } catch (_) {}
+  }
+
+  private syncPiPContentSize(): void {
+    if (!this.pipController) return;
+    const w = this.videoWidthPx > 0 ? Math.round(this.videoWidthPx) : 720;
+    const h = this.videoHeightPx > 0 ? Math.round(this.videoHeightPx) : 1280;
+    if (w <= 0 || h <= 0) return;
+    try {
+      this.pipController.updateContentSize(w, h);
+    } catch (_) {}
+  }
+
+  private syncPiPPlaybackStatus(): void {
+    if (!this.pipController) return;
+    try {
+      this.pipController.updatePiPControlStatus(
+        PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE,
+        this.isPlaying ? PiPWindow.PiPControlStatus.PLAY : PiPWindow.PiPControlStatus.PAUSE
+      );
+    } catch (_) {}
+  }
+
+  private async ensurePiPController(): Promise<PiPWindow.PiPController | null> {
+    if (!this.pipSupported || this.isDisappeared) return null;
+    if (this.pipController !== null) return this.pipController;
+    if (this.pipCreatingPromise !== null) {
+      return await this.pipCreatingPromise;
+    }
+    this.pipCreatingPromise = this.createPiPControllerInternal();
+    try {
+      return await this.pipCreatingPromise;
+    } finally {
+      this.pipCreatingPromise = null;
+    }
+  }
+
+  private async createPiPControllerInternal(): Promise<PiPWindow.PiPController | null> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const w = this.videoWidthPx > 0 ? Math.round(this.videoWidthPx) : 720;
+      const h = this.videoHeightPx > 0 ? Math.round(this.videoHeightPx) : 1280;
+      const controller = await PiPWindow.create({
+        context: ctx,
+        componentController: this.xComponentController,
+        templateType: PiPWindow.PiPTemplateType.VIDEO_PLAY,
+        contentWidth: w,
+        contentHeight: h,
+        controlGroups: [PiPWindow.VideoPlayControlGroup.VIDEO_PREVIOUS_NEXT]
+      });
+      if (this.isDisappeared) {
+        return null;
+      }
+      controller.on('stateChange', (state: PiPWindow.PiPState, reason: string) => {
+        if (this.isDisappeared) return;
+        if (state === PiPWindow.PiPState.ABOUT_TO_START) {
+          this.isPiPTransitioning = true;
+        } else if (state === PiPWindow.PiPState.STARTED) {
+          this.isPiPTransitioning = false;
+          this.isPiPActive = true;
+          this.showControls = false;
+          this.syncPiPContentSize();
+          this.syncPiPPlaybackStatus();
+        } else if (state === PiPWindow.PiPState.ABOUT_TO_STOP) {
+          this.isPiPTransitioning = false;
+        } else if (state === PiPWindow.PiPState.ABOUT_TO_RESTORE) {
+          this.isPiPTransitioning = false;
+          this.isPiPActive = false;
+        } else if (state === PiPWindow.PiPState.STOPPED || state === PiPWindow.PiPState.ERROR) {
+          this.isPiPTransitioning = false;
+          this.isPiPActive = false;
+          if ((reason === 'panelActionDelete' || reason === 'dragDelete') &&
+            !this.isAppForeground && !this.backgroundAudioPref && !this.isAudioOnly) {
+            this.saveWatchProgress(this.currentPosition, this.duration, true);
+            this.playerController.pause();
+          }
+        }
+      });
+      controller.on('controlEvent', (param: PiPWindow.ControlEventParam) => {
+        if (this.isDisappeared) return;
+        if (param.controlType === PiPWindow.PiPControlType.VIDEO_PLAY_PAUSE) {
+          if (param.status === PiPWindow.PiPControlStatus.PLAY) {
+            this.manualPaused = false;
+            this.playerController.play();
+          } else if (param.status === PiPWindow.PiPControlStatus.PAUSE) {
+            this.manualPaused = true;
+            this.saveWatchProgress(this.currentPosition, this.duration, true);
+            this.playerController.pause();
+          } else {
+            this.togglePlayPause();
+          }
+        } else if (param.controlType === PiPWindow.PiPControlType.VIDEO_PREVIOUS) {
+          this.playPreviousEpisode();
+        } else if (param.controlType === PiPWindow.PiPControlType.VIDEO_NEXT) {
+          this.playNextEpisode();
+        }
+      });
+      this.pipController = controller;
+      this.syncPiPAutoStart();
+      this.syncPiPPlaybackStatus();
+      return controller;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'createPiPController failed: %{public}s', JSON.stringify(e));
+      return null;
+    }
+  }
+
+  private async togglePictureInPicture(): Promise<void> {
+    if (!this.pipSupported || !this.pipEnabledPref) {
+      promptAction.showToast({ message: '当前未开启或设备暂不支持小窗播放' });
+      return;
+    }
+    if (this.isAudioOnly) {
+      promptAction.showToast({ message: '听剧模式下暂不支持开启视频小窗' });
+      return;
+    }
+    const controller = await this.ensurePiPController();
+    if (!controller) {
+      promptAction.showToast({ message: '当前设备或系统暂不支持小窗播放' });
+      return;
+    }
+    try {
+      if (this.isPiPActive) {
+        await controller.stopPiP();
+      } else {
+        this.syncPiPContentSize();
+        this.syncPiPPlaybackStatus();
+        if (!this.isPlaying && !this.manualPaused && this.duration > 0) {
+          await this.playerController.play();
+        }
+        await controller.startPiP();
+      }
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'togglePictureInPicture error: %{public}s', JSON.stringify(e));
+      promptAction.showToast({ message: '开启小窗播放失败，请检查系统画中画权限' });
+    }
+  }
+
+  private disposePiPController(): void {
+    if (this.bgPiPCheckTimer !== -1) {
+      clearTimeout(this.bgPiPCheckTimer);
+      this.bgPiPCheckTimer = -1;
+    }
+    const controller = this.pipController;
+    this.pipController = null;
+    this.isPiPActive = false;
+    this.isPiPTransitioning = false;
+    if (!controller) return;
+    try {
+      controller.setAutoStartEnabled(false);
+    } catch (_) {}
+    try {
+      controller.stopPiP().catch(() => {});
+    } catch (_) {}
+    try {
+      controller.off('stateChange');
+    } catch (_) {}
+    try {
+      controller.off('controlEvent');
+    } catch (_) {}
   }
 
   private applyFullscreenOrientation(fullscreen: boolean): void {
@@ -312,10 +533,31 @@ struct PlayerPage {
   onForegroundChange(): void {
     if (!this.isAppForeground) {
       this.saveWatchProgress(this.currentPosition, this.duration, true);
+      if (this.bgPiPCheckTimer !== -1) {
+        clearTimeout(this.bgPiPCheckTimer);
+        this.bgPiPCheckTimer = -1;
+      }
       if (!this.backgroundAudioPref && !this.isAudioOnly) {
-        this.playerController.pause();
+        if (this.isPiPActive || this.isPiPTransitioning) {
+          return;
+        }
+        if (this.shouldAutoStartPiP()) {
+          this.bgPiPCheckTimer = setTimeout(() => {
+            this.bgPiPCheckTimer = -1;
+            if (!this.isAppForeground && !this.isPiPActive && !this.isPiPTransitioning &&
+              !this.backgroundAudioPref && !this.isAudioOnly && !this.isDisappeared) {
+              this.playerController.pause();
+            }
+          }, 650);
+        } else {
+          this.playerController.pause();
+        }
       }
     } else {
+      if (this.bgPiPCheckTimer !== -1) {
+        clearTimeout(this.bgPiPCheckTimer);
+        this.bgPiPCheckTimer = -1;
+      }
       if (this.surfaceId) {
         try {
           const freshSurface = this.xComponentController.getXComponentSurfaceId();
@@ -337,6 +579,7 @@ struct PlayerPage {
   aboutToDisappear(): void {
     this.isDisappeared = true;
     this.saveWatchProgress(this.currentPosition, this.duration, true);
+    this.disposePiPController();
     this.applySystemBars(false, true);
     this.applyFullscreenOrientation(false);
     LocalStore.getInstance().removePreferencesListener(this.prefsListener);
@@ -846,6 +1089,9 @@ struct PlayerPage {
             try {
               this.surfaceId = this.xComponentController.getXComponentSurfaceId();
               this.playerController.setSurfaceId(this.surfaceId);
+              if (this.pipSupported && this.pipEnabledPref) {
+                this.ensurePiPController();
+              }
               this.startPlayback(this.currentEpisodeIndex);
             } catch (e) {
               hilog.error(DOMAIN, TAG, 'XComponent onLoad error: %{public}s', JSON.stringify(e));
@@ -1067,6 +1313,8 @@ struct PlayerPage {
             isAudioOnly: this.isAudioOnly,
             isOfflineMode: this.isOfflineMode,
             danmakuEnabled: this.danmakuEnabled,
+            showPiPButton: this.pipSupported && this.pipEnabledPref && this.effectiveLayoutMode !== 'tv',
+            isPiPActive: this.isPiPActive,
             qualityLabel: this.getQualityBadgeText(),
             speed: this.speed,
             currentPosition: this.currentPosition,
@@ -1103,10 +1351,18 @@ struct PlayerPage {
             },
             onToggleAudioOnly: () => {
               this.isAudioOnly = !this.isAudioOnly;
+              if (this.isAudioOnly && this.isPiPActive && this.pipController) {
+                this.pipController.stopPiP().catch(() => {});
+              }
+              this.syncPiPAutoStart();
               this.resetControlsTimer();
             },
             onToggleFullscreen: () => {
               this.isFullscreen = !this.isFullscreen;
+              this.resetControlsTimer();
+            },
+            onTogglePiP: () => {
+              this.togglePictureInPicture();
               this.resetControlsTimer();
             },
             onSeek: (value: number) => {
