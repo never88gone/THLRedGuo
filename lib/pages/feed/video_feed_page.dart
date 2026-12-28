@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:THLRedLook/core/feed/video_feed_controller.dart';
+import 'package:THLRedLook/core/player/playback_preferences.dart';
 import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/pages/detail/detail_page.dart';
@@ -191,10 +192,19 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
     super.dispose();
   }
 
-  Widget _page(int index) {
+  Widget _page(int index, {required bool tripleMode}) {
     final current = index == feed.index;
-    final detail = current ? feed.detail : null;
-    if (current && feed.active && detail != null && !feed.loadingDetail) {
+    final inWindow = tripleMode && (index - feed.index).abs() <= 1;
+    final detail = current
+        ? feed.detail
+        : inWindow
+        ? feed.detailFor(feed.items[index].drama.id)
+        : null;
+    final shouldMountPlayer =
+        feed.active &&
+        detail != null &&
+        ((current && !feed.loadingDetail) || inWindow);
+    if (shouldMountPlayer) {
       final watched = feed.store.watched(detail.drama.id);
       final initial = watched == null
           ? (feed.items[index].episode - 1).clamp(0, detail.episodes.length - 1)
@@ -208,7 +218,8 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
         repository: feed.repository,
         store: feed.store,
         feed: true,
-        playbackQueue: feed.playback,
+        feedActive: current && feed.active,
+        playbackQueue: tripleMode ? null : feed.playback,
         playerFactory: widget.playerFactory,
         videoBuilder: widget.videoBuilder,
         onOpenDetail: () => unawaited(_openDetail()),
@@ -259,196 +270,205 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: feed,
-    builder: (context, _) => Theme(
-      data: ThemeData.dark(),
-      child: ColoredBox(
-        key: const ValueKey('video-feed'),
-        color: AppColors.black,
-        child: !feed.allowed
-            ? const StatusPanel(title: '当前用户未开放精选短剧', message: '可在设置中调整站源权限。')
-            : feed.items.isEmpty
-            ? feed.loading
-                  ? const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: AppColors.white70),
-                          SizedBox(height: 16),
-                          Text(
-                            '正在加载精彩短剧视频...',
-                            style: TextStyle(
-                              color: AppColors.white70,
-                              fontSize: 14,
+    animation: Listenable.merge([feed, feed.store]),
+    builder: (context, _) {
+      final tripleMode =
+          feed.store.playbackPreferences.feedPlayerMode ==
+          FeedPlayerMode.triple;
+      return Theme(
+        data: ThemeData.dark(),
+        child: ColoredBox(
+          key: const ValueKey('video-feed'),
+          color: AppColors.black,
+          child: !feed.allowed
+              ? const StatusPanel(title: '当前用户未开放精选短剧', message: '可在设置中调整站源权限。')
+              : feed.items.isEmpty
+              ? feed.loading
+                    ? const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(color: AppColors.white70),
+                            SizedBox(height: 16),
+                            Text(
+                              '正在加载精彩短剧视频...',
+                              style: TextStyle(
+                                color: AppColors.white70,
+                                fontSize: 14,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : StatusPanel(
-                      title: feed.error == null ? '暂无推荐' : '推荐暂时无法加载',
-                      message: feed.error ?? '刷新后获取新的推荐',
-                      onRetry: _refresh,
-                      secondaryAction:
-                          feed.error != null &&
-                              SourceResetCoordinator.shouldOfferReset(
-                                errorCode: feed.errorCode,
-                                errorMessage: feed.error,
-                                dramaSource: feed.sourceId,
-                                supportsSourceManagement:
-                                    feed.repository.supportsSourceManagement,
-                              )
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SourceResetHintBanner(),
-                                SourceResetButton(
-                                  repository: feed.repository,
-                                  store: feed.store,
-                                  compact: true,
-                                ),
-                              ],
-                            )
-                          : null,
-                    )
-            : CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(LogicalKeyboardKey.pageDown): () =>
-                      unawaited(_move(1)),
-                  const SingleActivator(LogicalKeyboardKey.pageUp): () =>
-                      unawaited(_move(-1)),
-                },
-                child: NotificationListener<FeedChromeVisibilityNotification>(
-                  onNotification: (notification) {
-                    if (_chromeVisible != notification.visible && mounted) {
-                      setState(() => _chromeVisible = notification.visible);
-                    }
-                    return true;
-                  },
-                  child: Stack(
-                    children: [
-                      PageView.builder(
-                        key: const ValueKey('feed-pager'),
-                        controller: _pages,
-                        scrollDirection: Axis.vertical,
-                        itemCount: feed.items.length,
-                        onPageChanged: (index) {
-                          if (!_chromeVisible && mounted) {
-                            setState(() => _chromeVisible = true);
-                          }
-                          feed.select(index);
-                        },
-                        itemBuilder: (context, index) => _page(index),
-                      ),
-                      SafeArea(
-                        bottom: false,
-                        child: AnimatedOpacity(
-                          opacity: _chromeVisible ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          child: IgnorePointer(
-                            ignoring: !_chromeVisible,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-                              child: Column(
+                          ],
+                        ),
+                      )
+                    : StatusPanel(
+                        title: feed.error == null ? '暂无推荐' : '推荐暂时无法加载',
+                        message: feed.error ?? '刷新后获取新的推荐',
+                        onRetry: _refresh,
+                        secondaryAction:
+                            feed.error != null &&
+                                SourceResetCoordinator.shouldOfferReset(
+                                  errorCode: feed.errorCode,
+                                  errorMessage: feed.error,
+                                  dramaSource: feed.sourceId,
+                                  supportsSourceManagement:
+                                      feed.repository.supportsSourceManagement,
+                                )
+                            ? Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Row(
-                                    children: [
-                                      const Text(
-                                        '推荐',
-                                        style: TextStyle(
-                                          color: AppColors.white,
-                                          fontSize: 21,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Text(
-                                          feed.sourceName.isNotEmpty
-                                              ? '${feed.sourceName} · 上滑换剧'
-                                              : '上滑换剧',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: AppColors.white70,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey('feed-refresh'),
-                                        tooltip: '刷新推荐',
-                                        onPressed: feed.loading
-                                            ? null
-                                            : _refresh,
-                                        color: AppColors.white,
-                                        icon: const Icon(Icons.refresh),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey('feed-previous'),
-                                        tooltip: '上一部',
-                                        onPressed: feed.index > 0
-                                            ? () => unawaited(_move(-1))
-                                            : null,
-                                        color: AppColors.white,
-                                        icon: const Icon(
-                                          Icons.keyboard_arrow_up,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey('feed-next'),
-                                        tooltip: '下一部',
-                                        onPressed: () => unawaited(_move(1)),
-                                        color: AppColors.white,
-                                        icon: const Icon(
-                                          Icons.keyboard_arrow_down,
-                                        ),
-                                      ),
-                                    ],
+                                  const SourceResetHintBanner(),
+                                  SourceResetButton(
+                                    repository: feed.repository,
+                                    store: feed.store,
+                                    compact: true,
                                   ),
-                                  if (feed.loadingMore)
-                                    const LinearProgressIndicator(minHeight: 2),
-                                  if (feed.moreError != null)
-                                    Material(
-                                      color: AppColors.feedOverlayDark,
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Row(
-                                        children: [
-                                          const SizedBox(width: 10),
-                                          const Expanded(
-                                            child: Text(
-                                              '更多推荐暂时加载失败',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
-                                          ),
-                                          TextButton(
-                                            key: const ValueKey(
-                                              'feed-retry-more',
-                                            ),
-                                            onPressed: () =>
-                                                unawaited(feed.retryMore()),
-                                            child: Text(
-                                              feed.restartRequired
-                                                  ? '刷新'
-                                                  : '重试',
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
                                 ],
+                              )
+                            : null,
+                      )
+              : CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                        unawaited(_move(1)),
+                    const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                        unawaited(_move(-1)),
+                  },
+                  child: NotificationListener<FeedChromeVisibilityNotification>(
+                    onNotification: (notification) {
+                      if (_chromeVisible != notification.visible && mounted) {
+                        setState(() => _chromeVisible = notification.visible);
+                      }
+                      return true;
+                    },
+                    child: Stack(
+                      children: [
+                        PageView.builder(
+                          key: const ValueKey('feed-pager'),
+                          controller: _pages,
+                          scrollDirection: Axis.vertical,
+                          allowImplicitScrolling: tripleMode,
+                          itemCount: feed.items.length,
+                          onPageChanged: (index) {
+                            if (!_chromeVisible && mounted) {
+                              setState(() => _chromeVisible = true);
+                            }
+                            feed.select(index);
+                          },
+                          itemBuilder: (context, index) =>
+                              _page(index, tripleMode: tripleMode),
+                        ),
+                        SafeArea(
+                          bottom: false,
+                          child: AnimatedOpacity(
+                            opacity: _chromeVisible ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: IgnorePointer(
+                              ignoring: !_chromeVisible,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Text(
+                                          '推荐',
+                                          style: TextStyle(
+                                            color: AppColors.white,
+                                            fontSize: 21,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            feed.sourceName.isNotEmpty
+                                                ? '${feed.sourceName} · 上滑换剧'
+                                                : '上滑换剧',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: AppColors.white70,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          key: const ValueKey('feed-refresh'),
+                                          tooltip: '刷新推荐',
+                                          onPressed: feed.loading
+                                              ? null
+                                              : _refresh,
+                                          color: AppColors.white,
+                                          icon: const Icon(Icons.refresh),
+                                        ),
+                                        IconButton(
+                                          key: const ValueKey('feed-previous'),
+                                          tooltip: '上一部',
+                                          onPressed: feed.index > 0
+                                              ? () => unawaited(_move(-1))
+                                              : null,
+                                          color: AppColors.white,
+                                          icon: const Icon(
+                                            Icons.keyboard_arrow_up,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          key: const ValueKey('feed-next'),
+                                          tooltip: '下一部',
+                                          onPressed: () => unawaited(_move(1)),
+                                          color: AppColors.white,
+                                          icon: const Icon(
+                                            Icons.keyboard_arrow_down,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (feed.loadingMore)
+                                      const LinearProgressIndicator(
+                                        minHeight: 2,
+                                      ),
+                                    if (feed.moreError != null)
+                                      Material(
+                                        color: AppColors.feedOverlayDark,
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Row(
+                                          children: [
+                                            const SizedBox(width: 10),
+                                            const Expanded(
+                                              child: Text(
+                                                '更多推荐暂时加载失败',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              key: const ValueKey(
+                                                'feed-retry-more',
+                                              ),
+                                              onPressed: () =>
+                                                  unawaited(feed.retryMore()),
+                                              child: Text(
+                                                feed.restartRequired
+                                                    ? '刷新'
+                                                    : '重试',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-      ),
-    ),
+        ),
+      );
+    },
   );
 }

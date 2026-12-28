@@ -206,7 +206,9 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                color: isDark
+                    ? AppColors.glassSurfaceDarkTop
+                    : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -330,6 +332,79 @@ class PlaybackSettingsPage extends StatelessWidget {
                           },
                         ),
                         const Divider(height: 1, indent: 56),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.view_carousel_rounded,
+                                    size: 22,
+                                    color: isDark
+                                        ? AppColors.whiteWithAlpha(0.7)
+                                        : AppColors.greyDark,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      '推荐流播放器模式',
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                prefs.feedPlayerMode.description,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  for (final mode in FeedPlayerMode.values)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 3,
+                                        ),
+                                        child: SettingsOptionPill(
+                                          key: ValueKey(
+                                            'settings-feed-mode-${mode.name}',
+                                          ),
+                                          label: mode.label,
+                                          selected:
+                                              prefs.feedPlayerMode == mode,
+                                          isDark: isDark,
+                                          onTap: () async {
+                                            if (prefs.feedPlayerMode == mode) {
+                                              return;
+                                            }
+                                            final updated = prefs.copyWith(
+                                              feedPlayerMode: mode,
+                                            );
+                                            await saveUserChange(
+                                              context,
+                                              () =>
+                                                  store.setPlaybackPreferences(
+                                                    updated,
+                                                  ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 56),
                         SettingsSwitchTile(
                           key: const ValueKey(
                             'settings-episode-transition-switch',
@@ -414,7 +489,9 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                color: isDark
+                    ? AppColors.glassSurfaceDarkTop
+                    : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),
@@ -568,7 +645,9 @@ class PlaybackSettingsPage extends StatelessWidget {
 
               Card(
                 elevation: 0,
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                color: isDark
+                    ? AppColors.glassSurfaceDarkTop
+                    : AppColors.glassSurfaceLightTop,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
                 ),

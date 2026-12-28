@@ -36,7 +36,10 @@ class VideoFeedController extends ChangeNotifier {
   String _session = '';
   String _source = '';
   final _details = <String, DramaDetail>{};
+  final _preloadingDetails = <String>{};
   Timer? _selectionTimer;
+
+  DramaDetail? detailFor(String dramaId) => _details[dramaId];
 
   String _resolveSource() {
     final current = store.source;
@@ -63,6 +66,7 @@ class VideoFeedController extends ChangeNotifier {
     index = 0;
     _page = 0;
     _details.clear();
+    _preloadingDetails.clear();
     _session = '';
     loading = false;
     loadingMore = false;
@@ -114,6 +118,7 @@ class VideoFeedController extends ChangeNotifier {
     detail = null;
     index = _page = 0;
     _details.clear();
+    _preloadingDetails.clear();
     loading = true;
     loadingMore = false;
     hasMore = true;
@@ -257,7 +262,8 @@ class VideoFeedController extends ChangeNotifier {
       detailError = null;
       loadingDetail = false;
       notifyListeners();
-      _preloadNext();
+      unawaited(store.markFeedSeen(target.drama.id));
+      _preloadAdjacent();
     } else {
       loadingDetail = true;
       detailError = null;
@@ -345,7 +351,7 @@ class VideoFeedController extends ChangeNotifier {
       detailError = null;
       loadingDetail = false;
       notifyListeners();
-      _preloadNext();
+      _preloadAdjacent();
       return;
     }
     _preparing = true;
@@ -374,14 +380,12 @@ class VideoFeedController extends ChangeNotifier {
             throw AppFailure('这部短剧暂未返回可播放集数，请重试或上滑换一部');
           }
           _details[currentTarget.drama.id] = loaded;
-          while (_details.length > 6) {
-            _details.remove(_details.keys.first);
-          }
+          _pruneDetails();
           detail = loaded;
           loadingDetail = false;
           notifyListeners();
           unawaited(store.markFeedSeen(currentTarget.drama.id));
-          _preloadNext();
+          _preloadAdjacent();
           break;
         } catch (failure) {
           if (_disposed || !active || ticket != _selection) continue;
@@ -397,20 +401,47 @@ class VideoFeedController extends ChangeNotifier {
     }
   }
 
-  void _preloadNext() {
-    final nextIndex = index + 1;
-    if (nextIndex < items.length) {
-      final nextDrama = items[nextIndex].drama;
-      if (!_details.containsKey(nextDrama.id)) {
-        unawaited(() async {
-          try {
-            final loaded = await repository.detail(nextDrama);
-            if (!_disposed && loaded.episodes.isNotEmpty) {
-              _details[nextDrama.id] = loaded;
-            }
-          } catch (_) {}
-        }());
+  void _pruneDetails() {
+    if (_details.length <= 10) return;
+    final protected = <String>{
+      for (var i = index - 1; i <= index + 1; i++)
+        if (i >= 0 && i < items.length) items[i].drama.id,
+    };
+    final removable = _details.keys
+        .where((id) => !protected.contains(id))
+        .toList();
+    for (final id in removable) {
+      if (_details.length <= 10) break;
+      _details.remove(id);
+    }
+  }
+
+  void _preloadAdjacent() {
+    final generation = _generation;
+    for (final neighbor in [index + 1, index - 1]) {
+      if (neighbor < 0 || neighbor >= items.length) continue;
+      final drama = items[neighbor].drama;
+      if (_details.containsKey(drama.id) ||
+          _preloadingDetails.contains(drama.id)) {
+        continue;
       }
+      _preloadingDetails.add(drama.id);
+      unawaited(() async {
+        try {
+          final loaded = await repository.detail(drama);
+          if (_disposed || generation != _generation) return;
+          if (loaded.episodes.isNotEmpty) {
+            _details[drama.id] = loaded;
+            _pruneDetails();
+            if (active && (neighbor - index).abs() <= 1) {
+              notifyListeners();
+            }
+          }
+        } catch (_) {
+        } finally {
+          _preloadingDetails.remove(drama.id);
+        }
+      }());
     }
   }
 
