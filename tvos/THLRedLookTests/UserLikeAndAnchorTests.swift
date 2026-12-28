@@ -487,4 +487,169 @@ final class UserLikeAndAnchorTests: XCTestCase {
         XCTAssertFalse(loading3)
         XCTAssertEqual(attempts, 3)
     }
+
+    func testSubscribeItemSeparatesSeriesIdAndItemIdGeneratesSubtitleAndDeleteIds() throws {
+        let comingItem = try XCTUnwrap(HongguoSubscribeItem(row: [
+            "id": "7712340773387111448",
+            "itemId": "7799887766554433221",
+            "title": "待上线测试剧",
+            "isOnline": false,
+            "onlineDate": "12月30日上线",
+            "episodes": 0
+        ], isOnlineTab: false))
+        XCTAssertEqual(comingItem.seriesId, "7712340773387111448")
+        XCTAssertEqual(comingItem.itemId, "7799887766554433221")
+        XCTAssertEqual(comingItem.drama.id, "hongguo:7712340773387111448")
+        XCTAssertEqual(comingItem.drama.sourceId, "7712340773387111448")
+        XCTAssertEqual(comingItem.subtitle, "12月30日上线")
+        XCTAssertEqual(comingItem.deleteIds, ["7799887766554433221", "7712340773387111448"])
+
+        let onlineItem = try XCTUnwrap(HongguoSubscribeItem(row: [
+            "id": "7712340773387111449",
+            "itemId": "7712340773387111449",
+            "title": "已上线测试剧",
+            "isOnline": true,
+            "episodes": 80
+        ], isOnlineTab: true))
+        XCTAssertEqual(onlineItem.subtitle, "已上线 · 全 80 集")
+        XCTAssertEqual(onlineItem.deleteIds, ["7712340773387111449"])
+    }
+
+    @MainActor
+    func testReservationFilterSwitchDoesNotDropRequestAndPropagatesSessionId() async throws {
+        let model = LibraryViewModel()
+        model.isAccountAvailable = { true }
+
+        var comingContinuation: CheckedContinuation<HongguoCollectionPage<HongguoSubscribeItem>, Error>?
+        var recordedSessionCalls: [(offset: Int, isOnline: Bool, sessionId: String)] = []
+
+        let comingRow = try XCTUnwrap(HongguoSubscribeItem(row: [
+            "id": "7712340773387111448",
+            "itemId": "7799887766554433221",
+            "title": "待上线1",
+            "isOnline": false
+        ], isOnlineTab: false))
+        let onlinePage1 = try XCTUnwrap(HongguoSubscribeItem(row: [
+            "id": "7712340773387111450",
+            "itemId": "7799887766554433223",
+            "title": "已上线1",
+            "isOnline": true,
+            "episodes": 60
+        ], isOnlineTab: true))
+        let onlinePage2 = try XCTUnwrap(HongguoSubscribeItem(row: [
+            "id": "7712340773387111451",
+            "itemId": "7799887766554433224",
+            "title": "已上线2",
+            "isOnline": true,
+            "episodes": 70
+        ], isOnlineTab: true))
+
+        model.reserveSessionRequest = { offset, isOnline, sessionId in
+            recordedSessionCalls.append((offset, isOnline, sessionId))
+            if !isOnline {
+                return try await withCheckedThrowingContinuation { comingContinuation = $0 }
+            }
+            if offset == 0 {
+                return HongguoCollectionPage(items: [onlinePage1], hasMore: true, nextOffset: 20, sessionId: "sub_sess_1")
+            }
+            return HongguoCollectionPage(items: [onlinePage2], hasMore: false, nextOffset: 40, sessionId: "sub_sess_1")
+        }
+
+        let initialComingTask = Task { await model.loadAccount(.reservations) }
+        await Task.yield()
+        XCTAssertTrue(model.loadingTabs.contains(.reservations))
+
+        model.switchReserveFilter(true)
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(model.officialReservedOnline.map(\.title), ["已上线1"])
+
+        comingContinuation?.resume(returning: HongguoCollectionPage(items: [comingRow], hasMore: false, nextOffset: nil))
+        await initialComingTask.value
+        XCTAssertEqual(model.officialReservedComing.map(\.title), ["待上线1"])
+        XCTAssertEqual(model.officialReservedOnline.map(\.title), ["已上线1"])
+
+        await model.loadAccount(.reservations, more: true)
+        XCTAssertEqual(model.officialReservedOnline.map(\.title), ["已上线1", "已上线2"])
+        XCTAssertEqual(recordedSessionCalls.last?.offset, 20)
+        XCTAssertEqual(recordedSessionCalls.last?.sessionId, "sub_sess_1")
+
+        await model.loadAccount(.reservations, refresh: true)
+        XCTAssertEqual(recordedSessionCalls.last?.offset, 0)
+        XCTAssertEqual(recordedSessionCalls.last?.sessionId, "")
+    }
+
+    func testSocialServiceSubscribedDramasSessionIdAndDeleteFailList() async throws {
+        final class ReservationProtocol: URLProtocol {
+            static let lock = NSLock()
+            static var observedListQuery: [URLQueryItem] = []
+            static var deleteFailList: [String] = []
+
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                let url = request.url!
+                let body: Data
+                if url.path.contains("device_register") {
+                    body = Data(#"{"device_id_str":"7345678901234567100","install_id_str":"7345678901234567200"}"#.utf8)
+                } else if url.path.contains("/reading/user/subscribe/list/v") {
+                    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    Self.lock.withLock { Self.observedListQuery = query }
+                    body = Data(#"{"code":0,"data":{"has_more":false,"next_offset":0,"session_id":"sess-xyz","subscribe_items":[{"item_id":"7799887766554433221","is_online":true,"subscribe_data":{"series_id":"7712340773387111448","title":"真实映射短剧","episode_cnt":55}}]}}"#.utf8)
+                } else if url.path.contains("/reading/user/subscribe/delete/v") {
+                    let fails = Self.lock.withLock { Self.deleteFailList }
+                    body = try! JSONSerialization.data(withJSONObject: ["code": 0, "data": ["StatusCode": 0, "del_fail_list": fails]])
+                } else {
+                    body = Data("{}".utf8)
+                }
+                let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReservationProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let defaultsSuite = "THLSubscribeSocial.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuite))
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+        defaults.set(#"{"device_id":"7345678901234567100","iid":"7345678901234567200","cdid":"synthetic-device"}"#, forKey: "thl_tv_hongguo_device_session")
+
+        let account = HongguoAccountRecord(
+            id: "acc-1",
+            nickname: "测试",
+            cookies: [HongguoCookie(name: "sessionid", value: "synthetic-session", domain: ".snssdk.com", path: "/", expires: .distantFuture)],
+            device: ["device_id": "7345678901234567100", "iid": "7345678901234567200", "cdid": "synthetic-device"]
+        )
+        let bridge = NativeBridge(baseDirectory: tempDir, httpSession: session, deviceDefaults: defaults, accountSnapshot: { (account, 1) })
+        let transport = HongguoAccountTransport(bridge: bridge)
+        transport.setTransport(session)
+        let vault = HongguoAccountVault(service: "THLSubscribeSocialTest.\(UUID().uuidString)")
+        defer { try? vault.logout() }
+        let service = await MainActor.run { HongguoAccountSocialService(transportService: transport, vault: vault) }
+
+        let page = try await service.subscribedDramas(offset: 20, isOnline: true, sessionId: "prev-sess", loggedIn: true, attempt: 1, account: account)
+        XCTAssertEqual(page.sessionId, "sess-xyz")
+        XCTAssertEqual(page.items.first?.seriesId, "7712340773387111448")
+        XCTAssertEqual(page.items.first?.itemId, "7799887766554433221")
+        XCTAssertEqual(page.items.first?.drama.sourceId, "7712340773387111448")
+        XCTAssertEqual(ReservationProtocol.lock.withLock { ReservationProtocol.observedListQuery.first(where: { $0.name == "session_id" })?.value }, "prev-sess")
+
+        ReservationProtocol.lock.withLock { ReservationProtocol.deleteFailList = ["7799887766554433221"] }
+        do {
+            try await service.deleteSubscribedDramas(["7799887766554433221"], isOnline: true, loggedIn: true, owner: 1, attempt: 1, account: account)
+            XCTFail("所有传入编号均在 del_fail_list 时应报错")
+        } catch let error as HongguoAccountError {
+            XCTAssertEqual(error, .writeNotConfirmed)
+        }
+
+        ReservationProtocol.lock.withLock { ReservationProtocol.deleteFailList = [] }
+        try await service.deleteSubscribedDramas(["7799887766554433221", "7712340773387111448"], isOnline: true, loggedIn: true, owner: 1, attempt: 1, account: account)
+    }
 }

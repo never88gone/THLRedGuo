@@ -178,18 +178,23 @@ final class HongguoAccountSocialService {
     func subscribedDramas(
         offset: Int = 0,
         isOnline: Bool = false,
+        sessionId: String = "",
         loggedIn: Bool,
         attempt: Int,
         account: HongguoAccountRecord?
     ) async throws -> HongguoCollectionPage<HongguoSubscribeItem> {
+        var payload: [String: String] = [
+            "offset": String(offset),
+            "limit": "20",
+            "isOnline": isOnline ? "true" : "false",
+            "tabType": "13"
+        ]
+        if !sessionId.isEmpty {
+            payload["sessionId"] = sessionId
+        }
         let result = try await readCollection(
             "subscribeList",
-            payload: [
-                "offset": String(offset),
-                "limit": "20",
-                "isOnline": isOnline ? "true" : "false",
-                "tabType": "13"
-            ],
+            payload: payload,
             loggedIn: loggedIn,
             attempt: attempt,
             account: account
@@ -200,8 +205,9 @@ final class HongguoAccountSocialService {
         return HongguoCollectionPage(
             items: rows.compactMap { HongguoSubscribeItem(row: $0, isOnlineTab: isOnline) },
             hasMore: more,
-            nextOffset: result["nextOffset"] as? Int,
-            unsupportedCount: result["unsupportedCount"] as? Int ?? 0
+            nextOffset: (result["nextOffset"] as? NSNumber)?.intValue ?? (result["nextOffset"] as? Int),
+            unsupportedCount: result["unsupportedCount"] as? Int ?? 0,
+            sessionId: (result["sessionId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 
@@ -242,12 +248,22 @@ final class HongguoAccountSocialService {
         attempt: Int,
         account: HongguoAccountRecord?
     ) async throws {
-        guard loggedIn, !itemIds.isEmpty else { throw HongguoAccountError.invalid }
-        guard let data = try? JSONSerialization.data(withJSONObject: itemIds),
+        guard loggedIn else { throw HongguoAccountError.invalid }
+        var cleanIds: [String] = []
+        var seen = Set<String>()
+        for raw in itemIds {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stripped = trimmed.hasPrefix("hongguo:") ? String(trimmed.dropFirst("hongguo:".count)) : trimmed
+            if !stripped.isEmpty && seen.insert(stripped).inserted {
+                cleanIds.append(stripped)
+            }
+        }
+        guard !cleanIds.isEmpty else { throw HongguoAccountError.invalid }
+        guard let data = try? JSONSerialization.data(withJSONObject: cleanIds),
               let idsJson = String(data: data, encoding: .utf8) else {
             throw HongguoAccountError.invalid
         }
-        _ = try await transportService.call(
+        let result = try await transportService.call(
             "subscribeDelete",
             payload: [
                 "itemIds": idsJson,
@@ -259,7 +275,12 @@ final class HongguoAccountSocialService {
             existing: true,
             account: account,
             cookies: []
-        )
+        ).result
+        if let failedIds = result["delFailList"] as? [String],
+           !failedIds.isEmpty,
+           Set(cleanIds).isSubset(of: Set(failedIds)) {
+            throw HongguoAccountError.writeNotConfirmed
+        }
     }
 
     func readCreators(

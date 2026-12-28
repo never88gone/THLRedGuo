@@ -26,13 +26,19 @@ public final class LibraryViewModel: ObservableObject {
     private var reserveMore: Set<Bool> = []
     private var reserveLoaded: Set<Bool> = []
     private var reserveFailed: Set<Bool> = []
+    private var reserveLoading: Set<Bool> = []
+    private var reserveLoadingMore: Set<Bool> = []
+    private var reserveNeedsRefresh: Set<Bool> = []
+    private var reserveSessionIds: [Bool: String] = [:]
     private var reserveEmptyPages: [Bool: Int] = [:]
     private var reserveErrors: [Bool: String] = [:]
     private var accountRevision: UInt64?
     private var ownerGeneration: UInt64 = 0
     private var loadTokenSequence: UInt64 = 0
     private var activeTabTokens: [LibraryTab: UInt64] = [:]
-    private var activeReserveToken: UInt64 = 0
+    private var activeReserveTokens: [Bool: UInt64] = [:]
+    private var reserveVersionSeen: UInt64 = HongguoAccountModel.shared.reserveVersion
+    private var customReserveRequestSet = false
 
     private static func isCancellationError(_ error: Error) -> Bool {
         if error is CancellationError || Task.isCancelled { return true }
@@ -64,7 +70,12 @@ public final class LibraryViewModel: ObservableObject {
     var ownerRevision: () -> UInt64 = { HongguoAccountVault.shared.snapshot.revision }
     var followingRequest: (Int, Int) async throws -> HongguoCollectionPage<Anchor> = { try await HongguoAccountModel.shared.followingCreators(offset: $0, douyinOffset: $1) }
     var likesRequest: (Int) async throws -> HongguoCollectionPage<HongguoLikedVideo> = { try await HongguoAccountModel.shared.likedVideos(offset: $0) }
-    var reserveRequest: (Int, Bool) async throws -> HongguoCollectionPage<HongguoSubscribeItem> = { try await HongguoAccountModel.shared.subscribedDramas(offset: $0, isOnline: $1) }
+    var reserveRequest: (Int, Bool) async throws -> HongguoCollectionPage<HongguoSubscribeItem> = { try await HongguoAccountModel.shared.subscribedDramas(offset: $0, isOnline: $1) } {
+        didSet { customReserveRequestSet = true }
+    }
+    var reserveSessionRequest: (Int, Bool, String) async throws -> HongguoCollectionPage<HongguoSubscribeItem> = {
+        try await HongguoAccountModel.shared.subscribedDramas(offset: $0, isOnline: $1, sessionId: $2)
+    }
     var removeReserveRequest: ([String], Bool) async throws -> Void = { try await HongguoAccountModel.shared.deleteSubscribedDramas($0, isOnline: $1) }
     var profileRequest: (String) async throws -> Anchor = { try await HongguoAccountModel.shared.creatorProfile($0) }
 
@@ -72,17 +83,38 @@ public final class LibraryViewModel: ObservableObject {
         let revision = ownerRevision()
         guard revision != accountRevision else { return }
         accountRevision = revision; ownerGeneration &+= 1; accountLists = [:]; accountErrors = [:]; loadingTabs = []; loadingMoreTabs = []
-        activeTabTokens = [:]; activeReserveToken = 0
+        activeTabTokens = [:]; activeReserveTokens = [:]
         officialLikes = []; officialAnchors = []; officialReservedComing = []; officialReservedOnline = []
         moreTabs = []; loadedTabs = []; failedRefresh = []; offsets = [:]; douyinOffset = 0; emptyPages = [:]
-        reserveOffsets = [:]; reserveMore = []; reserveLoaded = []; reserveFailed = []; reserveEmptyPages = [:]; reserveErrors = [:]
+        reserveOffsets = [:]; reserveMore = []; reserveLoaded = []; reserveFailed = []; reserveLoading = []; reserveLoadingMore = []
+        reserveNeedsRefresh = []; reserveSessionIds = [:]; reserveEmptyPages = [:]; reserveErrors = [:]
+        reserveVersionSeen = HongguoAccountModel.shared.reserveVersion
+    }
+
+    private func syncReservationFlagsForSelectedFilter() {
+        let online = selectedReserveOnline
+        if reserveLoading.contains(online) {
+            loadingTabs.insert(.reservations)
+        } else {
+            loadingTabs.remove(.reservations)
+        }
+        if reserveLoadingMore.contains(online) {
+            loadingMoreTabs.insert(.reservations)
+        } else {
+            loadingMoreTabs.remove(.reservations)
+        }
+        if reserveMore.contains(online) {
+            moreTabs.insert(.reservations)
+        } else {
+            moreTabs.remove(.reservations)
+        }
+        accountErrors[.reservations] = reserveErrors[online]
     }
 
     func switchReserveFilter(_ online: Bool) {
         guard selectedReserveOnline != online else { return }
         selectedReserveOnline = online
-        accountErrors[.reservations] = reserveErrors[online]
-        if reserveMore.contains(online) { moreTabs.insert(.reservations) } else { moreTabs.remove(.reservations) }
+        syncReservationFlagsForSelectedFilter()
         Task { await loadAccount(.reservations) }
     }
 
@@ -152,54 +184,63 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func loadReservations(online: Bool, refresh: Bool, more: Bool) async {
-        let effectiveRefresh = refresh || reserveFailed.contains(online)
+        let effectiveRefresh = refresh || reserveFailed.contains(online) || reserveNeedsRefresh.contains(online)
         let currentItems = online ? officialReservedOnline : officialReservedComing
         let shouldRefresh = effectiveRefresh || (!more && currentItems.isEmpty && !reserveLoaded.contains(online))
         let revision = accountRevision!
         let generation = ownerGeneration
-        guard officialAccount, !loadingTabs.contains(.reservations),
+        guard officialAccount,
+              refresh || !reserveLoading.contains(online),
               shouldRefresh || (more ? reserveMore.contains(online) : !reserveLoaded.contains(online)) else { return }
         let isPagination = !effectiveRefresh && more
         let token = nextLoadToken()
-        activeReserveToken = token
-        loadingTabs.insert(.reservations)
-        if isPagination { loadingMoreTabs.insert(.reservations) } else { loadingMoreTabs.remove(.reservations) }
+        activeReserveTokens[online] = token
+        reserveLoading.insert(online)
+        if isPagination { reserveLoadingMore.insert(online) } else { reserveLoadingMore.remove(online) }
         reserveErrors[online] = nil
-        if selectedReserveOnline == online { accountErrors[.reservations] = nil }
+        syncReservationFlagsForSelectedFilter()
         defer {
-            if accountRevision == revision && ownerGeneration == generation && activeReserveToken == token {
-                loadingTabs.remove(.reservations)
-                loadingMoreTabs.remove(.reservations)
+            if accountRevision == revision && ownerGeneration == generation && activeReserveTokens[online] == token {
+                reserveLoading.remove(online)
+                reserveLoadingMore.remove(online)
+                syncReservationFlagsForSelectedFilter()
             }
         }
         let offset = effectiveRefresh ? 0 : (reserveOffsets[online] ?? 0)
+        let reqSessionId = effectiveRefresh ? "" : (reserveSessionIds[online] ?? "")
         do {
-            let page = try await reserveRequest(offset, online)
-            guard accountRevision == revision, ownerRevision() == revision, activeReserveToken == token else { return }
+            let page: HongguoCollectionPage<HongguoSubscribeItem>
+            if customReserveRequestSet {
+                page = try await reserveRequest(offset, online)
+            } else {
+                page = try await reserveSessionRequest(offset, online, reqSessionId)
+            }
+            guard accountRevision == revision, ownerRevision() == revision, activeReserveTokens[online] == token else { return }
             try validateCursor(page, offset: offset, douyin: 0)
             let previous = effectiveRefresh ? [] : (online ? officialReservedOnline : officialReservedComing)
             let updated = merge(previous, page.items, key: { $0.key })
             if online { officialReservedOnline = updated } else { officialReservedComing = updated }
             let added = updated.count - previous.count
             reserveOffsets[online] = page.nextOffset ?? offset
+            if !page.sessionId.isEmpty || effectiveRefresh {
+                reserveSessionIds[online] = page.sessionId
+            }
             if page.hasMore { reserveMore.insert(online) } else { reserveMore.remove(online) }
             reserveEmptyPages[online] = added == 0 ? (effectiveRefresh ? 0 : reserveEmptyPages[online] ?? 0) + 1 : 0
             if page.hasMore && reserveEmptyPages[online, default: 0] >= 3 {
                 reserveErrors[online] = "连续多页暂无可展示内容，请稍后重试"
             }
-            if selectedReserveOnline == online {
-                if page.hasMore { moreTabs.insert(.reservations) } else { moreTabs.remove(.reservations) }
-                accountErrors[.reservations] = reserveErrors[online]
-            }
             reserveFailed.remove(online)
+            reserveNeedsRefresh.remove(online)
             reserveLoaded.insert(online)
+            syncReservationFlagsForSelectedFilter()
         } catch {
-            guard accountRevision == revision, ownerRevision() == revision, activeReserveToken == token else { return }
+            guard accountRevision == revision, ownerRevision() == revision, activeReserveTokens[online] == token else { return }
             if Self.isCancellationError(error) { return }
-            if refresh { reserveFailed.insert(online) }
+            reserveFailed.insert(online)
             let message = (error as? HongguoAccountError)?.localizedDescription ?? "我的预约获取失败，请重试"
             reserveErrors[online] = message
-            if selectedReserveOnline == online { accountErrors[.reservations] = message }
+            syncReservationFlagsForSelectedFilter()
         }
     }
 
@@ -261,24 +302,34 @@ public final class LibraryViewModel: ObservableObject {
                 self.objectWillChange.send()
                 Task { @MainActor in
                     self.syncAccountOwner()
+                    let currentReserveVersion = HongguoAccountModel.shared.reserveVersion
+                    if currentReserveVersion != self.reserveVersionSeen {
+                        self.reserveVersionSeen = currentReserveVersion
+                        self.reserveNeedsRefresh = [false, true]
+                    }
                     if self.officialAccount && !HongguoAccountModel.shared.busy {
                         let isEmpty: Bool
                         let isLoaded: Bool
+                        let needsReserveReload: Bool
                         switch self.selectedTab {
                         case .anchors:
                             isEmpty = self.officialAnchors.isEmpty
                             isLoaded = self.loadedTabs.contains(.anchors)
+                            needsReserveReload = false
                         case .liked:
                             isEmpty = self.officialLikes.isEmpty
                             isLoaded = self.loadedTabs.contains(.liked)
+                            needsReserveReload = false
                         case .reservations:
                             isEmpty = (self.selectedReserveOnline ? self.officialReservedOnline : self.officialReservedComing).isEmpty
                             isLoaded = self.reserveLoaded.contains(self.selectedReserveOnline)
+                            needsReserveReload = self.reserveNeedsRefresh.contains(self.selectedReserveOnline)
                         default:
                             isEmpty = (self.accountLists[self.selectedTab] ?? []).isEmpty
                             isLoaded = self.loadedTabs.contains(self.selectedTab)
+                            needsReserveReload = false
                         }
-                        if isEmpty && !isLoaded && !self.loadingTabs.contains(self.selectedTab) && self.accountErrors[self.selectedTab] == nil {
+                        if (needsReserveReload || (isEmpty && !isLoaded)) && !self.loadingTabs.contains(self.selectedTab) && self.accountErrors[self.selectedTab] == nil {
                             await self.loadAccount(self.selectedTab)
                         }
                     }
@@ -378,12 +429,15 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     func removeReservation(_ item: HongguoSubscribeItem) async throws {
-        try await removeReserveRequest([item.itemId], item.isOnline)
-        if item.isOnline {
-            officialReservedOnline.removeAll { $0.key == item.key }
-        } else {
-            officialReservedComing.removeAll { $0.key == item.key }
+        try await removeReserveRequest(item.deleteIds, item.isOnline)
+        let matches: (HongguoSubscribeItem) -> Bool = { entry in
+            entry.key == item.key
+                || entry.seriesId == item.seriesId
+                || (!item.itemId.isEmpty && entry.itemId == item.itemId)
         }
+        officialReservedOnline.removeAll(where: matches)
+        officialReservedComing.removeAll(where: matches)
+        reserveVersionSeen = HongguoAccountModel.shared.reserveVersion
         await loadAccount(.reservations, refresh: true)
     }
 
