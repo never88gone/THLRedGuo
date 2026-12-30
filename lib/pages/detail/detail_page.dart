@@ -1697,7 +1697,8 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                           ),
                         ),
-                      if (drama.category.isNotEmpty)
+                      if (drama.category.isNotEmpty ||
+                          drama.contentTypeLabel.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,

@@ -334,7 +334,7 @@ class DramaTile extends StatelessWidget {
           selected: selected ?? false,
           ensureVisibleOnFocus: ensureVisibleOnFocus,
           label:
-              '${drama.title}，${drama.episodes}集${badge == null ? '' : '，$badge'}',
+              '${drama.title}，${drama.episodes > 0 ? '${drama.episodes}集' : (drama.contentTypeLabel.isNotEmpty ? drama.contentTypeLabel : '0集')}${badge == null ? '' : '，$badge'}',
           child: content,
         ),
       );
@@ -342,7 +342,8 @@ class DramaTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${drama.title}，${drama.episodes}集',
+      label:
+          '${drama.title}，${drama.episodes > 0 ? '${drama.episodes}集' : (drama.contentTypeLabel.isNotEmpty ? drama.contentTypeLabel : '0集')}',
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress ?? onMore,
