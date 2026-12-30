@@ -836,13 +836,27 @@ class _AccountScreenState extends State<AccountScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final deleteIds = <String>{
+    final itemIsOnline = row.isOnline;
+    final primaryId = row.itemId.isNotEmpty ? row.itemId : row.id;
+    final requestIds = <String>[if (primaryId.isNotEmpty) primaryId];
+    final syncIds = <String>{
       if (row.itemId.isNotEmpty) row.itemId,
       if (row.id.isNotEmpty) row.id,
     }.toList();
     setState(() => _mutatingReserve = true);
     try {
-      await service.deleteSubscribedDramas(deleteIds, isOnline: online);
+      try {
+        await service.deleteSubscribedDramas(
+          requestIds,
+          isOnline: itemIsOnline,
+        );
+      } catch (deleteError) {
+        if (!itemIsOnline && row.id.isNotEmpty) {
+          await service.setDramaSubscribed(row.drama, false);
+        } else {
+          rethrow;
+        }
+      }
       reservedComing.removeWhere(
         (item) =>
             item.id == row.id ||
@@ -854,7 +868,7 @@ class _AccountScreenState extends State<AccountScreen> {
             (row.itemId.isNotEmpty && item.itemId == row.itemId),
       );
       if (widget.service == null) {
-        HongguoAccountSocial.shared.markUnsubscribedIds(deleteIds);
+        HongguoAccountSocial.shared.markUnsubscribedIds(syncIds);
       }
       if (!mounted) return;
       _loadActiveReservations(refresh: true);
