@@ -85,6 +85,7 @@ jobs:
           sys.path.insert(0, str(Path('.github/ci').resolve()))
           from set_testflight_notes import api_request, get_credentials, make_jwt
           from publish_testflight import group_contains_build, public_status, request_with_retry, select_public_group
+          from sync_review_contact import DEFAULT_BUNDLE_IDS, sync_review_contact_for_app
           key, issuer, private = get_credentials()
           if not all([key, issuer, private]):
               raise SystemExit('App Store Connect credentials are missing')
@@ -98,6 +99,8 @@ jobs:
           if len(apps) != 1:
               raise SystemExit('Expected exactly one matching app')
           app = apps[0]['id']
+          if bundle_id in DEFAULT_BUNDLE_IDS:
+              sync_review_contact_for_app(request, app)
           group = select_public_group(request('/apps/' + app + '/betaGroups')['data'], os.environ.get('GROUP_NAME') or None)
           if group['attributes'].get('hasAccessToAllBuilds') is True:
               raise SystemExit('Public group must use explicit build selection')

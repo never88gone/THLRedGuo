@@ -14,7 +14,10 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from zipfile import ZipFile
+
+BASE = 'https://api.appstoreconnect.apple.com/v1'
 
 root = Path(__file__).resolve().parents[2]
 
@@ -91,6 +94,17 @@ def api_request(url: str, token: str, method: str = "GET", data: dict = None) ->
     with urllib.request.urlopen(req, context=ctx) as resp:
         body = resp.read().decode("utf-8")
         return json.loads(body) if body else {}
+
+
+def request_with_retry(operation, path, method='GET', body=None, sleep=time.sleep):
+    for attempt in range(4):
+        try:
+            return operation(path, method, body)
+        except (HTTPError, URLError, TimeoutError, ConnectionError) as error:
+            temporary = not isinstance(error, HTTPError) or error.code in [429, 500, 502, 503, 504]
+            if method != 'GET' or not temporary or attempt == 3:
+                raise
+            sleep(2 ** (attempt + 1))
 
 
 def extract_latest_release_notes(md_text: str) -> str:
@@ -298,6 +312,18 @@ def main():
         print(f"✅ 成功创建 TestFlight [{args.locale}] 更新说明 (构建 {build_version})！")
 
     print(f"更新说明内容:\n{notes}")
+
+    from sync_review_contact import DEFAULT_BUNDLE_IDS, create_asc_request, sync_review_contact_for_app
+
+    if args.bundle_id in DEFAULT_BUNDLE_IDS:
+        try:
+            sync_result = sync_review_contact_for_app(
+                create_asc_request(key_id, issuer_id, private_key),
+                app_id,
+            )
+            print("[INFO] 审核联系人同步结果:", json.dumps(sync_result, ensure_ascii=False))
+        except Exception as exc:
+            print(f"[WARNING] 同步审核联系人提示非阻断异常: {exc}")
 
 
 if __name__ == "__main__":

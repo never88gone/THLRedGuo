@@ -6,13 +6,12 @@ from pathlib import Path
 import plistlib
 import re
 from urllib.parse import urlencode
-from urllib.error import HTTPError, URLError
 from zipfile import ZipFile
 
-from set_testflight_notes import api_request, get_credentials, make_jwt, resolve_notes
+from set_testflight_notes import BASE, api_request, get_credentials, make_jwt, request_with_retry, resolve_notes
 from source_manifest import SOURCE, inspect_ipa, verify_bytes, verify_clean_appstore, verify_flutter_source
+from sync_review_contact import DEFAULT_BUNDLE_IDS, sync_review_contact_for_app
 
-BASE = 'https://api.appstoreconnect.apple.com/v1'
 PLATFORM_MAP = {
     'AppleTVOS': 'TV_OS',
     'iPhoneOS': 'IOS',
@@ -46,17 +45,6 @@ def public_status(state, attached):
     if attached and state in ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'READY_FOR_BETA_TESTING']:
         return 'submitted_for_review'
     raise ValueError('Build is not available or submitted for external testing: ' + str(state))
-
-
-def request_with_retry(operation, path, method='GET', body=None, sleep=time.sleep):
-    for attempt in range(4):
-        try:
-            return operation(path, method, body)
-        except (HTTPError, URLError, TimeoutError, ConnectionError) as error:
-            temporary = not isinstance(error, HTTPError) or error.code in [429, 500, 502, 503, 504]
-            if method != 'GET' or not temporary or attempt == 3:
-                raise
-            sleep(2 ** (attempt + 1))
 
 
 def group_contains_build(request, group_id, build_id):
@@ -162,6 +150,9 @@ def main():
 
     app = request('/apps?' + urlencode({'filter[bundleId]': info['CFBundleIdentifier']}))['data'][0]
     app_id = app['id']
+    review_contact = None
+    if info['CFBundleIdentifier'] in DEFAULT_BUNDLE_IDS:
+        review_contact = sync_review_contact_for_app(request, app_id)
     group = select_public_group(request(f'/apps/{app_id}/betaGroups')['data'], args.group_name)
     deadline = time.monotonic() + args.wait_seconds
     build = None
@@ -181,6 +172,8 @@ def main():
     build_id = build['id']
     notes = resolve_notes(args.notes, args.notes_file)
     result = distribute_build(request, build_id, group, number, version, metadata, platform=asc_platform, notes=notes)
+    if review_contact is not None:
+        result['reviewContact'] = review_contact
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(result, ensure_ascii=False), flush=True)
