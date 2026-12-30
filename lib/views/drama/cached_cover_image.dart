@@ -7,6 +7,7 @@ import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/media/cover_decoder.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
+import 'package:THLRedLook/views/common/cached_network_image_view.dart';
 
 class CoverCacheEpoch {
   CoverCacheEpoch._();
@@ -224,23 +225,13 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     required bool animateFade,
     required Widget Function(BuildContext, Object, StackTrace?) errorBuilder,
   }) {
-    return Image.network(
-      url,
+    return CachedNetworkImageView(
+      url: url,
       fit: BoxFit.cover,
       cacheWidth: cacheWidth,
-      gaplessPlayback: true,
-      excludeFromSemantics: true,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-          _frameBuilder(
-            context,
-            child,
-            frame,
-            wasSynchronouslyLoaded,
-            animateFade,
-          ),
-      loadingBuilder: (_, child, progress) =>
-          progress == null ? child : widget.placeholder,
-      errorBuilder: errorBuilder,
+      animateFade: animateFade,
+      placeholder: widget.placeholder,
+      errorWidget: errorBuilder(context, const SocketException('图片加载失败'), null),
     );
   }
 

@@ -3,35 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/models/comment/comment_model.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
+import 'package:THLRedLook/views/common/cached_network_image_view.dart';
 import 'package:THLRedLook/views/comment/comment_item_tile.dart';
 import 'package:THLRedLook/views/comment/expandable_comment_text.dart';
 
 /// 单条二级回复卡片
 class CommentReplyItemTile extends StatelessWidget {
-  const CommentReplyItemTile({
-    super.key,
-    required this.reply,
-  });
+  const CommentReplyItemTile({super.key, required this.reply});
 
   final CommentReplyItem reply;
 
   Widget _buildAvatar(String avatarUrl, String name, {double size = 30}) {
-    final hasUrl = avatarUrl.trim().isNotEmpty && avatarUrl.startsWith('http');
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size / 2),
-      child: Container(
-        width: size,
-        height: size,
-        color: AppColors.white20,
-        child: hasUrl
-            ? Image.network(
-                avatarUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) =>
-                    _buildFallbackAvatar(name, size),
-              )
-            : _buildFallbackAvatar(name, size),
-      ),
+    return CachedNetworkImageView.avatar(
+      url: avatarUrl,
+      size: size,
+      backgroundColor: AppColors.white20,
+      fallback: _buildFallbackAvatar(name, size),
     );
   }
 

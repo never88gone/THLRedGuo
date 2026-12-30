@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/common/cached_network_image_view.dart';
 
 /// 主播资料头部卡片组件
 class AnchorProfileCard extends StatelessWidget {
@@ -28,13 +29,6 @@ class AnchorProfileCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final avatarUri = Uri.tryParse(anchor.avatar);
-    final hasAvatar =
-        !const bool.fromEnvironment('DISABLE_REMOTE_IMAGES') &&
-        avatarUri != null &&
-        (avatarUri.scheme == 'https' || avatarUri.scheme == 'http');
-    final avatarImage = hasAvatar ? NetworkImage(anchor.avatar) : null;
-
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
@@ -56,15 +50,13 @@ class AnchorProfileCard extends StatelessWidget {
                 width: 1.5,
               ),
             ),
-            child: CircleAvatar(
-              radius: 28,
-              backgroundColor:
-                  isDark ? AppColors.white12 : scheme.surfaceContainerHigh,
-              foregroundImage: avatarImage,
-              onForegroundImageError: avatarImage == null
-                  ? null
-                  : (_, _) {},
-              child: Icon(
+            child: CachedNetworkImageView.avatar(
+              url: anchor.avatar,
+              size: 56,
+              backgroundColor: isDark
+                  ? AppColors.white12
+                  : scheme.surfaceContainerHigh,
+              fallback: Icon(
                 Icons.person_outline_rounded,
                 size: 30,
                 color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
@@ -84,10 +76,7 @@ class AnchorProfileCard extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 2.5,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2.5),
             decoration: BoxDecoration(
               color: isDark ? AppColors.white06 : scheme.surfaceContainer,
               borderRadius: BorderRadius.circular(10),
