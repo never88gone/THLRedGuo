@@ -498,8 +498,13 @@ export class AccountService {
     subscribe: boolean,
     itemId: string = ''
   ): Promise<boolean> {
+    if (this.currentUser.isLoggedIn) {
+      const ok = await CoreEngine.getInstance().setSubscribe(seriesId, contentType, itemType, subscribe, itemId);
+      if (!ok) {
+        return false;
+      }
+    }
     await LocalStore.getInstance().setLocallySubscribed(seriesId, subscribe);
-    if (!this.currentUser.isLoggedIn) return true;
-    return await CoreEngine.getInstance().setSubscribe(seriesId, contentType, itemType, subscribe, itemId);
+    return true;
   }
 }

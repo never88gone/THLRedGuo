@@ -1,7 +1,7 @@
 import router from '@ohos.router';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
-import { DramaItem } from '../../models/Drama';
+import { DramaItem, getDramaContentTypeLabel } from '../../models/Drama';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
 import { LayoutConfig } from '../../core/ui/LayoutConfig';
@@ -127,7 +127,11 @@ export struct SearchPage {
         dramaId: drama.id,
         dramaTitle: drama.title,
         coverUrl: drama.coverUrl,
-        releaseStatus: drama.releaseStatus || ''
+        releaseStatus: drama.releaseStatus || '',
+        onlineDate: drama.onlineDate || '',
+        heat: drama.heat || '',
+        contentType: drama.contentType || 0,
+        itemType: drama.itemType || 1
       }
     });
   }
@@ -241,6 +245,30 @@ export struct SearchPage {
                       .borderRadius(AppDimensions.radiusMd)
                       .objectFit(ImageFit.Cover)
                       .backgroundColor(AppColors.bgCard)
+
+                    if (drama.releaseStatus === 'upcoming') {
+                      Text('待上线')
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(AppColors.white)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .backgroundColor(AppColors.hongguoRed)
+                        .borderRadius({ topLeft: AppDimensions.radiusMd, bottomRight: 6 })
+                        .position({ x: 0, y: 0 })
+                    } else if (getDramaContentTypeLabel(drama)) {
+                      Text(getDramaContentTypeLabel(drama))
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(drama.contentType === 1003 ? AppColors.hongguoGold : AppColors.white)
+                        .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        .backgroundColor('rgba(0, 0, 0, 0.72)')
+                        .border({
+                          width: 0.8,
+                          color: drama.contentType === 1003 ? AppColors.hongguoAmber : AppColors.info
+                        })
+                        .borderRadius(6)
+                        .position({ x: 6, y: 6 })
+                    }
 
                     if (drama.remarks) {
                       Text(drama.remarks)

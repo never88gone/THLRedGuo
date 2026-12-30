@@ -1007,8 +1007,8 @@ export class CatPawJsRuntime {
         const cleanSeriesId = seriesId.replace(/^hongguo:/, '');
         const cleanItemId = itemId.replace(/^hongguo:/, '');
         for (let i = 0; i < failList.length; i++) {
-          const failed = String(failList[i] || '');
-          if (failed && (failed === cleanSeriesId || (cleanItemId && failed === cleanItemId))) {
+          const failed = String(failList[i] || '').trim();
+          if (failed && (failed === cleanSeriesId || (cleanItemId && failed === cleanItemId) || failed === '0')) {
             return false;
           }
         }

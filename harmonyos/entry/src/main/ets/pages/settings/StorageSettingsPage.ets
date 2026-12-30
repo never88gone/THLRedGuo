@@ -11,6 +11,7 @@ struct StorageSettingsPage {
   @State freeText: string = '计算中...';
   @State downloadsText: string = '0.0 MB';
   @State coversCacheText: string = '0 B';
+  @State tempCacheText: string = '0 B';
   @State exportsText: string = '0 B';
   @State cacheText: string = '0.0 MB';
   @State downloadsDir: string = '';
@@ -29,9 +30,31 @@ struct StorageSettingsPage {
     this.freeText = formatStorageBytes(summary.freeBytes);
     this.downloadsText = formatStorageBytes(summary.downloadsBytes);
     this.coversCacheText = formatStorageBytes(summary.coversCacheBytes);
+    this.tempCacheText = formatStorageBytes(summary.tempCacheBytes);
     this.exportsText = formatStorageBytes(summary.exportsBytes);
     this.cacheText = formatStorageBytes(summary.cacheBytes);
     this.downloadsDir = summary.downloadsDir || '应用专属沙盒目录';
+  }
+
+  private handleClearCoverCache(): void {
+    promptAction.showDialog({
+      title: '清理图片与封面缓存？',
+      message: '仅清理本地缓存的短剧封面与网络图片，浏览时会自动按需重新缓存，不影响已下载视频与观影记录。',
+      buttons: [
+        { text: '取消', color: AppColors.textSecondary },
+        { text: '仅清理图片', color: AppColors.hongguoRed }
+      ]
+    }, (err, data) => {
+      if (!err && data.index === 1) {
+        this.isClearing = true;
+        const freed = StorageHelper.clearCoverCache(LocalStore.getInstance().getContext());
+        this.refreshStats();
+        this.isClearing = false;
+        promptAction.showToast({
+          message: freed > 0 ? `已清理图片缓存，释放 ${formatStorageBytes(freed)}` : '图片缓存已清空'
+        });
+      }
+    });
   }
 
   private handleClearCache(): void {
@@ -122,11 +145,22 @@ struct StorageSettingsPage {
             .width('100%')
 
             Row() {
-              Text('封面解密缓存')
+              Text('图片与封面缓存')
                 .fontSize(13)
                 .fontColor(AppColors.textMuted)
               Blank()
               Text(this.coversCacheText)
+                .fontSize(13)
+                .fontColor(AppColors.textSecondary)
+            }
+            .width('100%')
+
+            Row() {
+              Text('其他临时解码缓存')
+                .fontSize(13)
+                .fontColor(AppColors.textMuted)
+              Blank()
+              Text(this.tempCacheText)
                 .fontSize(13)
                 .fontColor(AppColors.textSecondary)
             }
@@ -164,7 +198,21 @@ struct StorageSettingsPage {
           .backgroundColor(AppColors.bgCard)
           .borderRadius(AppDimensions.radiusMd)
 
-          Button(this.isClearing ? '正在清理...' : `清理临时缓存 (${this.cacheText})`)
+          Button(this.isClearing ? '正在清理...' : `清理图片与封面缓存 (${this.coversCacheText})`)
+            .width('100%')
+            .height(44)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(AppColors.hongguoRed)
+            .backgroundColor(AppColors.bgCard)
+            .border({ width: 1, color: AppColors.hongguoRed })
+            .borderRadius(22)
+            .enabled(!this.isClearing)
+            .onClick(() => {
+              this.handleClearCoverCache();
+            })
+
+          Button(this.isClearing ? '正在清理...' : `清理全部临时缓存 (${this.cacheText})`)
             .width('100%')
             .height(44)
             .fontSize(14.5)

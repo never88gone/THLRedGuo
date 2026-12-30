@@ -1,6 +1,6 @@
 import { AppColors } from '../../../common/AppColors';
 import { AppDimensions } from '../../../common/AppDimensions';
-import { DramaItem } from '../../../models/Drama';
+import { DramaItem, getDramaContentTypeLabel } from '../../../models/Drama';
 
 @Component
 export struct HomeDramaCardView {
@@ -27,6 +27,19 @@ export struct HomeDramaCardView {
             .backgroundColor(AppColors.hongguoRed)
             .borderRadius({ topLeft: AppDimensions.radiusMd, bottomRight: 6 })
             .position({ x: 0, y: 0 })
+        } else if (getDramaContentTypeLabel(this.drama)) {
+          Text(getDramaContentTypeLabel(this.drama))
+            .fontSize(10)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.drama.contentType === 1003 ? AppColors.hongguoGold : AppColors.white)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .backgroundColor('rgba(0, 0, 0, 0.72)')
+            .border({
+              width: 0.8,
+              color: this.drama.contentType === 1003 ? AppColors.hongguoAmber : AppColors.info
+            })
+            .borderRadius(6)
+            .position({ x: 6, y: 6 })
         }
 
         if (this.drama.remarks) {
