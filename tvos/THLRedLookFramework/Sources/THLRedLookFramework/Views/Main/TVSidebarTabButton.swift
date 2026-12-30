@@ -21,10 +21,6 @@ public struct TVNavigationAvatarIcon: View {
         self.isSelected = isSelected
     }
 
-    private var remoteImagesDisabled: Bool {
-        ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] == "1"
-    }
-
     private var initialLetter: String {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let first = trimmed.first else { return "" }
@@ -32,24 +28,9 @@ public struct TVNavigationAvatarIcon: View {
     }
 
     public var body: some View {
-        Group {
-            if !remoteImagesDisabled, let avatarURL {
-                AsyncImage(url: avatarURL) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        fallbackBadge
-                    }
-                }
-            } else {
-                fallbackBadge
-            }
+        TVAvatarCachedImage(urlString: avatarURL?.absoluteString, size: size) {
+            fallbackBadge
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
         .overlay(
             Circle()
                 .stroke(

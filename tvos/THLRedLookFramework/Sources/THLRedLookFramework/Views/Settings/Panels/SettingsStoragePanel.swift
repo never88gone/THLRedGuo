@@ -54,8 +54,8 @@ public struct SettingsStoragePanel: View {
                     .foregroundColor(TVColors.textPrimary)
 
                 HStack(spacing: 24) {
-                    TVButton(title: "清理播放切片缓存", icon: "trash.fill", isProminent: false) {
-                        clearPlaybackCache()
+                    TVButton(title: "清理图片与播放缓存", icon: "trash.fill", isProminent: false) {
+                        clearAllCaches()
                     }
                     .accessibilityIdentifier("settings.storage.clearCache")
 
@@ -80,40 +80,28 @@ public struct SettingsStoragePanel: View {
         }
     }
 
-    private func clearPlaybackCache() {
-        let fm = FileManager.default
-        var cleared = 0
-        let dirs: [URL] = [
-            fm.temporaryDirectory,
-            fm.urls(for: .cachesDirectory, in: .userDomainMask).first
-        ].compactMap { $0 }
-        for dir in dirs {
-            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for item in items where item.pathExtension == "ts" || item.pathExtension == "tmp" || item.lastPathComponent.hasPrefix("hls_") {
-                    try? fm.removeItem(at: item)
-                    cleared += 1
-                }
+    private func clearAllCaches() {
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                await TVImageCacheService.shared.clearAllMediaCaches()
+            }.value
+            await MainActor.run {
+                saveNotice = "缓存已清理（图片 \(result.imageFiles) 个文件，播放切片 \(result.sliceFiles) 个文件）"
+                loadStorageInfo()
             }
         }
-        saveNotice = "播放临时切片缓存已清理（共 \(cleared) 个文件）"
-        loadStorageInfo()
     }
 
     private func loadStorageInfo() {
         isLoading = true
         errorMessage = nil
         Task {
-            do {
-                let info = try await NativeRepository.shared.storage()
-                await MainActor.run {
-                    self.storageInfo = info
-                    self.isLoading = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.errorMessage = error.localizedDescription
-                    self.isLoading = false
-                }
+            let info = await Task.detached(priority: .utility) {
+                TVImageCacheService.shared.storageSummary()
+            }.value
+            await MainActor.run {
+                self.storageInfo = info
+                self.isLoading = false
             }
         }
     }

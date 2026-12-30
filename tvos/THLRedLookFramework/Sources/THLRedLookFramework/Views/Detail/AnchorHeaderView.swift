@@ -93,15 +93,7 @@ public struct AnchorHeaderView: View {
 
     @ViewBuilder
     private var avatarView: some View {
-        if ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] != "1", !anchor.avatar.isEmpty, let url = URL(string: anchor.avatar) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable()
-                    .foregroundColor(TVColors.textMuted)
-            }
-        } else {
+        TVAvatarCachedImage(urlString: anchor.avatar, size: 140) {
             ZStack {
                 Circle().fill(TVColors.surfaceFocused)
                 Image(systemName: "person.crop.circle.fill")

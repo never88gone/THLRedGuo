@@ -54,6 +54,7 @@ public enum THLRedLookSDK {
 
     public static func configure(_ configuration: THLRedLookConfiguration) {
         self.configuration = configuration
+        TVImageCacheService.shared.configureIfNeeded()
     }
 
     public static func resolveSourceAlias(_ input: String) -> String? {

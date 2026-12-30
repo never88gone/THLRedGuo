@@ -54,15 +54,7 @@ public struct AnchorCardView: View {
 
     @ViewBuilder
     private var avatarView: some View {
-        if ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] != "1", !anchor.avatar.isEmpty, let url = URL(string: anchor.avatar) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable()
-                    .foregroundColor(TVColors.textMuted)
-            }
-        } else {
+        TVAvatarCachedImage(urlString: anchor.avatar, size: 120) {
             ZStack {
                 Circle().fill(TVColors.surfaceDark)
                 Image(systemName: "person.crop.circle.fill")

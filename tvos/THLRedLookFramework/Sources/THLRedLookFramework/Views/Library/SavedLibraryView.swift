@@ -505,11 +505,9 @@ public struct SavedLibraryView: View {
         return viewModel.selectedTab == .history ? "暂无观看记录" : "暂无点赞剧集"
     }
     private var avatar: some View {
-        Group {
-            if ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] != "1", let raw = account.account?.avatar, let url = URL(string: raw), url.scheme == "https" {
-                AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "person.crop.circle.fill").resizable() }
-            } else { Image(systemName: "person.crop.circle.fill").resizable() }
-        }.frame(width: 48, height: 48).clipShape(Circle())
+        TVAvatarCachedImage(urlString: account.account?.avatar, size: 48) {
+            Image(systemName: "person.crop.circle.fill").resizable()
+        }
     }
     private func requestTopNavigation() { focusSequence += 1; focusedTarget = nil; onRequestFocusTopNav?() }
     private func focus(_ target: LibraryFocusTarget, with proxy: ScrollViewProxy) {

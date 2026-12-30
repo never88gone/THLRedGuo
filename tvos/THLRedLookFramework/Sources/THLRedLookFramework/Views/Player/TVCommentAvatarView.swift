@@ -7,24 +7,9 @@ struct TVCommentAvatarView: View {
     let size: CGFloat
 
     var body: some View {
-        Group {
-            if let validUrl = URL(string: url), !url.isEmpty {
-                AsyncImage(url: validUrl) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        fallbackAvatar
-                    }
-                }
-            } else {
-                fallbackAvatar
-            }
+        TVAvatarCachedImage(urlString: url, size: size) {
+            fallbackAvatar
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
     }
 
     private var fallbackAvatar: some View {

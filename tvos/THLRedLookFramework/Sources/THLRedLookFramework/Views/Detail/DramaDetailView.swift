@@ -1,5 +1,4 @@
 import SwiftUI
-import Kingfisher
 
 public struct DramaDetailView: View {
     @ObservedObject private var accountLibrary = HongguoAccountModel.shared
@@ -31,16 +30,6 @@ public struct DramaDetailView: View {
         viewModel.detail?.drama ?? viewModel.drama
     }
 
-    private var normalizedCoverURL: URL? {
-        guard ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] != "1" else { return nil }
-        var str = currentDrama.cover.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !str.isEmpty else { return nil }
-        if str.hasPrefix("//") {
-            str = "https:" + str
-        }
-        return URL(string: str)
-    }
-
     public var body: some View {
         detailBody.onChange(of: accountLibrary.libraryVersion) { _, _ in viewModel.refreshWatchHistory() }.overlay(alignment: .top) {
             if let error = accountLibrary.libraryWriteError {
@@ -61,16 +50,19 @@ public struct DramaDetailView: View {
                 ZStack {
                     TVLiquidGlassAmbientBackdrop()
 
-                    if let url = normalizedCoverURL {
-                        KFImage(url)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: geo.size.width, height: geo.size.height)
-                            .clipped()
-                            .blur(radius: 50)
-                            .opacity(appearAnimation ? 0.16 : 0.0)
-                            .animation(.easeOut(duration: 0.6), value: appearAnimation)
+                    TVCachedImage(
+                        urlString: currentDrama.cover,
+                        contentMode: .fill,
+                        fadeDuration: 0,
+                        downsamplingSize: CGSize(width: 640, height: 640)
+                    ) {
+                        Color.clear
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .blur(radius: 50)
+                    .opacity(appearAnimation ? 0.16 : 0.0)
+                    .animation(.easeOut(duration: 0.6), value: appearAnimation)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
