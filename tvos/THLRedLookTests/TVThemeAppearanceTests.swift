@@ -191,12 +191,19 @@ final class TVThemeAppearanceTests: XCTestCase {
         XCTAssertGreaterThan(populatedStats.bytes, 0)
         XCTAssertTrue(customCache.isCached(forKey: cacheKey))
 
+        let summaryBefore = TVImageCacheService.shared.storageSummary(cache: customCache)
+        XCTAssertEqual(summaryBefore["imageFiles"] as? Int, 1)
+        XCTAssertGreaterThan(summaryBefore["imageBytes"] as? Int ?? 0, 0)
+
         await TVImageCacheService.shared.clearCache(cache: customCache)
 
         let clearedStats = TVImageCacheService.shared.diskCacheStats(cache: customCache)
         XCTAssertEqual(clearedStats.files, 0)
         XCTAssertEqual(clearedStats.bytes, 0)
         XCTAssertFalse(customCache.isCached(forKey: cacheKey))
+        let summaryAfter = TVImageCacheService.shared.storageSummary(cache: customCache)
+        XCTAssertEqual(summaryAfter["imageFiles"] as? Int, 0)
+        XCTAssertEqual(summaryAfter["imageBytes"] as? Int, 0)
 
         let posterView = TVCachedImage(
             urlString: "https://example.invalid/synthetic.png",

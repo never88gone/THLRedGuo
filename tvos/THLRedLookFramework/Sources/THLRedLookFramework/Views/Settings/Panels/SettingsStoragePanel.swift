@@ -34,14 +34,24 @@ public struct SettingsStoragePanel: View {
                     .padding(.top, 40)
             } else if let info = storageInfo {
                 let bytes = info["bytes"] as? Int ?? 0
+                let imageBytes = info["imageBytes"] as? Int ?? 0
                 let free = info["free"] as? Int ?? -1
                 let files = info["files"] as? Int ?? 0
+                let imageFiles = info["imageFiles"] as? Int ?? 0
                 let directory = info["directory"] as? String ?? ""
 
                 LazyVGrid(columns: gridColumns, spacing: 20) {
-                    StorageInfoCard(title: "已使用缓存空间", value: formatBytes(bytes), icon: "internaldrive.fill")
+                    StorageInfoCard(
+                        title: "已使用缓存空间",
+                        value: "\(formatBytes(bytes))（图片 \(formatBytes(imageBytes))）",
+                        icon: "internaldrive.fill"
+                    )
                     StorageInfoCard(title: "设备可用剩余空间", value: formatBytes(free), icon: "externaldrive.badge.checkmark")
-                    StorageInfoCard(title: "缓存文件数量", value: "\(files) 个文件", icon: "doc.on.doc.fill")
+                    StorageInfoCard(
+                        title: "缓存文件数量",
+                        value: "\(files) 个（图片 \(imageFiles) 个）",
+                        icon: "doc.on.doc.fill"
+                    )
                     StorageInfoCard(title: "本地沙盒存储路径", value: directory, icon: "folder.fill")
                 }
                 .frame(maxWidth: .infinity)
@@ -53,13 +63,18 @@ public struct SettingsStoragePanel: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundColor(TVColors.textPrimary)
 
-                HStack(spacing: 24) {
-                    TVButton(title: "清理图片与播放缓存", icon: "trash.fill", isProminent: false) {
+                HStack(spacing: 20) {
+                    TVButton(title: "清理图片缓存", icon: "photo.on.rectangle.angled", isProminent: false) {
+                        clearImageCacheOnly()
+                    }
+                    .accessibilityIdentifier("settings.storage.clearImageCache")
+
+                    TVButton(title: "清理全部缓存", icon: "trash.fill", isProminent: false) {
                         clearAllCaches()
                     }
                     .accessibilityIdentifier("settings.storage.clearCache")
 
-                    TVButton(title: "重新统计存储信息", icon: "arrow.triangle.2.circlepath", isProminent: false) {
+                    TVButton(title: "重新统计", icon: "arrow.triangle.2.circlepath", isProminent: false) {
                         loadStorageInfo()
                     }
                 }
@@ -77,6 +92,20 @@ public struct SettingsStoragePanel: View {
             set: { if !$0 { saveNotice = nil } }
         )) {
             Alert(title: Text("提示"), message: Text(saveNotice ?? ""), dismissButton: .default(Text("好的")))
+        }
+    }
+
+    private func clearImageCacheOnly() {
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                let before = TVImageCacheService.shared.diskCacheStats()
+                await TVImageCacheService.shared.clearCache()
+                return before
+            }.value
+            await MainActor.run {
+                saveNotice = "图片缓存已清理（释放 \(formatBytes(result.bytes))，共 \(result.files) 个文件）"
+                loadStorageInfo()
+            }
         }
     }
 
