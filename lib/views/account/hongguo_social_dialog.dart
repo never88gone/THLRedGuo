@@ -5,6 +5,7 @@ import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
 import '../../pages/anchor/anchor_detail_page.dart';
 import '../../utils/theme/app_colors.dart';
+import '../common/cached_network_image_view.dart';
 import '../remote/tv_focus_frame.dart';
 
 class HongguoSocialButton extends StatelessWidget {
@@ -28,10 +29,7 @@ class HongguoSocialButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([
-      HongguoAccountSocial.shared,
-      ?store,
-    ]),
+    animation: Listenable.merge([HongguoAccountSocial.shared, ?store]),
     builder: (context, _) {
       final theme = Theme.of(context);
       final scheme = theme.colorScheme;
@@ -77,15 +75,17 @@ class HongguoSocialButton extends StatelessWidget {
                 color: isLiked
                     ? AppColors.hongguoRed.withValues(alpha: 0.16)
                     : (isDark
-                        ? AppColors.white08
-                        : scheme.surfaceContainerHighest.withValues(alpha: 0.8)),
+                          ? AppColors.white08
+                          : scheme.surfaceContainerHighest.withValues(
+                              alpha: 0.8,
+                            )),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: isLiked
                       ? AppColors.hongguoRed.withValues(alpha: 0.5)
                       : (isDark
-                          ? AppColors.white15
-                          : scheme.outlineVariant.withValues(alpha: 0.5)),
+                            ? AppColors.white15
+                            : scheme.outlineVariant.withValues(alpha: 0.5)),
                   width: 0.8,
                 ),
               ),
@@ -93,21 +93,25 @@ class HongguoSocialButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                    isLiked
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
                     size: 14,
                     color: isLiked
                         ? AppColors.hongguoRed
-                        : (isDark ? AppColors.white70 : scheme.onSurfaceVariant),
+                        : (isDark
+                              ? AppColors.white70
+                              : scheme.onSurfaceVariant),
                   ),
                   const SizedBox(width: 4),
                   Text(
                     isLiked
                         ? (like != null && like.count > 0
-                            ? '已赞 ${like.count}'
-                            : '已赞')
+                              ? '已赞 ${like.count}'
+                              : '已赞')
                         : (like != null && like.count > 0
-                            ? '点赞 ${like.count}'
-                            : '点赞'),
+                              ? '点赞 ${like.count}'
+                              : '点赞'),
                     style: TextStyle(
                       color: isLiked
                           ? AppColors.hongguoRed
@@ -125,87 +129,79 @@ class HongguoSocialButton extends StatelessWidget {
 
       Widget? anchorEntry;
       if (anchor != null) {
-        final anchorAvatarUri = Uri.tryParse(anchor.avatar);
-        final hasAnchorAvatar =
-            !const bool.fromEnvironment('DISABLE_REMOTE_IMAGES') &&
-            anchorAvatarUri != null &&
-            (anchorAvatarUri.scheme == 'https' ||
-                anchorAvatarUri.scheme == 'http');
-        final anchorAvatarImage =
-            hasAnchorAvatar ? NetworkImage(anchor.avatar) : null;
-
         anchorEntry = Material(
           color: AppColors.transparent,
           child: TvFocusHighlight(
             borderRadius: 13,
             child: InkWell(
               key: const ValueKey('detail-anchor-entry'),
-            borderRadius: BorderRadius.circular(13),
-            onTap: () {
-              if (repository != null && store != null) {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => AnchorDetailPage(
-                      anchor: anchor,
-                      repository: repository!,
-                      store: store!,
-                      initialDramas: [drama],
-                      onOpenDrama: onOpenDrama,
+              borderRadius: BorderRadius.circular(13),
+              onTap: () {
+                if (repository != null && store != null) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AnchorDetailPage(
+                        anchor: anchor,
+                        repository: repository!,
+                        store: store!,
+                        initialDramas: [drama],
+                        onOpenDrama: onOpenDrama,
+                      ),
                     ),
-                  ),
-                );
-              }
-            },
-            child: Container(
-              height: 26,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppColors.white08
-                    : scheme.surfaceContainerHighest.withValues(alpha: 0.8),
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
+                  );
+                }
+              },
+              child: Container(
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
                   color: isDark
-                      ? AppColors.white10
-                      : scheme.outlineVariant.withValues(alpha: 0.5),
-                  width: 0.6,
+                      ? AppColors.white08
+                      : scheme.surfaceContainerHighest.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.white10
+                        : scheme.outlineVariant.withValues(alpha: 0.5),
+                    width: 0.6,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CachedNetworkImageView.avatar(
+                      url: anchor.avatar,
+                      size: 16,
+                      backgroundColor: AppColors.hongguoRed.withValues(
+                        alpha: 0.2,
+                      ),
+                      fallback: const Icon(
+                        Icons.person,
+                        size: 11,
+                        color: AppColors.hongguoRed,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '主播 · ${anchor.name}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                        color: isDark ? AppColors.white : scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 14,
+                      color: isDark
+                          ? AppColors.white54
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 8,
-                    backgroundColor: AppColors.hongguoRed.withValues(alpha: 0.2),
-                    foregroundImage: anchorAvatarImage,
-                    onForegroundImageError: anchorAvatarImage == null
-                        ? null
-                        : (_, _) {},
-                    child: const Icon(
-                      Icons.person,
-                      size: 11,
-                      color: AppColors.hongguoRed,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '主播 · ${anchor.name}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
-                      color: isDark ? AppColors.white : scheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 14,
-                    color: isDark ? AppColors.white54 : scheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
             ),
-          ),
           ),
         );
       }
@@ -223,10 +219,7 @@ class HongguoSocialButton extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            likeBtn,
-            ?anchorEntry,
-          ],
+          children: [likeBtn, ?anchorEntry],
         ),
       );
     },

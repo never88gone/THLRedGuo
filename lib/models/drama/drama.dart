@@ -65,7 +65,25 @@ class Drama {
   final String cover;
   final int episodes;
   final String category;
-  String get displayCategory => dramaCategoryLabel(category);
+  bool get isHongguoContent => source == 'hongguo' || id.startsWith('hongguo:');
+  String get contentTypeLabel {
+    if (!isHongguoContent) return '';
+    return switch (contentType) {
+      1003 => '合集',
+      1001 => '短视频',
+      _ => '',
+    };
+  }
+
+  String get displayCategory {
+    final base = dramaCategoryLabel(category);
+    final kind = contentTypeLabel;
+    if (kind.isNotEmpty && (category.trim().isEmpty || base == '短剧')) {
+      return kind;
+    }
+    return base;
+  }
+
   final bool? vipStatus;
   bool get vip => (source == 'hongguo' || id.startsWith('hongguo:'))
       ? false

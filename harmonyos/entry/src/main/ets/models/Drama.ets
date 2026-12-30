@@ -48,3 +48,23 @@ export interface EpisodeInfo {
   isFree?: boolean;
   isCurrent?: boolean;
 }
+
+export function getDramaContentTypeLabel(drama?: DramaItem | null): string {
+  if (!drama) return '';
+  const src = drama.source || '';
+  const isHongguo = src === 'hongguo' || src === '' || drama.id.startsWith('hongguo:');
+  if (!isHongguo) return '';
+  if (drama.contentType === 1003) return '合集';
+  if (drama.contentType === 1001) return '短视频';
+  return '';
+}
+
+export function getDramaDisplayCategory(drama?: DramaItem | null): string {
+  if (!drama) return '短剧';
+  const base = (drama.category || '').trim() || '短剧';
+  const kind = getDramaContentTypeLabel(drama);
+  if (kind && (!drama.category || !drama.category.trim() || base === '短剧')) {
+    return kind;
+  }
+  return base;
+}

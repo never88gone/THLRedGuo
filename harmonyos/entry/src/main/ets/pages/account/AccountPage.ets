@@ -3,7 +3,13 @@ import promptAction from '@ohos.promptAction';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { DramaItem } from '../../models/Drama';
-import { UserProfile, LikedVideoItem, AnchorItem, CloudWatchEntry } from '../../models/Account';
+import {
+  UserProfile,
+  LikedVideoItem,
+  AnchorItem,
+  CloudWatchEntry,
+  SubscribeDramaItem
+} from '../../models/Account';
 import { WatchHistoryItem, LocalStore } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
 import { LayoutConfig } from '../../core/ui/LayoutConfig';
@@ -34,6 +40,8 @@ export struct AccountPage {
   @State cloudHistory: CloudWatchEntry[] = [];
   @State likedVideos: LikedVideoItem[] = [];
   @State anchorsList: AnchorItem[] = [];
+  @State subscribeList: SubscribeDramaItem[] = [];
+  @State mutatingReserve: boolean = false;
   @State isRefreshing: boolean = false;
   @State isLoadingTab: boolean = false;
   @State errorMessage: string = '';
@@ -54,6 +62,7 @@ export struct AccountPage {
     if (this.user.isLoggedIn) {
       tabs.push({ index: 2, label: '点赞视频' });
       tabs.push({ index: 3, label: '关注主播' });
+      tabs.push({ index: 4, label: '我的预约' });
     }
     return tabs;
   }
@@ -177,6 +186,9 @@ export struct AccountPage {
         // 关注主播
         const page = await AccountService.getInstance().getFollowingCreators(0, 30);
         this.anchorsList = page.creators;
+      } else if (tab === 4 && this.user.isLoggedIn) {
+        const page = await AccountService.getInstance().getSubscribeList(0, 50);
+        this.subscribeList = page.items;
       }
     } catch (_) {
       this.errorMessage = '数据获取失败，请重试';
@@ -217,6 +229,7 @@ export struct AccountPage {
         this.cloudHistory = [];
         this.likedVideos = [];
         this.anchorsList = [];
+        this.subscribeList = [];
         promptAction.showToast({ message: '已退出登录' });
         this.refreshAllData();
       }
@@ -231,6 +244,48 @@ export struct AccountPage {
         dramaTitle: dramaTitle,
         coverUrl: coverUrl,
         episodeIndex: episodeIndex
+      }
+    });
+  }
+
+  async cancelSubscription(item: SubscribeDramaItem): Promise<void> {
+    if (this.mutatingReserve || !item.id) return;
+    promptAction.showDialog({
+      title: '取消预约该短剧？',
+      message: `确认取消预约《${item.title}》吗？`,
+      buttons: [
+        { text: '再想想', color: AppColors.textSecondaryDark },
+        { text: '取消预约', color: AppColors.hongguoRed }
+      ]
+    }).then(async (res) => {
+      if (res.index !== 1) return;
+      this.mutatingReserve = true;
+      try {
+        const itemId = item.itemId || item.id;
+        let ok = await AccountService.getInstance().setSubscribe(
+          item.id,
+          item.contentType || 1002,
+          item.itemType || 1,
+          false,
+          itemId
+        );
+        if (!ok && !item.isOnline && itemId !== item.id) {
+          ok = await AccountService.getInstance().setSubscribe(
+            item.id,
+            item.contentType || 1002,
+            item.itemType || 1,
+            false,
+            ''
+          );
+        }
+        if (!ok) {
+          promptAction.showToast({ message: '官方未能取消预约，请稍后重试' });
+          return;
+        }
+        this.subscribeList = this.subscribeList.filter((s: SubscribeDramaItem) => s.id !== item.id && s.itemId !== item.id);
+        promptAction.showToast({ message: '已取消预约' });
+      } finally {
+        this.mutatingReserve = false;
       }
     });
   }
@@ -429,33 +484,37 @@ export struct AccountPage {
 
       // 2. Tab 切换胶囊栏: 对齐 Flutter tabDefs (未登录2个，已登录4个)
       Row() {
-        Row({ space: 4 }) {
-          ForEach(this.getTabDefs(), (tab: TabDef) => {
-            Button({ type: ButtonType.Capsule }) {
-              Text(tab.label)
-                .fontSize(this.currentTab === tab.index ? 12.5 : 12)
-                .fontWeight(this.currentTab === tab.index ? FontWeight.Bold : FontWeight.Normal)
-                .fontColor(this.currentTab === tab.index ? AppColors.hongguoRed : AppColors.textSecondary)
-                .padding({ left: 12, right: 12, top: 5, bottom: 5 })
-            }
-            .backgroundColor(this.currentTab === tab.index ? AppColors.hongguoRedAlpha20 : AppColors.transparent)
-            .border({
-              width: 0.8,
-              color: this.currentTab === tab.index ? AppColors.hongguoRed : AppColors.transparent
+        Scroll() {
+          Row({ space: 4 }) {
+            ForEach(this.getTabDefs(), (tab: TabDef) => {
+              Button({ type: ButtonType.Capsule }) {
+                Text(tab.label)
+                  .fontSize(this.currentTab === tab.index ? 12.5 : 12)
+                  .fontWeight(this.currentTab === tab.index ? FontWeight.Bold : FontWeight.Normal)
+                  .fontColor(this.currentTab === tab.index ? AppColors.hongguoRed : AppColors.textSecondary)
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              }
+              .backgroundColor(this.currentTab === tab.index ? AppColors.hongguoRedAlpha20 : AppColors.transparent)
+              .border({
+                width: 0.8,
+                color: this.currentTab === tab.index ? AppColors.hongguoRed : AppColors.transparent
+              })
+              .height(32)
+              .onClick(() => {
+                this.currentTab = tab.index;
+                this.loadActiveTabData();
+              })
             })
-            .height(32)
-            .onClick(() => {
-              this.currentTab = tab.index;
-              this.loadActiveTabData();
-            })
-          })
+          }
+          .padding(3)
         }
-        .padding(3)
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
         .backgroundColor(AppColors.whiteAlpha08)
         .borderRadius(20)
         .border({ width: 0.8, color: AppColors.whiteAlpha10 })
-
-        Blank()
+        .layoutWeight(1)
+        .margin({ right: 8 })
 
         // 刷新按钮
         Button({ type: ButtonType.Circle }) {
@@ -494,7 +553,9 @@ export struct AccountPage {
                 ? (this.user.isLoggedIn ? '红果账号 · 历史记录' : '观看历史')
                 : (this.currentTab === 2
                     ? '红果账号 · 点赞视频'
-                    : '红果账号 · 关注主播'))
+                    : (this.currentTab === 3
+                        ? '红果账号 · 关注主播'
+                        : '红果账号 · 我的预约')))
         )
           .fontSize(12.5)
           .fontColor(AppColors.textSecondary)
@@ -942,6 +1003,100 @@ export struct AccountPage {
                 })
               }
             })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: 16, right: 16, bottom: 16 })
+        }
+      } else if (this.currentTab === 4) {
+        if (this.subscribeList.length === 0) {
+          Column({ space: 12 }) {
+            Text('📅')
+              .fontSize(44)
+            Text('暂无预约短剧')
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.textPrimary)
+            Text('在新剧预约详情页点击「立即预约」，开播后将同步到这里')
+              .fontSize(12)
+              .fontColor(AppColors.textSecondary)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List({ space: 10 }) {
+            ForEach(this.subscribeList, (item: SubscribeDramaItem) => {
+              ListItem() {
+                Row({ space: 12 }) {
+                  Image(item.coverUrl)
+                    .width(64)
+                    .height(86)
+                    .borderRadius(AppDimensions.radiusSm)
+                    .objectFit(ImageFit.Cover)
+                    .backgroundColor(AppColors.bgCardHover)
+
+                  Column({ space: 5 }) {
+                    Row({ space: 6 }) {
+                      Text(item.isOnline ? '已上线' : '待上线')
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(AppColors.white)
+                        .backgroundColor(item.isOnline ? AppColors.success : AppColors.hongguoRed)
+                        .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+                        .borderRadius(4)
+
+                      Text(item.title)
+                        .fontSize(14.5)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(AppColors.textPrimary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+
+                    if (item.onlineDate || item.heat) {
+                      Text(item.onlineDate ? `${item.onlineDate}${item.heat ? ` · ${item.heat}` : ''}` : item.heat)
+                        .fontSize(11.5)
+                        .fontColor(AppColors.hongguoGold)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+
+                    if (item.intro) {
+                      Text(item.intro)
+                        .fontSize(11.5)
+                        .fontColor(AppColors.textSecondary)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  Button('取消预约')
+                    .fontSize(11.5)
+                    .fontColor(AppColors.textSecondary)
+                    .backgroundColor(AppColors.bgElevated)
+                    .height(30)
+                    .padding({ left: 10, right: 10 })
+                    .borderRadius(15)
+                    .enabled(!this.mutatingReserve)
+                    .onClick(() => {
+                      this.cancelSubscription(item);
+                    })
+                }
+                .width('100%')
+                .padding(12)
+                .backgroundColor(AppColors.bgCard)
+                .borderRadius(10)
+                .border({ width: 0.8, color: AppColors.divider })
+                .onClick(() => {
+                  this.openDramaDetail(item.id, item.title, item.coverUrl);
+                })
+              }
+            }, (item: SubscribeDramaItem) => `${item.id}_${item.itemId || ''}`)
           }
           .width('100%')
           .layoutWeight(1)

@@ -1,5 +1,4 @@
 import SwiftUI
-import Kingfisher
 
 public struct PosterArtworkView: View {
     public let drama: Drama
@@ -10,23 +9,6 @@ public struct PosterArtworkView: View {
         let hash = abs(drama.title.hashValue)
         let paletteIndex = hash % TVColors.coverGradients.count
         return TVColors.coverGradients[paletteIndex]
-    }
-
-    private var normalizedCoverURL: URL? {
-        guard ProcessInfo.processInfo.environment["DISABLE_REMOTE_IMAGES"] != "1" else { return nil }
-        var str = drama.cover.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !str.isEmpty else { return nil }
-        if str.hasPrefix("//") {
-            str = "https:" + str
-        }
-        if let u = URL(string: str) {
-            return u
-        }
-        if let encoded = str.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed),
-           let u = URL(string: encoded) {
-            return u
-        }
-        return nil
     }
 
     private var displayCategoryText: String {
@@ -48,18 +30,17 @@ public struct PosterArtworkView: View {
     public var body: some View {
         GeometryReader { geo in
             ZStack {
-                fallbackArtwork
-                    .frame(width: geo.size.width, height: geo.size.height)
-
-                if let url = normalizedCoverURL {
-                    KFImage(url)
-                        .placeholder { fallbackArtwork }
-                        .fade(duration: 0.25)
-                        .resizable()
-                        .scaledToFill()
+                TVCachedImage(
+                    urlString: drama.cover,
+                    contentMode: .fill,
+                    fadeDuration: 0.25,
+                    downsamplingSize: CGSize(width: 440, height: 640)
+                ) {
+                    fallbackArtwork
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
 
                 LinearGradient(
                     colors: [TVColors.clear, TVColors.black.opacity(0.85)],

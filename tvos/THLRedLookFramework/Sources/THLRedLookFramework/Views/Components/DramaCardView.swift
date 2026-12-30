@@ -1,5 +1,4 @@
 import SwiftUI
-import Kingfisher
 
 public struct DramaCardView: View {
     public let drama: Drama

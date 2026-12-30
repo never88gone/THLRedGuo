@@ -3,7 +3,7 @@ import promptAction from '@ohos.promptAction';
 import hilog from '@ohos.hilog';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
-import { DramaDetail, EpisodeInfo, SeasonInfo } from '../../models/Drama';
+import { DramaDetail, EpisodeInfo, SeasonInfo, getDramaContentTypeLabel } from '../../models/Drama';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore, WatchHistoryItem } from '../../core/store/LocalStore';
 import { AccountService } from '../../core/account/AccountService';
@@ -12,6 +12,7 @@ import { DownloadStatus, DownloadTask } from '../../models/Download';
 import { LayoutConfig } from '../../core/ui/LayoutConfig';
 
 const EP_PAGE_SIZE = 30;
+const MAX_BATCH_DOWNLOAD_COUNT = 500;
 
 @Entry
 @Component
@@ -37,6 +38,13 @@ struct DramaDetailPage {
   @State showDownloadPicker: boolean = false;
   @State selectedDownloadEps: number[] = [];
   @State downloadStatusMap: Record<string, number> = {};
+  @State rangeNoticeText: string = '';
+  @State rangeOverLimit: boolean = false;
+  @State showRangeDialog: boolean = false;
+  @State rangeStartText: string = '1';
+  @State rangeEndText: string = '';
+  @State rangeToLast: boolean = false;
+  @State rangeErrorText: string = '';
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @StorageProp('themeVersion') themeVersion: number = 0;
@@ -124,6 +132,9 @@ struct DramaDetailPage {
     this.episodePage = 0;
     this.showDownloadPicker = false;
     this.selectedDownloadEps = [];
+    this.rangeNoticeText = '';
+    this.rangeOverLimit = false;
+    this.showRangeDialog = false;
 
     if (this.dramaId) {
       const loaded = await CoreEngine.getInstance().getDramaDetail(this.dramaId);
@@ -242,24 +253,143 @@ struct DramaDetailPage {
     if (idx >= 0) {
       this.selectedDownloadEps = this.selectedDownloadEps.filter((n: number) => n !== epIndex);
     } else {
+      if (this.selectedDownloadEps.length >= MAX_BATCH_DOWNLOAD_COUNT) {
+        promptAction.showToast({ message: `一次最多加入 ${MAX_BATCH_DOWNLOAD_COUNT} 集，请分批下载` });
+        return;
+      }
       this.selectedDownloadEps = this.selectedDownloadEps.concat([epIndex]);
     }
   }
 
-  selectAllCurrentPageForDownload(): void {
-    const eps = this.getPagedEpisodes();
-    const set = new Set<number>(this.selectedDownloadEps);
-    let added = 0;
-    for (let i = 0; i < eps.length; i++) {
-      if (!this.isEpProtectedFromEnqueue(eps[i].index)) {
-        if (!set.has(eps[i].index)) added++;
-        set.add(eps[i].index);
+  selectAllAvailableForDownload(): void {
+    if (!this.detail) return;
+    const available: EpisodeInfo[] = [];
+    for (let i = 0; i < this.detail.episodes.length; i++) {
+      const ep = this.detail.episodes[i];
+      if (!this.isEpProtectedFromEnqueue(ep.index)) {
+        available.push(ep);
       }
     }
-    this.selectedDownloadEps = Array.from(set);
-    if (added === 0) {
-      promptAction.showToast({ message: '本页剧集已全部缓存或已在队列中' });
+    if (available.length === 0) {
+      promptAction.showToast({ message: '全部剧集均已缓存或已在下载队列中' });
+      return;
     }
+    const picked = available.slice(0, MAX_BATCH_DOWNLOAD_COUNT);
+    this.selectedDownloadEps = picked.map((ep: EpisodeInfo) => ep.index);
+    if (available.length > MAX_BATCH_DOWNLOAD_COUNT) {
+      const firstEp = picked[0].index;
+      const lastEp = picked[picked.length - 1].index;
+      const nextEp = available[MAX_BATCH_DOWNLOAD_COUNT].index;
+      this.rangeOverLimit = true;
+      this.rangeNoticeText = `已选前 ${MAX_BATCH_DOWNLOAD_COUNT} 集（第 ${firstEp}–${lastEp} 集）；可使用「按范围选择」从第 ${nextEp} 集起分批下载`;
+    } else {
+      this.rangeOverLimit = false;
+      this.rangeNoticeText = '';
+    }
+  }
+
+  private getEpisodeBounds(): number[] {
+    if (!this.detail || this.detail.episodes.length === 0) return [1, 1];
+    let minEp = this.detail.episodes[0].index;
+    let maxEp = this.detail.episodes[0].index;
+    for (let i = 1; i < this.detail.episodes.length; i++) {
+      const n = this.detail.episodes[i].index;
+      if (n < minEp) minEp = n;
+      if (n > maxEp) maxEp = n;
+    }
+    return [minEp, maxEp];
+  }
+
+  openRangeSelector(): void {
+    if (!this.detail || this.detail.episodes.length === 0) return;
+    let firstAvail = this.detail.episodes[0].index;
+    let hasAvail = false;
+    for (let i = 0; i < this.detail.episodes.length; i++) {
+      if (!this.isEpProtectedFromEnqueue(this.detail.episodes[i].index)) {
+        firstAvail = this.detail.episodes[i].index;
+        hasAvail = true;
+        break;
+      }
+    }
+    if (!hasAvail) {
+      promptAction.showToast({ message: '全部剧集均已缓存或已在下载队列中' });
+      return;
+    }
+    this.rangeStartText = String(firstAvail);
+    this.rangeEndText = '';
+    this.rangeToLast = false;
+    this.rangeErrorText = '';
+    this.showRangeDialog = true;
+  }
+
+  private getRangePreviewText(): string {
+    if (!this.detail || this.detail.episodes.length === 0) return '';
+    const bounds = this.getEpisodeBounds();
+    const start = Number(this.rangeStartText.trim());
+    const end = this.rangeToLast ? bounds[1] : Number(this.rangeEndText.trim());
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= 0 || end <= 0 || start > end) {
+      return '';
+    }
+    const inRange = this.detail.episodes.filter((ep: EpisodeInfo) => ep.index >= start && ep.index <= end);
+    const available = inRange.filter((ep: EpisodeInfo) => !this.isEpProtectedFromEnqueue(ep.index));
+    if (available.length === 0) return '';
+    const skippedCount = inRange.length - available.length;
+    const skippedText = skippedCount > 0 ? `，自动跳过 ${skippedCount} 集已下载` : '';
+    const overLimit = available.length > MAX_BATCH_DOWNLOAD_COUNT;
+    const firstPicked = available[0].index;
+    const lastPicked = overLimit ? available[MAX_BATCH_DOWNLOAD_COUNT - 1].index : available[available.length - 1].index;
+    const nextBatch = overLimit ? available[MAX_BATCH_DOWNLOAD_COUNT].index : 0;
+    if (overLimit) {
+      return `范围内共有 ${available.length} 集未下载${skippedText}；受单次最多 ${MAX_BATCH_DOWNLOAD_COUNT} 集限制，本次将先选第 ${firstPicked}–${lastPicked} 集，下批可从第 ${nextBatch} 集起继续。`;
+    }
+    return `即将选中第 ${firstPicked}–${lastPicked} 集（共 ${available.length} 集${skippedText}）`;
+  }
+
+  private applyRangeSelection(): void {
+    if (!this.detail || this.detail.episodes.length === 0) return;
+    const bounds = this.getEpisodeBounds();
+    const start = Number(this.rangeStartText.trim());
+    if (!Number.isInteger(start) || start <= 0) {
+      this.rangeErrorText = '请输入有效的起始集数';
+      return;
+    }
+    const end = this.rangeToLast ? bounds[1] : Number(this.rangeEndText.trim());
+    if (!Number.isInteger(end) || end <= 0) {
+      this.rangeErrorText = '请输入有效的结束集数，或开启「到最后一集」';
+      return;
+    }
+    if (start > end) {
+      this.rangeErrorText = '起始集不能大于结束集';
+      return;
+    }
+    const inRange = this.detail.episodes.filter((ep: EpisodeInfo) => ep.index >= start && ep.index <= end);
+    if (inRange.length === 0) {
+      this.rangeErrorText = `第 ${start}–${end} 集范围内没有可选分集（共第 ${bounds[0]}–${bounds[1]} 集）`;
+      return;
+    }
+    const available = inRange.filter((ep: EpisodeInfo) => !this.isEpProtectedFromEnqueue(ep.index));
+    if (available.length === 0) {
+      this.rangeErrorText = `第 ${start}–${end} 集均已下载或已在下载列表中`;
+      return;
+    }
+    const skippedCount = inRange.length - available.length;
+    const skippedHint = skippedCount > 0 ? `，已跳过 ${skippedCount} 集已下载/队列中` : '';
+    const picked = available.slice(0, MAX_BATCH_DOWNLOAD_COUNT);
+    const firstPicked = picked[0].index;
+    const lastPicked = picked[picked.length - 1].index;
+    const overLimit = available.length > MAX_BATCH_DOWNLOAD_COUNT;
+    const nextStart = overLimit ? available[MAX_BATCH_DOWNLOAD_COUNT].index : 0;
+
+    this.selectedDownloadEps = picked.map((ep: EpisodeInfo) => ep.index);
+    this.rangeOverLimit = overLimit;
+    this.rangeNoticeText = overLimit
+      ? `所选范围共 ${available.length} 集未下载${skippedHint}，超过单次 ${MAX_BATCH_DOWNLOAD_COUNT} 集上限；已先选第 ${firstPicked}–${lastPicked} 集，加入下载后可再从第 ${nextStart} 集起选下一批。`
+      : `已选中第 ${firstPicked}–${lastPicked} 集（共 ${picked.length} 集${skippedHint}）。`;
+    const firstIdxInList = this.detail.episodes.findIndex((ep: EpisodeInfo) => ep.index === firstPicked);
+    if (firstIdxInList >= 0) {
+      this.episodePage = Math.floor(firstIdxInList / EP_PAGE_SIZE);
+    }
+    this.showRangeDialog = false;
   }
 
   commitDownloads(): void {
@@ -290,6 +420,8 @@ struct DramaDetailPage {
     }
     this.showDownloadPicker = false;
     this.selectedDownloadEps = [];
+    this.rangeNoticeText = '';
+    this.rangeOverLimit = false;
     this.syncDownloadStatuses();
     if (skipped > 0) {
       promptAction.showToast({ message: `已加入 ${queued} 集，跳过 ${skipped} 集已缓存/队列中剧集` });
@@ -317,7 +449,8 @@ struct DramaDetailPage {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column() {
       Row() {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.ic_arrow_back'))
@@ -346,6 +479,8 @@ struct DramaDetailPage {
             .onClick(() => {
               this.showDownloadPicker = !this.showDownloadPicker;
               this.selectedDownloadEps = [];
+              this.rangeNoticeText = '';
+              this.rangeOverLimit = false;
             })
         }
 
@@ -401,6 +536,26 @@ struct DramaDetailPage {
                       .fontWeight(FontWeight.Bold)
                       .fontColor(AppColors.white)
                       .backgroundColor(AppColors.hongguoRed)
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .borderRadius(4)
+                  }
+                  if (getDramaContentTypeLabel(this.detail)) {
+                    Text(getDramaContentTypeLabel(this.detail))
+                      .fontSize(10.5)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.detail.contentType === 1003 ? AppColors.hongguoGold : AppColors.white)
+                      .backgroundColor('rgba(0, 0, 0, 0.72)')
+                      .border({
+                        width: 0.8,
+                        color: this.detail.contentType === 1003 ? AppColors.hongguoAmber : AppColors.info
+                      })
+                      .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                      .borderRadius(4)
+                  } else if (this.detail.category) {
+                    Text(this.detail.category)
+                      .fontSize(10.5)
+                      .fontColor(AppColors.textSecondary)
+                      .backgroundColor(AppColors.bgCard)
                       .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                       .borderRadius(4)
                   }
@@ -542,8 +697,8 @@ struct DramaDetailPage {
               .borderRadius(AppDimensions.radiusMd)
             } else if (this.detail.episodes.length > 0) {
               Column({ space: 10 }) {
-                Row() {
-                  Text(this.showDownloadPicker ? `选择离线缓存分集（已选 ${this.selectedDownloadEps.length} 集）` : '选集')
+                Row({ space: 4 }) {
+                  Text(this.showDownloadPicker ? `选择缓存（已选 ${this.selectedDownloadEps.length} 集）` : '选集')
                     .fontSize(15)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(AppColors.textPrimary)
@@ -551,13 +706,36 @@ struct DramaDetailPage {
                   Blank()
 
                   if (this.showDownloadPicker) {
-                    Button('仅选未缓存')
+                    Button('全选')
                       .fontSize(12)
                       .fontColor(AppColors.hongguoGold)
                       .backgroundColor(AppColors.transparent)
                       .height(26)
+                      .padding({ left: 6, right: 6 })
                       .onClick(() => {
-                        this.selectAllCurrentPageForDownload();
+                        this.selectAllAvailableForDownload();
+                      })
+
+                    Button('按范围选择')
+                      .fontSize(12)
+                      .fontColor(AppColors.hongguoRed)
+                      .backgroundColor(AppColors.transparent)
+                      .height(26)
+                      .padding({ left: 6, right: 6 })
+                      .onClick(() => {
+                        this.openRangeSelector();
+                      })
+
+                    Button('清空')
+                      .fontSize(12)
+                      .fontColor(AppColors.textSecondary)
+                      .backgroundColor(AppColors.transparent)
+                      .height(26)
+                      .padding({ left: 6, right: 4 })
+                      .onClick(() => {
+                        this.selectedDownloadEps = [];
+                        this.rangeNoticeText = '';
+                        this.rangeOverLimit = false;
                       })
                   } else {
                     Text(`共 ${this.detail.episodes.length} 集`)
@@ -566,6 +744,17 @@ struct DramaDetailPage {
                   }
                 }
                 .width('100%')
+
+                if (this.showDownloadPicker && this.rangeNoticeText) {
+                  Text(this.rangeNoticeText)
+                    .fontSize(12)
+                    .fontColor(this.rangeOverLimit ? AppColors.hongguoGold : AppColors.textPrimary)
+                    .lineHeight(17)
+                    .width('100%')
+                    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                    .backgroundColor(this.rangeOverLimit ? AppColors.goldAlpha15 : AppColors.bgCard)
+                    .borderRadius(8)
+                }
 
                 if (this.getTotalEpisodePages() > 1) {
                   Scroll() {
@@ -702,6 +891,148 @@ struct DramaDetailPage {
         }
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+      }
+      }
+      .width('100%')
+      .height('100%')
+
+      if (this.showRangeDialog && this.detail) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor(AppColors.maskDark65)
+            .onClick(() => {
+              this.showRangeDialog = false;
+            })
+
+          Column({ space: 12 }) {
+            Text('按范围选择分集')
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(AppColors.textPrimary)
+              .width('100%')
+
+            Text(`输入起止集数，系统将自动跳过已下载分集（共第 ${this.getEpisodeBounds()[0]}–${this.getEpisodeBounds()[1]} 集，单次最多选 ${MAX_BATCH_DOWNLOAD_COUNT} 集）`)
+              .fontSize(12)
+              .fontColor(AppColors.textSecondary)
+              .lineHeight(17)
+              .width('100%')
+
+            Row({ space: 10 }) {
+              Column({ space: 4 }) {
+                Text('起始集数')
+                  .fontSize(11.5)
+                  .fontColor(AppColors.textSecondary)
+                TextInput({ text: this.rangeStartText, placeholder: '1' })
+                  .type(InputType.Number)
+                  .fontSize(14)
+                  .fontColor(AppColors.textPrimary)
+                  .backgroundColor(AppColors.bgCardHover)
+                  .height(38)
+                  .borderRadius(8)
+                  .onChange((val: string) => {
+                    this.rangeStartText = val;
+                    this.rangeErrorText = '';
+                  })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+
+              Column({ space: 4 }) {
+                Text('结束集数')
+                  .fontSize(11.5)
+                  .fontColor(AppColors.textSecondary)
+                TextInput({
+                  text: this.rangeToLast ? String(this.getEpisodeBounds()[1]) : this.rangeEndText,
+                  placeholder: String(this.getEpisodeBounds()[1])
+                })
+                  .type(InputType.Number)
+                  .enabled(!this.rangeToLast)
+                  .fontSize(14)
+                  .fontColor(this.rangeToLast ? AppColors.textMuted : AppColors.textPrimary)
+                  .backgroundColor(AppColors.bgCardHover)
+                  .height(38)
+                  .borderRadius(8)
+                  .onChange((val: string) => {
+                    this.rangeEndText = val;
+                    this.rangeErrorText = '';
+                  })
+              }
+              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+
+            Row() {
+              Text(`到最后一集（第 ${this.getEpisodeBounds()[1]} 集）`)
+                .fontSize(13)
+                .fontColor(AppColors.textPrimary)
+                .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.rangeToLast })
+                .selectedColor(AppColors.hongguoRed)
+                .onChange((isOn: boolean) => {
+                  this.rangeToLast = isOn;
+                  this.rangeErrorText = '';
+                })
+            }
+            .width('100%')
+
+            if (this.getRangePreviewText()) {
+              Text(this.getRangePreviewText())
+                .fontSize(12)
+                .fontColor(AppColors.hongguoGold)
+                .lineHeight(17)
+                .width('100%')
+                .padding(8)
+                .backgroundColor(AppColors.goldAlpha15)
+                .borderRadius(8)
+            }
+
+            if (this.rangeErrorText) {
+              Text(this.rangeErrorText)
+                .fontSize(12)
+                .fontColor(AppColors.error)
+                .width('100%')
+            }
+
+            Row({ space: 10 }) {
+              Button('取消')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .fontColor(AppColors.textSecondary)
+                .backgroundColor(AppColors.bgCardHover)
+                .borderRadius(19)
+                .onClick(() => {
+                  this.showRangeDialog = false;
+                })
+
+              Button('确认选择')
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(AppColors.white)
+                .backgroundColor(AppColors.hongguoRed)
+                .borderRadius(19)
+                .onClick(() => {
+                  this.applyRangeSelection();
+                })
+            }
+            .width('100%')
+            .margin({ top: 4 })
+          }
+          .width('88%')
+          .constraintSize({ maxWidth: 420 })
+          .padding(18)
+          .backgroundColor(AppColors.bgDialog)
+          .border({ width: 0.8, color: AppColors.whiteAlpha15 })
+          .borderRadius(16)
+        }
+        .width('100%')
+        .height('100%')
+        .zIndex(20)
       }
     }
     .width('100%')

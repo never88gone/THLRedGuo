@@ -176,6 +176,12 @@ platform :tvos do
         skip_metadata: true,
         force: true,
         run_precheck_before_submit: false,
+        app_review_information: {
+          first_name: "never88",
+          last_name: "gone",
+          phone_number: "+372 5701 0027",
+          email_address: "support@thltv.com"
+        },
         ipa: File.expand_path("../../build/tvos/ipa/THLRedLook.ipa")
       )
 

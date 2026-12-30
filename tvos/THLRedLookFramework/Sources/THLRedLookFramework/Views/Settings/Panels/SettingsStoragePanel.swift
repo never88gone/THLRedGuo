@@ -34,14 +34,24 @@ public struct SettingsStoragePanel: View {
                     .padding(.top, 40)
             } else if let info = storageInfo {
                 let bytes = info["bytes"] as? Int ?? 0
+                let imageBytes = info["imageBytes"] as? Int ?? 0
                 let free = info["free"] as? Int ?? -1
                 let files = info["files"] as? Int ?? 0
+                let imageFiles = info["imageFiles"] as? Int ?? 0
                 let directory = info["directory"] as? String ?? ""
 
                 LazyVGrid(columns: gridColumns, spacing: 20) {
-                    StorageInfoCard(title: "已使用缓存空间", value: formatBytes(bytes), icon: "internaldrive.fill")
+                    StorageInfoCard(
+                        title: "已使用缓存空间",
+                        value: "\(formatBytes(bytes))（图片 \(formatBytes(imageBytes))）",
+                        icon: "internaldrive.fill"
+                    )
                     StorageInfoCard(title: "设备可用剩余空间", value: formatBytes(free), icon: "externaldrive.badge.checkmark")
-                    StorageInfoCard(title: "缓存文件数量", value: "\(files) 个文件", icon: "doc.on.doc.fill")
+                    StorageInfoCard(
+                        title: "缓存文件数量",
+                        value: "\(files) 个（图片 \(imageFiles) 个）",
+                        icon: "doc.on.doc.fill"
+                    )
                     StorageInfoCard(title: "本地沙盒存储路径", value: directory, icon: "folder.fill")
                 }
                 .frame(maxWidth: .infinity)
@@ -53,13 +63,18 @@ public struct SettingsStoragePanel: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundColor(TVColors.textPrimary)
 
-                HStack(spacing: 24) {
-                    TVButton(title: "清理播放切片缓存", icon: "trash.fill", isProminent: false) {
-                        clearPlaybackCache()
+                HStack(spacing: 20) {
+                    TVButton(title: "清理图片缓存", icon: "photo.on.rectangle.angled", isProminent: false) {
+                        clearImageCacheOnly()
+                    }
+                    .accessibilityIdentifier("settings.storage.clearImageCache")
+
+                    TVButton(title: "清理全部缓存", icon: "trash.fill", isProminent: false) {
+                        clearAllCaches()
                     }
                     .accessibilityIdentifier("settings.storage.clearCache")
 
-                    TVButton(title: "重新统计存储信息", icon: "arrow.triangle.2.circlepath", isProminent: false) {
+                    TVButton(title: "重新统计", icon: "arrow.triangle.2.circlepath", isProminent: false) {
                         loadStorageInfo()
                     }
                 }
@@ -80,40 +95,42 @@ public struct SettingsStoragePanel: View {
         }
     }
 
-    private func clearPlaybackCache() {
-        let fm = FileManager.default
-        var cleared = 0
-        let dirs: [URL] = [
-            fm.temporaryDirectory,
-            fm.urls(for: .cachesDirectory, in: .userDomainMask).first
-        ].compactMap { $0 }
-        for dir in dirs {
-            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for item in items where item.pathExtension == "ts" || item.pathExtension == "tmp" || item.lastPathComponent.hasPrefix("hls_") {
-                    try? fm.removeItem(at: item)
-                    cleared += 1
-                }
+    private func clearImageCacheOnly() {
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                let before = TVImageCacheService.shared.diskCacheStats()
+                await TVImageCacheService.shared.clearCache()
+                return before
+            }.value
+            await MainActor.run {
+                saveNotice = "图片缓存已清理（释放 \(formatBytes(result.bytes))，共 \(result.files) 个文件）"
+                loadStorageInfo()
             }
         }
-        saveNotice = "播放临时切片缓存已清理（共 \(cleared) 个文件）"
-        loadStorageInfo()
+    }
+
+    private func clearAllCaches() {
+        Task {
+            let result = await Task.detached(priority: .utility) {
+                await TVImageCacheService.shared.clearAllMediaCaches()
+            }.value
+            await MainActor.run {
+                saveNotice = "缓存已清理（图片 \(result.imageFiles) 个文件，播放切片 \(result.sliceFiles) 个文件）"
+                loadStorageInfo()
+            }
+        }
     }
 
     private func loadStorageInfo() {
         isLoading = true
         errorMessage = nil
         Task {
-            do {
-                let info = try await NativeRepository.shared.storage()
-                await MainActor.run {
-                    self.storageInfo = info
-                    self.isLoading = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.errorMessage = error.localizedDescription
-                    self.isLoading = false
-                }
+            let info = await Task.detached(priority: .utility) {
+                TVImageCacheService.shared.storageSummary()
+            }.value
+            await MainActor.run {
+                self.storageInfo = info
+                self.isLoading = false
             }
         }
     }

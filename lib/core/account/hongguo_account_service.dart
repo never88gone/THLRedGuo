@@ -1064,7 +1064,10 @@ class HongguoAccountService {
             cover: row['cover']?.toString() ?? '',
             description: row['description']?.toString() ?? '',
             episodes: (row['episodes'] as num?)?.toInt() ?? 0,
-            tags: rawTags.map((e) => e.toString()).where((e) => e.isNotEmpty).toList(),
+            tags: rawTags
+                .map((e) => e.toString())
+                .where((e) => e.isNotEmpty)
+                .toList(),
           ),
         );
       }
@@ -1136,12 +1139,7 @@ class HongguoAccountService {
     if (relativeType != null) {
       payload['relativeType'] = relativeType;
     }
-    final result = await _call(
-      'followingCreators',
-      payload,
-      null,
-      revision,
-    );
+    final result = await _call('followingCreators', payload, null, revision);
     _check(revision);
     final creatorsList = (result['creators'] as List?) ?? const [];
     return HongguoCollectionPage(
@@ -1342,7 +1340,7 @@ class HongguoAccountService {
         .toList();
     if (cleanIds.isEmpty) return;
     final revision = session.revision;
-    await _call(
+    final result = await _call(
       'subscribeDelete',
       {
         'itemIds': cleanIds,
@@ -1353,6 +1351,21 @@ class HongguoAccountService {
       revision,
     );
     _check(revision);
+    final rawFailList = result['delFailList'];
+    if (rawFailList is List && rawFailList.isNotEmpty) {
+      final failed = rawFailList
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toSet();
+      final allFailedById = cleanIds.every(failed.contains);
+      final allFailedByIndex = cleanIds.length == 1 && failed.contains('0');
+      if (allFailedById || allFailedByIndex) {
+        throw const HongguoAccountFailure(
+          '官方未能取消预约，请稍后重试',
+          'WRITE_NOT_CONFIRMED',
+        );
+      }
+    }
   }
 
   Future<HongguoSocialSnapshot> setLiked(
@@ -1434,12 +1447,7 @@ class HongguoAccountService {
       'cursor': cursor,
       'count': count,
     };
-    final result = await _call(
-      'commentList',
-      payload,
-      null,
-      revision,
-    );
+    final result = await _call('commentList', payload, null, revision);
     _check(revision);
     return CommentPage.fromJson(result);
   }
@@ -1458,12 +1466,7 @@ class HongguoAccountService {
       'cursor': cursor,
       'count': count,
     };
-    final result = await _call(
-      'commentReplyList',
-      payload,
-      null,
-      revision,
-    );
+    final result = await _call('commentReplyList', payload, null, revision);
     _check(revision);
     return CommentReplyPage.fromJson(result);
   }

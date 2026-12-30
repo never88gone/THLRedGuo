@@ -18,6 +18,7 @@ import '../../core/bridge/core_bridge.dart';
 import '../../core/store/local_store.dart';
 import '../../models/catalog/models.dart';
 import '../../utils/privacy/privacy_vault_controller.dart';
+import '../../views/common/cached_network_image_view.dart';
 import '../../views/common/widgets.dart';
 import '../../views/remote/tv_focus_frame.dart';
 
@@ -68,13 +69,12 @@ class _AccountScreenState extends State<AccountScreen> {
         service.followingCreators(offset: offset, douyinOffset: douyin),
     keyOf: (row) => row.id,
   );
-  late final reservedComing =
-      HongguoCollectionController<HongguoSubscribeItem>(
-        session: account,
-        request: (offset, _) =>
-            service.subscribedDramas(offset: offset, isOnline: false),
-        keyOf: (row) => '${row.isOnline ? "on" : "pre"}:${row.id}',
-      );
+  late final reservedComing = HongguoCollectionController<HongguoSubscribeItem>(
+    session: account,
+    request: (offset, _) =>
+        service.subscribedDramas(offset: offset, isOnline: false),
+    keyOf: (row) => '${row.isOnline ? "on" : "pre"}:${row.id}',
+  );
   late final reservedOnline = HongguoCollectionController<HongguoSubscribeItem>(
     session: account,
     request: (offset, _) =>
@@ -170,7 +170,6 @@ class _AccountScreenState extends State<AccountScreen> {
       }
     }
   }
-
 
   @override
   void dispose() {
@@ -273,7 +272,10 @@ class _AccountScreenState extends State<AccountScreen> {
             const SizedBox(width: 10),
             Flexible(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: isDark
                       ? AppColors.white08
@@ -298,18 +300,15 @@ class _AccountScreenState extends State<AccountScreen> {
     }
 
     if (account.loggedIn) {
-      final avatar =
-          !const bool.fromEnvironment('DISABLE_REMOTE_IMAGES') &&
-              Uri.tryParse(account.avatar)?.scheme == 'https'
-          ? NetworkImage(account.avatar)
-          : null;
       final displayName = account.nickname.isNotEmpty ? account.nickname : '用户';
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+            color: isDark
+                ? AppColors.glassSurfaceDarkTop
+                : AppColors.glassSurfaceLightTop,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isDark ? AppColors.darkBorder : scheme.outlineVariant,
@@ -326,12 +325,13 @@ class _AccountScreenState extends State<AccountScreen> {
                     width: 1.5,
                   ),
                 ),
-                child: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: isDark ? AppColors.white12 : scheme.surfaceContainerHigh,
-                  foregroundImage: avatar,
-                  onForegroundImageError: avatar == null ? null : (_, _) {},
-                  child: Icon(
+                child: CachedNetworkImageView.avatar(
+                  url: account.avatar,
+                  size: 36,
+                  backgroundColor: isDark
+                      ? AppColors.white12
+                      : scheme.surfaceContainerHigh,
+                  fallback: Icon(
                     Icons.person,
                     size: 20,
                     color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
@@ -356,7 +356,10 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                     const SizedBox(height: 3),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.hongguoRed.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
@@ -448,9 +451,9 @@ class _AccountScreenState extends State<AccountScreen> {
             children: [
               Text(
                 '我的',
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const Spacer(),
               FilledButton.icon(
@@ -459,7 +462,10 @@ class _AccountScreenState extends State<AccountScreen> {
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.hongguoRed,
                   foregroundColor: AppColors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   minimumSize: const Size(0, 36),
                   shape: const StadiumBorder(),
                   elevation: 0,
@@ -478,68 +484,81 @@ class _AccountScreenState extends State<AccountScreen> {
             child: InkWell(
               onTap: _login,
               borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? AppColors.darkBorder : scheme.outlineVariant,
-                  width: 0.8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isDark ? AppColors.white12 : scheme.surfaceContainerHigh,
-                      border: Border.all(
-                        color: isDark ? AppColors.white15 : scheme.outlineVariant,
-                        width: 1,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.glassSurfaceDarkTop
+                      : AppColors.glassSurfaceLightTop,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : scheme.outlineVariant,
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isDark
+                            ? AppColors.white12
+                            : scheme.surfaceContainerHigh,
+                        border: Border.all(
+                          color: isDark
+                              ? AppColors.white15
+                              : scheme.outlineVariant,
+                          width: 1,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                        color: isDark
+                            ? AppColors.white70
+                            : scheme.onSurfaceVariant,
                       ),
                     ),
-                    child: Icon(
-                      Icons.person_outline_rounded,
-                      size: 20,
-                      color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '点击登录红果账号',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '点击登录红果账号',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '登录同步多端追剧与观看记录',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: scheme.onSurfaceVariant,
+                          const SizedBox(height: 2),
+                          Text(
+                            '登录同步多端追剧与观看记录',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: isDark ? AppColors.white38 : scheme.outline,
-                    size: 18,
-                  ),
-                ],
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? AppColors.white38 : scheme.outline,
+                      size: 18,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           ),
         ],
       ),
@@ -560,11 +579,7 @@ class _AccountScreenState extends State<AccountScreen> {
     final tabDefs = <(int, String)>[
       (0, '追剧'),
       (1, '历史记录'),
-      if (isLogged) ...[
-        (2, '点赞视频'),
-        (3, '关注主播'),
-        (4, '我的预约'),
-      ],
+      if (isLogged) ...[(2, '点赞视频'), (3, '关注主播'), (4, '我的预约')],
     ];
 
     return SafeArea(
@@ -599,10 +614,14 @@ class _AccountScreenState extends State<AccountScreen> {
                         margin: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: isDark ? AppColors.white06 : scheme.surfaceContainerHighest,
+                          color: isDark
+                              ? AppColors.white06
+                              : scheme.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: isDark ? AppColors.white08 : scheme.outlineVariant,
+                            color: isDark
+                                ? AppColors.white08
+                                : scheme.outlineVariant,
                             width: 0.8,
                           ),
                         ),
@@ -618,57 +637,59 @@ class _AccountScreenState extends State<AccountScreen> {
                                 child: InkWell(
                                   key: ValueKey('account-tab-$index'),
                                   borderRadius: BorderRadius.circular(19),
-                                onTap: () {
-                                  setState(() {
-                                    _accountTab = index;
-                                    if (index < 2) history = index == 1;
-                                  });
-                                  if (index == 0) _load(false);
-                                  if (index == 1) _load(true);
-                                  if (index == 2) liked.load();
-                                  if (index == 3) anchors.load();
-                                  if (index == 4) _loadActiveReservations();
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? AppColors.hongguoRed.withValues(
-                                            alpha: isDark ? 0.20 : 0.12,
-                                          )
-                                        : AppColors.transparent,
-                                    borderRadius: BorderRadius.circular(19),
-                                    border: Border.all(
+                                  onTap: () {
+                                    setState(() {
+                                      _accountTab = index;
+                                      if (index < 2) history = index == 1;
+                                    });
+                                    if (index == 0) _load(false);
+                                    if (index == 1) _load(true);
+                                    if (index == 2) liked.load();
+                                    if (index == 3) anchors.load();
+                                    if (index == 4) _loadActiveReservations();
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
                                       color: selected
                                           ? AppColors.hongguoRed.withValues(
-                                              alpha: isDark ? 0.55 : 0.40,
+                                              alpha: isDark ? 0.20 : 0.12,
                                             )
-                                        : AppColors.transparent,
-                                      width: 0.8,
+                                          : AppColors.transparent,
+                                      borderRadius: BorderRadius.circular(19),
+                                      border: Border.all(
+                                        color: selected
+                                            ? AppColors.hongguoRed.withValues(
+                                                alpha: isDark ? 0.55 : 0.40,
+                                              )
+                                            : AppColors.transparent,
+                                        width: 0.8,
+                                      ),
                                     ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: selected ? 12.5 : 12,
-                                      fontWeight: selected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
-                                      color: selected
-                                          ? (isDark ? AppColors.white : AppColors.hongguoRed)
-                                          : (isDark
-                                              ? AppColors.white60
-                                              : scheme.onSurfaceVariant),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: selected ? 12.5 : 12,
+                                        fontWeight: selected
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                        color: selected
+                                            ? (isDark
+                                                  ? AppColors.white
+                                                  : AppColors.hongguoRed)
+                                            : (isDark
+                                                  ? AppColors.white60
+                                                  : scheme.onSurfaceVariant),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
                               ),
                             );
                           }).toList(),
@@ -700,72 +721,74 @@ class _AccountScreenState extends State<AccountScreen> {
                               child: InkWell(
                                 key: ValueKey('account-tab-$index'),
                                 borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                setState(() {
-                                  _accountTab = index;
-                                  if (index < 2) history = index == 1;
-                                });
-                                if (index == 0) _load(false);
-                                if (index == 1) _load(true);
-                                if (index == 2) liked.load();
-                                if (index == 3) anchors.load();
-                                if (index == 4) _loadActiveReservations();
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? AppColors.hongguoRed.withValues(
-                                          alpha: isDark ? 0.18 : 0.12,
-                                        )
-                                      : AppColors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
+                                onTap: () {
+                                  setState(() {
+                                    _accountTab = index;
+                                    if (index < 2) history = index == 1;
+                                  });
+                                  if (index == 0) _load(false);
+                                  if (index == 1) _load(true);
+                                  if (index == 2) liked.load();
+                                  if (index == 3) anchors.load();
+                                  if (index == 4) _loadActiveReservations();
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: selected
                                         ? AppColors.hongguoRed.withValues(
-                                            alpha: isDark ? 0.45 : 0.40,
+                                            alpha: isDark ? 0.18 : 0.12,
                                           )
                                         : AppColors.transparent,
-                                    width: 0.8,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: selected
+                                          ? AppColors.hongguoRed.withValues(
+                                              alpha: isDark ? 0.45 : 0.40,
+                                            )
+                                          : AppColors.transparent,
+                                      width: 0.8,
+                                    ),
                                   ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 3,
-                                      height: 16,
-                                      decoration: BoxDecoration(
-                                        color: selected
-                                            ? AppColors.hongguoRed
-                                            : AppColors.transparent,
-                                        borderRadius: BorderRadius.circular(
-                                          1.5,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 3,
+                                        height: 16,
+                                        decoration: BoxDecoration(
+                                          color: selected
+                                              ? AppColors.hongguoRed
+                                              : AppColors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            1.5,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      label,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: selected
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
-                                        color: selected
-                                            ? (isDark ? AppColors.white : AppColors.hongguoRed)
-                                            : (isDark
-                                                ? AppColors.white54
-                                                : scheme.onSurfaceVariant),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: selected
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
+                                          color: selected
+                                              ? (isDark
+                                                    ? AppColors.white
+                                                    : AppColors.hongguoRed)
+                                              : (isDark
+                                                    ? AppColors.white54
+                                                    : scheme.onSurfaceVariant),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
                             ),
                           );
                         }).toList(),
@@ -813,13 +836,27 @@ class _AccountScreenState extends State<AccountScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final deleteIds = <String>{
+    final itemIsOnline = row.isOnline;
+    final primaryId = row.itemId.isNotEmpty ? row.itemId : row.id;
+    final requestIds = <String>[if (primaryId.isNotEmpty) primaryId];
+    final syncIds = <String>{
       if (row.itemId.isNotEmpty) row.itemId,
       if (row.id.isNotEmpty) row.id,
     }.toList();
     setState(() => _mutatingReserve = true);
     try {
-      await service.deleteSubscribedDramas(deleteIds, isOnline: online);
+      try {
+        await service.deleteSubscribedDramas(
+          requestIds,
+          isOnline: itemIsOnline,
+        );
+      } catch (deleteError) {
+        if (!itemIsOnline && row.id.isNotEmpty) {
+          await service.setDramaSubscribed(row.drama, false);
+        } else {
+          rethrow;
+        }
+      }
       reservedComing.removeWhere(
         (item) =>
             item.id == row.id ||
@@ -831,7 +868,7 @@ class _AccountScreenState extends State<AccountScreen> {
             (row.itemId.isNotEmpty && item.itemId == row.itemId),
       );
       if (widget.service == null) {
-        HongguoAccountSocial.shared.markUnsubscribedIds(deleteIds);
+        HongguoAccountSocial.shared.markUnsubscribedIds(syncIds);
       }
       if (!mounted) return;
       _loadActiveReservations(refresh: true);
@@ -900,11 +937,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 const ValueKey('reserve-filter-upcoming'),
               ),
               const SizedBox(width: 8),
-              filterPill(
-                '已上线',
-                true,
-                const ValueKey('reserve-filter-online'),
-              ),
+              filterPill('已上线', true, const ValueKey('reserve-filter-online')),
             ],
           ),
         ),
@@ -1059,22 +1092,31 @@ class _AccountScreenState extends State<AccountScreen> {
               return Card(
                 key: ValueKey('anchor-card-${anchor.id}'),
                 margin: const EdgeInsets.only(bottom: 6),
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                color: isDark
+                    ? AppColors.glassSurfaceDarkTop
+                    : AppColors.glassSurfaceLightTop,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                   side: BorderSide(
-                    color: isDark ? AppColors.darkBorder : scheme.outlineVariant,
+                    color: isDark
+                        ? AppColors.darkBorder
+                        : scheme.outlineVariant,
                     width: 0.8,
                   ),
                 ),
                 child: ListTile(
                   dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 0,
+                  ),
                   minLeadingWidth: 32,
                   leading: CircleAvatar(
                     radius: 16,
-                    backgroundColor: AppColors.hongguoRed.withValues(alpha: 0.15),
+                    backgroundColor: AppColors.hongguoRed.withValues(
+                      alpha: 0.15,
+                    ),
                     child: const Icon(
                       Icons.person_outline_rounded,
                       color: AppColors.hongguoRed,
@@ -1190,10 +1232,7 @@ class _AccountScreenState extends State<AccountScreen> {
       ),
     );
     if (confirmed == true && mounted) {
-      await saveUserChange(
-        context,
-        () => widget.store.removeHistoryBatch(ids),
-      );
+      await saveUserChange(context, () => widget.store.removeHistoryBatch(ids));
       if (mounted) {
         setState(() {
           _selectedCloudHistoryIds.clear();
@@ -1294,7 +1333,10 @@ class _AccountScreenState extends State<AccountScreen> {
                   key: const ValueKey('account-history-clear-all'),
                   tooltip: '清空历史记录',
                   visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                  constraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
                   padding: EdgeInsets.zero,
                   onPressed: () => _clearCloudHistory(entries),
                   icon: Icon(
@@ -1420,8 +1462,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                   : entry)
                             : (widget.store.watched(entry.drama.id) ?? local);
                         final selecting = tabHistory && _managingCloudHistory;
-                        final selected =
-                            _selectedCloudHistoryIds.contains(entry.drama.id);
+                        final selected = _selectedCloudHistoryIds.contains(
+                          entry.drama.id,
+                        );
                         return DramaTile(
                           key: ValueKey('account-card-${entry.drama.id}'),
                           drama: entry.drama,
@@ -1461,8 +1504,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                     size: 18,
                                   ),
                                   style: IconButton.styleFrom(
-                                    backgroundColor:
-                                        AppColors.blackWithAlpha(0.64),
+                                    backgroundColor: AppColors.blackWithAlpha(
+                                      0.64,
+                                    ),
                                     foregroundColor: AppColors.white,
                                     minimumSize: const Size(36, 36),
                                     padding: const EdgeInsets.all(6),
@@ -1470,14 +1514,16 @@ class _AccountScreenState extends State<AccountScreen> {
                                   ),
                                 )
                               : null,
-                          progressBadge: effectiveEntry != null &&
+                          progressBadge:
+                              effectiveEntry != null &&
                                   (tabHistory || effectiveEntry.episode > 0)
                               ? formatWatchProgressBadge(
                                   effectiveEntry,
                                   drama: entry.drama,
                                 )
                               : null,
-                          subtitle: effectiveEntry != null &&
+                          subtitle:
+                              effectiveEntry != null &&
                                   (tabHistory || effectiveEntry.episode > 0)
                               ? formatWatchSubtitle(
                                   effectiveEntry,

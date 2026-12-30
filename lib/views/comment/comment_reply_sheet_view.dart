@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:THLRedLook/models/comment/comment_model.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/utils/emoji/emoji_helper.dart';
+import 'package:THLRedLook/views/common/cached_network_image_view.dart';
 import 'package:THLRedLook/views/comment/comment_item_tile.dart';
 import 'package:THLRedLook/views/comment/comment_reply_item_tile.dart';
 import 'package:THLRedLook/views/comment/expandable_comment_text.dart';
@@ -36,22 +37,11 @@ class CommentReplySheetView extends StatelessWidget {
   final int totalReplies;
 
   Widget _buildAvatar(String avatarUrl, String name, {double size = 36}) {
-    final hasUrl = avatarUrl.trim().isNotEmpty && avatarUrl.startsWith('http');
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size / 2),
-      child: Container(
-        width: size,
-        height: size,
-        color: AppColors.white20,
-        child: hasUrl
-            ? Image.network(
-                avatarUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) =>
-                    _buildFallbackAvatar(name, size),
-              )
-            : _buildFallbackAvatar(name, size),
-      ),
+    return CachedNetworkImageView.avatar(
+      url: avatarUrl,
+      size: size,
+      backgroundColor: AppColors.white20,
+      fallback: _buildFallbackAvatar(name, size),
     );
   }
 
@@ -118,7 +108,11 @@ class CommentReplySheetView extends StatelessWidget {
           ),
           const Spacer(),
           IconButton(
-            icon: const Icon(Icons.close_rounded, color: AppColors.white70, size: 22),
+            icon: const Icon(
+              Icons.close_rounded,
+              color: AppColors.white70,
+              size: 22,
+            ),
             onPressed: onClose,
             tooltip: '关闭',
           ),
@@ -151,7 +145,11 @@ class CommentReplySheetView extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildAvatar(mainComment.userAvatar, mainComment.userName, size: 36),
+                  _buildAvatar(
+                    mainComment.userAvatar,
+                    mainComment.userName,
+                    size: 36,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -201,61 +199,61 @@ class CommentReplySheetView extends StatelessWidget {
                   child: CircularProgressIndicator(color: AppColors.hongguoRed),
                 )
               : replyError != null
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            replyError!,
-                            style: const TextStyle(color: AppColors.white70),
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.hongguoRed,
-                              foregroundColor: AppColors.white,
-                            ),
-                            onPressed: onRetry,
-                            child: const Text('重试'),
-                          ),
-                        ],
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        replyError!,
+                        style: const TextStyle(color: AppColors.white70),
                       ),
-                    )
-                  : replies.isEmpty
-                      ? const Center(
-                          child: Text(
-                            '暂无回复',
-                            style: TextStyle(color: AppColors.white54, fontSize: 14),
-                          ),
-                        )
-                      : ListView.separated(
-                          controller: scrollController,
-                          padding: const EdgeInsets.only(bottom: 24),
-                          itemCount: replies.length + (loadingMoreReplies ? 1 : 0),
-                          separatorBuilder: (context, index) => const Divider(
-                            color: AppColors.white06,
-                            height: 1,
-                            indent: 56,
-                          ),
-                          itemBuilder: (context, index) {
-                            if (index >= replies.length) {
-                              return const Center(
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 16),
-                                  child: SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.hongguoRed,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }
-                            return CommentReplyItemTile(reply: replies[index]);
-                          },
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.hongguoRed,
+                          foregroundColor: AppColors.white,
                         ),
+                        onPressed: onRetry,
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                )
+              : replies.isEmpty
+              ? const Center(
+                  child: Text(
+                    '暂无回复',
+                    style: TextStyle(color: AppColors.white54, fontSize: 14),
+                  ),
+                )
+              : ListView.separated(
+                  controller: scrollController,
+                  padding: const EdgeInsets.only(bottom: 24),
+                  itemCount: replies.length + (loadingMoreReplies ? 1 : 0),
+                  separatorBuilder: (context, index) => const Divider(
+                    color: AppColors.white06,
+                    height: 1,
+                    indent: 56,
+                  ),
+                  itemBuilder: (context, index) {
+                    if (index >= replies.length) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.hongguoRed,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return CommentReplyItemTile(reply: replies[index]);
+                  },
+                ),
         ),
       ],
     );

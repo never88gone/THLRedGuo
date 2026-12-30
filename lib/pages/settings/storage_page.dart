@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/media/network_image_cache.dart';
 import 'package:THLRedLook/core/player/carplay_bridge_service.dart';
 import 'package:THLRedLook/core/player/encrypted_playback.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
@@ -111,6 +112,7 @@ class _StorageScreenState extends State<StorageScreen> {
       onClearInMemory: () async {
         imageCache.clear();
         imageCache.clearLiveImages();
+        NetworkImageCache.instance.clearMemory();
         CoverCacheEpoch.bump();
         await widget.repository.clearCache();
         CarPlayBridgeService.instance.clearCaches();
@@ -126,7 +128,9 @@ class _StorageScreenState extends State<StorageScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清理应用缓存？'),
-        content: const Text('将清理海报缩略图、网络请求、网页缓存、临时解密分片及目录运行缓存。数据源插件、离线下载短剧与追剧记录不受影响。'),
+        content: const Text(
+          '将清理海报缩略图、网络请求、网页缓存、临时解密分片及目录运行缓存。数据源插件、离线下载短剧与追剧记录不受影响。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -178,7 +182,8 @@ class _StorageScreenState extends State<StorageScreen> {
       widget.portableStorage ?? WindowsPortableStorage.instance;
 
   bool get _showPortableControls =>
-      widget.portableStorage != null || WindowsPortableStorage.instance.isActivated;
+      widget.portableStorage != null ||
+      WindowsPortableStorage.instance.isActivated;
 
   Future<String?> _pickDirectory(String dialogTitle) {
     final customPicker = widget.directoryPicker;
@@ -201,10 +206,11 @@ class _StorageScreenState extends State<StorageScreen> {
       );
       return;
     }
-    final portableHint = WindowsPortableStorage.isSameOrWithinBase(
-      resolvedTarget,
-      baseDirectory: _portable.executableDirectory,
-    )
+    final portableHint =
+        WindowsPortableStorage.isSameOrWithinBase(
+          resolvedTarget,
+          baseDirectory: _portable.executableDirectory,
+        )
         ? '\n便携路径：${_portable.encodePath(resolvedTarget)}（可随 U 盘移动）'
         : '\n自定义路径（更换电脑盘符后可能需要重新定位）';
     final confirmed = await showDialog<bool>(
@@ -287,7 +293,8 @@ class _StorageScreenState extends State<StorageScreen> {
     }
     if (parent == null || !mounted) return;
     final currentDir = _info?['directory'] as String? ?? '';
-    if (currentDir.isNotEmpty && p.equals(p.normalize(parent), p.normalize(currentDir))) {
+    if (currentDir.isNotEmpty &&
+        p.equals(p.normalize(parent), p.normalize(currentDir))) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('当前下载目录已在该位置，无需迁移'),
@@ -531,8 +538,12 @@ class _StorageScreenState extends State<StorageScreen> {
                       if (widget.store.profile.admin &&
                           widget.repository.supportsDownloads) ...[
                         ListTile(
-                          key: const ValueKey('storage-set-current-data-dir-button'),
-                          leading: const Icon(Icons.drive_folder_upload_outlined),
+                          key: const ValueKey(
+                            'storage-set-current-data-dir-button',
+                          ),
+                          leading: const Icon(
+                            Icons.drive_folder_upload_outlined,
+                          ),
                           title: const Text('设为当前程序目录（U 盘/绿色便携）'),
                           subtitle: Text(
                             '保存到 ${_portable.defaultRootDirectory}（相对路径 ./THLData）',
@@ -541,7 +552,8 @@ class _StorageScreenState extends State<StorageScreen> {
                           onTap: _busy
                               ? null
                               : () => _switchDataCacheDirectory(
-                                  targetDirectory: _portable.defaultRootDirectory,
+                                  targetDirectory:
+                                      _portable.defaultRootDirectory,
                                 ),
                         ),
                         ListTile(
@@ -550,7 +562,9 @@ class _StorageScreenState extends State<StorageScreen> {
                           title: const Text('自定义数据与缓存目录'),
                           subtitle: const Text('选择当前目录或其任意位置保存配置与缓存'),
                           trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: _busy ? null : () => _switchDataCacheDirectory(),
+                          onTap: _busy
+                              ? null
+                              : () => _switchDataCacheDirectory(),
                         ),
                       ],
                     ],
@@ -581,7 +595,8 @@ class _StorageScreenState extends State<StorageScreen> {
                               style: theme.textTheme.bodyMedium,
                             ),
                             if (_showPortableControls &&
-                                (_info!['directory'] as String? ?? '').isNotEmpty &&
+                                (_info!['directory'] as String? ?? '')
+                                    .isNotEmpty &&
                                 WindowsPortableStorage.isSameOrWithinBase(
                                   _info!['directory'] as String,
                                   baseDirectory: _portable.executableDirectory,
@@ -621,7 +636,9 @@ class _StorageScreenState extends State<StorageScreen> {
                             key: const ValueKey(
                               'storage-set-current-download-dir-button',
                             ),
-                            leading: const Icon(Icons.download_for_offline_outlined),
+                            leading: const Icon(
+                              Icons.download_for_offline_outlined,
+                            ),
                             title: const Text('下载到当前程序目录（便携模式）'),
                             subtitle: Text(
                               '保存到 ${p.join(_portable.executableDirectory, 'THLRedLookDownloads')}（相对路径 ./THLRedLookDownloads）',

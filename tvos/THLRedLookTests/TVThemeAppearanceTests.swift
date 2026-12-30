@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import XCTest
+import Kingfisher
 @testable import THLRedLookFramework
 
 @MainActor
@@ -140,5 +141,84 @@ final class TVThemeAppearanceTests: XCTestCase {
         XCTAssertEqual(catalogPresentation.title, "发现")
         XCTAssertFalse(catalogPresentation.isAccountAvatar)
         XCTAssertNil(catalogPresentation.avatarURL)
+    }
+
+    func testTVImageCacheServiceNormalizeURLAndConfiguration() {
+        let cacheService = TVImageCacheService.shared
+        cacheService.configureIfNeeded()
+
+        XCTAssertEqual(ImageCache.default.memoryStorage.config.totalCostLimit, TVImageCacheService.defaultMemoryCostLimit)
+        XCTAssertEqual(ImageCache.default.memoryStorage.config.countLimit, TVImageCacheService.defaultMemoryCountLimit)
+        XCTAssertEqual(ImageCache.default.diskStorage.config.sizeLimit, TVImageCacheService.defaultDiskSizeLimit)
+
+        XCTAssertEqual(
+            cacheService.normalizeURL("  //example.invalid/poster.jpg  ", respectEnvironmentToggle: false)?.absoluteString,
+            "https://example.invalid/poster.jpg"
+        )
+        XCTAssertEqual(
+            cacheService.normalizeURL("https://example.invalid/avatar.png", respectEnvironmentToggle: false)?.absoluteString,
+            "https://example.invalid/avatar.png"
+        )
+        XCTAssertNil(cacheService.normalizeURL("", respectEnvironmentToggle: false))
+        XCTAssertNil(cacheService.normalizeURL("   ", respectEnvironmentToggle: false))
+        XCTAssertNil(cacheService.normalizeURL("file:///tmp/local.png", respectEnvironmentToggle: false))
+        XCTAssertNil(cacheService.normalizeURL("javascript:alert(1)", respectEnvironmentToggle: false))
+        XCTAssertNil(cacheService.normalizeURL("https://example.invalid/cover.jpg", respectEnvironmentToggle: true))
+    }
+
+    func testTVImageCacheServiceStoresStatsAndClearsCacheWithoutNetwork() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("tvos-image-cache-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let customCache = try ImageCache(name: "synthetic-\(UUID().uuidString)", cacheDirectoryURL: tempDir)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+        let syntheticImage = renderer.image { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        let imageData = try XCTUnwrap(syntheticImage.pngData())
+        let cacheKey = "synthetic-poster-key"
+
+        await withCheckedContinuation { continuation in
+            customCache.store(syntheticImage, original: imageData, forKey: cacheKey) { _ in
+                continuation.resume()
+            }
+        }
+
+        let populatedStats = TVImageCacheService.shared.diskCacheStats(cache: customCache)
+        XCTAssertEqual(populatedStats.files, 1)
+        XCTAssertGreaterThan(populatedStats.bytes, 0)
+        XCTAssertTrue(customCache.isCached(forKey: cacheKey))
+
+        let summaryBefore = TVImageCacheService.shared.storageSummary(cache: customCache)
+        XCTAssertEqual(summaryBefore["imageFiles"] as? Int, 1)
+        XCTAssertGreaterThan(summaryBefore["imageBytes"] as? Int ?? 0, 0)
+
+        await TVImageCacheService.shared.clearCache(cache: customCache)
+
+        let clearedStats = TVImageCacheService.shared.diskCacheStats(cache: customCache)
+        XCTAssertEqual(clearedStats.files, 0)
+        XCTAssertEqual(clearedStats.bytes, 0)
+        XCTAssertFalse(customCache.isCached(forKey: cacheKey))
+        let summaryAfter = TVImageCacheService.shared.storageSummary(cache: customCache)
+        XCTAssertEqual(summaryAfter["imageFiles"] as? Int, 0)
+        XCTAssertEqual(summaryAfter["imageBytes"] as? Int, 0)
+
+        let posterView = TVCachedImage(
+            urlString: "https://example.invalid/synthetic.png",
+            downsamplingSize: CGSize(width: 200, height: 300),
+            cache: customCache
+        ) {
+            Color.gray
+        }
+        let avatarView = TVAvatarCachedImage(
+            urlString: "https://example.invalid/avatar.png",
+            size: 48,
+            cache: customCache
+        ) {
+            Color.blue
+        }
+        _ = (posterView.body, avatarView.body)
     }
 }

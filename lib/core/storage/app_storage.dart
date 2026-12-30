@@ -156,25 +156,43 @@ class AppCacheStorage {
       }
     }
 
-    await addDir(await _resolvedChildDirectory(applicationCache, ['pure_core', 'covers']));
+    await addDir(
+      await _resolvedChildDirectory(applicationCache, ['pure_core', 'covers']),
+    );
+    await addDir(
+      await _resolvedChildDirectory(applicationCache, [
+        'pure_core',
+        'network_images',
+      ]),
+    );
 
     if (includeVideoEnhancement) {
-      await addDir(await _resolvedChildDirectory(applicationCache, ['video_enhancement']));
+      await addDir(
+        await _resolvedChildDirectory(applicationCache, ['video_enhancement']),
+      );
     }
     if (!kIsWeb &&
         Platform.isWindows &&
         WindowsPortableStorage.instance.isActivated) {
-      await addDir(await _resolvedChildDirectory(applicationCache, ['webview2']));
+      await addDir(
+        await _resolvedChildDirectory(applicationCache, ['webview2']),
+      );
     }
 
     final tempDir = temporaryDirectory;
     if (tempDir != null && await tempDir.exists()) {
-      await addDir(await _resolvedChildDirectory(tempDir, ['encrypted_playback']));
+      await addDir(
+        await _resolvedChildDirectory(tempDir, ['encrypted_playback']),
+      );
       final tempResolved = await tempDir.resolveSymbolicLinks();
-      await for (final entity in Directory(tempResolved).list(followLinks: false)) {
+      await for (final entity in Directory(
+        tempResolved,
+      ).list(followLinks: false)) {
         final base = path.basename(entity.path);
         if (_exportPrefixes.any(base.startsWith)) {
-          final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+          final resolved = await entity.resolveSymbolicLinks().catchError(
+            (_) => entity.path,
+          );
           if (seen.add(resolved)) {
             targets.add(entity);
           }
@@ -182,8 +200,13 @@ class AppCacheStorage {
       }
       if ((Platform.isIOS || Platform.isMacOS) &&
           await applicationCache.exists() &&
-          !path.equals(tempResolved, await applicationCache.resolveSymbolicLinks())) {
-        await for (final entity in Directory(tempResolved).list(followLinks: false)) {
+          !path.equals(
+            tempResolved,
+            await applicationCache.resolveSymbolicLinks(),
+          )) {
+        await for (final entity in Directory(
+          tempResolved,
+        ).list(followLinks: false)) {
           final base = path.basename(entity.path);
           if (base == 'pure_core' ||
               base == 'encrypted_playback' ||
@@ -198,7 +221,9 @@ class AppCacheStorage {
                   base.endsWith('.jpg') ||
                   base.endsWith('.png') ||
                   base.endsWith('.webp'))) {
-            final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+            final resolved = await entity.resolveSymbolicLinks().catchError(
+              (_) => entity.path,
+            );
             if (seen.add(resolved)) {
               targets.add(entity);
             }
@@ -228,7 +253,9 @@ class AppCacheStorage {
 
   Future<int> _measureTarget(FileSystemEntity target) async {
     if (target is File) {
-      final resolved = await target.resolveSymbolicLinks().catchError((_) => target.path);
+      final resolved = await target.resolveSymbolicLinks().catchError(
+        (_) => target.path,
+      );
       if (await _isProtected(resolved)) return 0;
       return await target.exists() ? await target.length() : 0;
     }
@@ -236,12 +263,13 @@ class AppCacheStorage {
       if (!await target.exists()) return 0;
       final rootResolved = await target.resolveSymbolicLinks();
       var bytes = 0;
-      await for (final entity in Directory(rootResolved).list(
-        recursive: true,
-        followLinks: false,
-      )) {
+      await for (final entity in Directory(
+        rootResolved,
+      ).list(recursive: true, followLinks: false)) {
         if (entity is! File) continue;
-        final resolved = await entity.resolveSymbolicLinks().catchError((_) => entity.path);
+        final resolved = await entity.resolveSymbolicLinks().catchError(
+          (_) => entity.path,
+        );
         if (!path.isWithin(rootResolved, resolved)) continue;
         if (await _isProtected(resolved)) continue;
         try {
@@ -255,9 +283,14 @@ class AppCacheStorage {
     return 0;
   }
 
-  Future<int> _clearTarget(FileSystemEntity target, {required bool keepRootDir}) async {
+  Future<int> _clearTarget(
+    FileSystemEntity target, {
+    required bool keepRootDir,
+  }) async {
     if (target is File) {
-      final resolved = await target.resolveSymbolicLinks().catchError((_) => target.path);
+      final resolved = await target.resolveSymbolicLinks().catchError(
+        (_) => target.path,
+      );
       if (await _isProtected(resolved)) return 0;
       try {
         final len = await target.length();
@@ -272,10 +305,9 @@ class AppCacheStorage {
       final rootResolved = await target.resolveSymbolicLinks();
       var freed = 0;
       final subDirs = <Directory>[];
-      await for (final entity in Directory(rootResolved).list(
-        recursive: true,
-        followLinks: false,
-      )) {
+      await for (final entity in Directory(
+        rootResolved,
+      ).list(recursive: true, followLinks: false)) {
         if (entity is Directory) {
           subDirs.add(entity);
           continue;
@@ -298,10 +330,13 @@ class AppCacheStorage {
       }
       subDirs.sort((a, b) => b.path.length.compareTo(a.path.length));
       for (final dir in subDirs) {
-        final resolved = await dir.resolveSymbolicLinks().catchError((_) => dir.path);
+        final resolved = await dir.resolveSymbolicLinks().catchError(
+          (_) => dir.path,
+        );
         if (await _isProtected(resolved)) continue;
         try {
-          if (await dir.exists() && await dir.list(followLinks: false).isEmpty) {
+          if (await dir.exists() &&
+              await dir.list(followLinks: false).isEmpty) {
             await dir.delete();
           }
         } on FileSystemException {
@@ -363,8 +398,9 @@ class AppCacheStorage {
       await onClearInMemory!();
     }
     for (final target in targets) {
+      final base = path.basename(target.path);
       final keepRoot =
-          target is Directory && path.basename(target.path) == 'covers';
+          target is Directory && (base == 'covers' || base == 'network_images');
       freed += await _clearTarget(target, keepRootDir: keepRoot);
     }
     freed += await _clearNativeCacheBytes();

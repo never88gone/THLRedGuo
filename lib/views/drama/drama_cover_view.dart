@@ -144,6 +144,40 @@ class DramaCover extends StatelessWidget {
                       ),
                     ),
                   ),
+                )
+              else if (drama.contentTypeLabel.isNotEmpty)
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.blackWithAlpha(0.72),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color:
+                            (drama.contentType == 1003
+                                    ? AppColors.hongguoAmber
+                                    : AppColors.info)
+                                .withValues(alpha: 0.78),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      drama.contentTypeLabel,
+                      style: TextStyle(
+                        color: drama.contentType == 1003
+                            ? AppColors.hongguoGold
+                            : AppColors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),

@@ -114,6 +114,16 @@ export class StorageHelper {
     return Math.max(0, before - after);
   }
 
+  public static clearCoverCache(ctx: Context.UIAbilityContext | null): number {
+    if (!ctx) return 0;
+    const coversDir = `${ctx.cacheDir}/covers`;
+    if (!fs.accessSync(coversDir)) return 0;
+    const before = StorageHelper.getDirectorySize(coversDir);
+    StorageHelper.removeChildren(coversDir);
+    const after = StorageHelper.getDirectorySize(coversDir);
+    return Math.max(0, before - after);
+  }
+
   private static removeChildren(dirPath: string): void {
     try {
       if (!fs.accessSync(dirPath)) return;
