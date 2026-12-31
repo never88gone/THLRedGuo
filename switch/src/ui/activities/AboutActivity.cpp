@@ -12,15 +12,34 @@ brls::View* AboutActivity::createContentView() {
     auto* root = new brls::Box(brls::Axis::COLUMN);
     root->setPadding(24);
 
+    auto* headerRow = new brls::Box(brls::Axis::ROW);
+    headerRow->setAlignItems(brls::AlignItems::CENTER);
+    auto* iconBox = new brls::Box(brls::Axis::ROW);
+    iconBox->setWidth(64);
+    iconBox->setHeight(64);
+    iconBox->setCornerRadius(14);
+    iconBox->setClipsToBounds(true);
+    auto* iconImg = new brls::Image();
+    iconImg->setWidth(64);
+    iconImg->setHeight(64);
+    iconImg->setScalingType(brls::ImageScalingType::FILL);
+    iconImg->setImageFromRes("img/app_icon.png");
+    iconBox->addView(iconImg);
+    headerRow->addView(iconBox);
+
+    auto* titleCol = new brls::Box(brls::Axis::COLUMN);
+    titleCol->setMarginLeft(16);
     auto* title = new brls::Label();
     title->setText("糖葫芦Haw (THLRedLook) · Nintendo Switch");
     title->setFontSize(22);
-    root->addView(title);
+    titleCol->addView(title);
 
     auto* ver = new brls::Label();
     ver->setText("版本：" THL_APP_VERSION " | 作者：" THL_APP_AUTHOR);
-    ver->setMarginTop(8);
-    root->addView(ver);
+    ver->setMarginTop(6);
+    titleCol->addView(ver);
+    headerRow->addView(titleCol);
+    root->addView(headerRow);
 
     auto* desc = new brls::Label();
     desc->setText("纯本地端侧运行，支持 CENC 流式解密、libmpv 硬件解码、QuickJS 多源引擎、WebDAV 跨端同步与 Joy-Con 原生交互。");

@@ -48,17 +48,17 @@ brls::View* MainActivity::createContentView() {
     topBar->setAlignItems(brls::AlignItems::CENTER);
 
     auto* logoBadge = new brls::Box(brls::Axis::ROW);
-    logoBadge->setWidth(30);
-    logoBadge->setHeight(30);
+    logoBadge->setWidth(32);
+    logoBadge->setHeight(32);
     logoBadge->setCornerRadius(8);
-    logoBadge->setBackgroundColor(nvgRGB(255, 31, 56));
-    logoBadge->setAlignItems(brls::AlignItems::CENTER);
-    logoBadge->setJustifyContent(brls::JustifyContent::CENTER);
-    auto* logoText = new brls::Label();
-    logoText->setText("糖");
-    logoText->setFontSize(16);
-    logoText->setTextColor(nvgRGB(255, 255, 255));
-    logoBadge->addView(logoText);
+    logoBadge->setClipsToBounds(true);
+    logoBadge->setBackgroundColor(nvgRGB(24, 14, 22));
+    auto* logoImg = new brls::Image();
+    logoImg->setWidth(32);
+    logoImg->setHeight(32);
+    logoImg->setScalingType(brls::ImageScalingType::FILL);
+    logoImg->setImageFromRes("img/app_icon.png");
+    logoBadge->addView(logoImg);
     topBar->addView(logoBadge);
 
     sourceBtn_ = new brls::Button();

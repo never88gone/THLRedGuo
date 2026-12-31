@@ -38,9 +38,11 @@ jobs:
             -o switch/third_party/nlohmann/nlohmann/json.hpp
           git clone --depth 1 https://github.com/bellard/quickjs.git switch/third_party/quickjs
           git clone --depth 1 https://github.com/xfangfang/borealis.git switch/third_party/borealis
-          mkdir -p switch/assets
-          ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256 switch/assets/icon.jpg 2>/dev/null \
+          mkdir -p switch/assets switch/romfs/img
+          ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256:flags=lanczos -pix_fmt yuvj420p -q:v 2 switch/assets/icon.jpg 2>/dev/null \
             || cp assets/branding/app_icon.png switch/assets/icon.jpg
+          ffmpeg -y -i assets/branding/app_icon.png -vf scale=128:128:flags=lanczos switch/romfs/img/app_icon.png 2>/dev/null \
+            || cp assets/branding/app_icon.png switch/romfs/img/app_icon.png
 
       - name: 获取官方数据源模板并临时注入签名构建 NRO
         env:
