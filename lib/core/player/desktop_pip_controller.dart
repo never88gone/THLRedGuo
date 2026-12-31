@@ -34,6 +34,7 @@ abstract class DesktopPipWindowAdapter {
   Future<bool> beginNativeResize(ResizeEdge edge, Size minSize) async => false;
   Future<void> updateNativeResize() async {}
   Future<void> endNativeResize() async {}
+  Future<void> setNativePipMode(bool active) async {}
 }
 
 class _WindowManagerPipAdapter implements DesktopPipWindowAdapter {
@@ -133,6 +134,13 @@ class _WindowManagerPipAdapter implements DesktopPipWindowAdapter {
   Future<void> endNativeResize() async {
     try {
       await AppDevice.channel.invokeMethod<bool>('pipResizeEnd');
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setNativePipMode(bool active) async {
+    try {
+      await AppDevice.channel.invokeMethod<bool>('setPipMode', active);
     } catch (_) {}
   }
 }
@@ -267,6 +275,7 @@ class DesktopPipController extends ChangeNotifier {
 
       await _adapter.setMinimumSize(minimumPipSize);
       await _adapter.setResizable(true);
+      await _adapter.setNativePipMode(true);
       if (_isWindows) {
         await _adapter.setAsFrameless();
         _appliedFrameless = true;
@@ -286,6 +295,7 @@ class DesktopPipController extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('[DesktopPip] 进入画中画异常: $e');
+      await _adapter.setNativePipMode(false);
       if (_appliedFrameless) {
         try {
           await _adapter.setTitleBarStyle(
@@ -317,6 +327,7 @@ class DesktopPipController extends ChangeNotifier {
         );
         _appliedFrameless = false;
       }
+      await _adapter.setNativePipMode(false);
       await _adapter.setMinimumSize(_restoredMinimumSize(_savedBounds));
       await _adapter.setResizable(_savedResizable);
       await _adapter.setAlwaysOnTop(_savedAlwaysOnTop);
@@ -333,6 +344,7 @@ class DesktopPipController extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('[DesktopPip] 恢复画中画异常: $e');
+      await _adapter.setNativePipMode(false);
       _active = false;
       notifyListeners();
       return false;

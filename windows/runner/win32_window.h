@@ -55,6 +55,10 @@ class Win32Window {
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
+  // Synchronize the native Win32/DWM window frame and background brush with
+  // the Flutter app's active theme.
+  void ApplyTheme(bool dark_mode, COLORREF background_color);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
@@ -87,10 +91,15 @@ class Win32Window {
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
-  // Update the window frame's theme to match the system theme.
-  static void UpdateTheme(HWND const window);
+  // Update the window frame's theme to match the active/system theme.
+  void UpdateTheme(HWND const window);
+  static bool IsSystemDarkMode();
 
   bool quit_on_close_ = false;
+  bool theme_override_active_ = false;
+  bool theme_dark_ = true;
+  COLORREF theme_color_ = RGB(12, 13, 16);
+  HBRUSH background_brush_ = nullptr;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

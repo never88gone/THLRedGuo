@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -82,6 +83,14 @@ Future<void> main(List<String> arguments) async {
           TitleBarStyle.hidden,
           windowButtonVisibility: false,
         );
+        final initialBrightness =
+            WidgetsBinding.instance.platformDispatcher.platformBrightness;
+        unawaited(_syncWindowsNativeTheme(
+          initialBrightness,
+          initialBrightness == Brightness.dark
+              ? AppColors.glassAmbientBaseDark
+              : AppColors.glassAmbientBaseLight,
+        ));
         persistence.setRestoring(true);
         unawaited(
           Future<void>(() async {
@@ -394,6 +403,7 @@ class DuanjuApp extends StatelessWidget {
         });
       }
       final theme = Theme.of(context);
+      _scheduleWindowsNativeThemeSync(theme);
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.systemBars(theme.brightness),
         child: LiquidGlassAmbientBackdrop(
@@ -503,4 +513,41 @@ class DuanjuApp extends StatelessWidget {
             ),
           ),
   );
+}
+
+Brightness? _lastSyncedWindowsBrightness;
+int? _lastSyncedWindowsColor;
+
+void _scheduleWindowsNativeThemeSync(ThemeData theme) {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+  final brightness = theme.brightness;
+  final color = theme.scaffoldBackgroundColor;
+  final colorValue = color.toARGB32();
+  if (_lastSyncedWindowsBrightness == brightness &&
+      _lastSyncedWindowsColor == colorValue) {
+    return;
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_syncWindowsNativeTheme(brightness, color));
+  });
+}
+
+Future<void> _syncWindowsNativeTheme(
+  Brightness brightness,
+  Color backgroundColor,
+) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+  final colorValue = backgroundColor.toARGB32();
+  if (_lastSyncedWindowsBrightness == brightness &&
+      _lastSyncedWindowsColor == colorValue) {
+    return;
+  }
+  _lastSyncedWindowsBrightness = brightness;
+  _lastSyncedWindowsColor = colorValue;
+  try {
+    await AppDevice.channel.invokeMethod<bool>('syncWindowTheme', {
+      'dark': brightness == Brightness.dark,
+      'color': colorValue,
+    });
+  } catch (_) {}
 }

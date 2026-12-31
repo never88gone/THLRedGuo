@@ -1,6 +1,12 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
+#include <dwmapi.h>
+#include <windowsx.h>
+
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <optional>
 #include <flutter/standard_method_codec.h>
 
@@ -8,6 +14,26 @@
 
 namespace {
 constexpr UINT kPackageSmokeExitMessage = WM_APP + 0x544;
+
+int HitTestResizeBorder(HWND parent, POINT screen_pt, int edge, int top_edge) {
+  RECT wr{};
+  if (!::GetWindowRect(parent, &wr)) return HTNOWHERE;
+  const bool on_left = screen_pt.x >= wr.left && screen_pt.x < wr.left + edge;
+  const bool on_right = screen_pt.x < wr.right && screen_pt.x >= wr.right - edge;
+  const bool on_top = screen_pt.y >= wr.top && screen_pt.y < wr.top + top_edge;
+  const bool on_bottom =
+      screen_pt.y < wr.bottom && screen_pt.y >= wr.bottom - edge;
+
+  if (on_top && on_left) return HTTOPLEFT;
+  if (on_top && on_right) return HTTOPRIGHT;
+  if (on_bottom && on_left) return HTBOTTOMLEFT;
+  if (on_bottom && on_right) return HTBOTTOMRIGHT;
+  if (on_top) return HTTOP;
+  if (on_bottom) return HTBOTTOM;
+  if (on_left) return HTLEFT;
+  if (on_right) return HTRIGHT;
+  return HTNOWHERE;
+}
 }
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -111,6 +137,49 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(true));
           return;
         }
+        if (call.method_name() == "setPipMode") {
+          bool active = false;
+          if (const auto* b = call.arguments()
+                                  ? std::get_if<bool>(call.arguments())
+                                  : nullptr) {
+            active = *b;
+          }
+          pip_mode_active_ = active;
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (call.method_name() == "syncWindowTheme") {
+          const auto* args = call.arguments()
+                                 ? std::get_if<flutter::EncodableMap>(call.arguments())
+                                 : nullptr;
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing syncWindowTheme arguments.");
+            return;
+          }
+          bool dark = false;
+          auto dark_it = args->find(flutter::EncodableValue("dark"));
+          if (dark_it != args->end()) {
+            if (const auto* b = std::get_if<bool>(&dark_it->second)) {
+              dark = *b;
+            }
+          }
+          int64_t argb = dark ? 0xFF0C0D10 : 0xFFF3F4F7;
+          auto color_it = args->find(flutter::EncodableValue("color"));
+          if (color_it != args->end()) {
+            if (const auto* i32 = std::get_if<int32_t>(&color_it->second)) {
+              argb = static_cast<uint32_t>(*i32);
+            } else if (const auto* i64 =
+                           std::get_if<int64_t>(&color_it->second)) {
+              argb = *i64;
+            }
+          }
+          const BYTE r = static_cast<BYTE>((argb >> 16) & 0xFF);
+          const BYTE g = static_cast<BYTE>((argb >> 8) & 0xFF);
+          const BYTE b = static_cast<BYTE>(argb & 0xFF);
+          ApplyTheme(dark, RGB(r, g, b));
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
         if (call.method_name() != "playbackPower") {
           result->NotImplemented();
           return;
@@ -129,7 +198,19 @@ bool FlutterWindow::OnCreate() {
             flutter::EncodableValue(!memory_known || memory.ullTotalPhys < 4ULL * 1024 * 1024 * 1024);
         result->Success(flutter::EncodableValue(values));
       });
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  child_view_hwnd_ = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(child_view_hwnd_);
+  if (child_view_hwnd_ != nullptr) {
+    ::SetWindowSubclass(child_view_hwnd_, ChildViewSubclassProc, 1,
+                        reinterpret_cast<DWORD_PTR>(this));
+  }
+  if (HWND hwnd = GetHandle()) {
+    const MARGINS shadow_margins{0, 0, 1, 0};
+    ::DwmExtendFrameIntoClientArea(hwnd, &shadow_margins);
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                   SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE |
+                       SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -198,8 +279,53 @@ void FlutterWindow::ApplyPipResizeUpdate() {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+LRESULT CALLBACK FlutterWindow::ChildViewSubclassProc(
+    HWND hwnd,
+    UINT message,
+    WPARAM wparam,
+    LPARAM lparam,
+    UINT_PTR subclass_id,
+    DWORD_PTR ref_data) {
+  auto* self = reinterpret_cast<FlutterWindow*>(ref_data);
+  if (message == WM_NCDESTROY) {
+    ::RemoveWindowSubclass(hwnd, ChildViewSubclassProc, subclass_id);
+    if (self != nullptr && self->child_view_hwnd_ == hwnd) {
+      self->child_view_hwnd_ = nullptr;
+    }
+    return ::DefSubclassProc(hwnd, message, wparam, lparam);
+  }
+  if (message == WM_NCHITTEST && self != nullptr && !self->pip_mode_active_ &&
+      !self->pip_resize_active_) {
+    const LRESULT hit = ::DefSubclassProc(hwnd, message, wparam, lparam);
+    if (hit == HTCLIENT) {
+      HWND parent = self->GetHandle();
+      if (parent != nullptr && !::IsZoomed(parent) && !::IsIconic(parent) &&
+          (::GetWindowLongPtr(parent, GWL_STYLE) & WS_THICKFRAME) != 0) {
+        HMONITOR monitor =
+            ::MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
+        const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
+        const int edge = std::max<int>(5, static_cast<int>(std::round(6.0 * scale)));
+        const int top_edge =
+            std::max<int>(4, static_cast<int>(std::round(5.0 * scale)));
+        const POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        if (HitTestResizeBorder(parent, pt, edge, top_edge) != HTNOWHERE) {
+          return HTTRANSPARENT;
+        }
+      }
+    }
+    return hit;
+  }
+  return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 void FlutterWindow::OnDestroy() {
   pip_resize_active_ = false;
+  pip_mode_active_ = false;
+  if (child_view_hwnd_ != nullptr && ::IsWindow(child_view_hwnd_)) {
+    ::RemoveWindowSubclass(child_view_hwnd_, ChildViewSubclassProc, 1);
+  }
+  child_view_hwnd_ = nullptr;
   device_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -229,8 +355,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
-    case WM_ERASEBKGND:
-      return 1;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

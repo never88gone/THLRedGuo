@@ -27,6 +27,12 @@ class FlutterWindow : public Win32Window {
 
  private:
   void ApplyPipResizeUpdate();
+  static LRESULT CALLBACK ChildViewSubclassProc(HWND hwnd,
+                                                UINT message,
+                                                WPARAM wparam,
+                                                LPARAM lparam,
+                                                UINT_PTR subclass_id,
+                                                DWORD_PTR ref_data);
 
   // The project to run.
   flutter::DartProject project_;
@@ -35,6 +41,8 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> device_channel_;
 
+  HWND child_view_hwnd_ = nullptr;
+  bool pip_mode_active_ = false;
   bool pip_resize_active_ = false;
   std::string pip_resize_edge_;
   RECT pip_resize_start_rect_{};
