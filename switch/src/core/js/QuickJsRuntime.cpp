@@ -101,6 +101,7 @@ JSValue nativeFetch(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) 
     HttpRequest req;
     req.url = reqJson.value("url", "");
     req.method = reqJson.value("method", "GET");
+    req.followRedirects = reqJson.value("followRedirects", true);
     req.timeoutMs = std::min(30000, std::max(3000, reqJson.value("timeoutMs", 12000)));
     if (reqJson.contains("headers") && reqJson["headers"].is_object()) {
         for (auto it = reqJson["headers"].begin(); it != reqJson["headers"].end(); ++it) {
@@ -713,6 +714,20 @@ std::string QuickJsRuntime::callAccountJson(const std::string& action, const std
     if (payload.is_discarded()) payload = json::object();
     json args = json::array({action, payload, json::object()});
     return callBridgeLocked("accountCall", args.dump());
+}
+
+std::string QuickJsRuntime::buildAccountRequestJson(const std::string& action, const std::string& payloadJson) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!ready_) return R"({"__error":"NOT_READY"})";
+    json payload = json::parse(payloadJson, nullptr, false);
+    if (payload.is_discarded()) payload = json::object();
+    return callBridgeLocked("accountRequest", json::array({action, payload}).dump());
+}
+
+std::string QuickJsRuntime::parseAccountResponseJson(const std::string& action, const std::string& bodyText) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!ready_) return R"({"__error":"NOT_READY"})";
+    return callBridgeLocked("accountParse", json::array({action, bodyText}).dump());
 }
 
 }

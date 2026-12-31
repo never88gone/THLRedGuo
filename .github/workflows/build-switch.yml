@@ -6,7 +6,10 @@ on:
       - main
     paths:
       - 'switch/**'
+      - 'assets/branding/app_icon.png'
       - '.github/workflows/build-switch.yml'
+      - '.github/ci/build_switch.py'
+      - '.github/ci/fetch_official_source.py'
       - '.github/ci/configure_native_signing.py'
   workflow_dispatch:
 
@@ -29,9 +32,10 @@ jobs:
 
       - name: 安装依赖与拉取三方源码
         run: |
+          apt-get update && apt-get install -y --no-install-recommends ffmpeg
           dkp-pacman -Sy --noconfirm --needed \
             switch-curl switch-mbedtls switch-libmpv switch-libjpeg-turbo \
-            switch-libpng switch-freetype switch-glad switch-glfw switch-glm \
+            switch-libpng switch-libwebp switch-freetype switch-glad switch-glfw switch-glm \
             deko3d switch-zlib cmake ninja python3 git
           mkdir -p switch/third_party/nlohmann/nlohmann
           curl -fsSL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
@@ -39,10 +43,8 @@ jobs:
           git clone --depth 1 https://github.com/bellard/quickjs.git switch/third_party/quickjs
           git clone --depth 1 https://github.com/xfangfang/borealis.git switch/third_party/borealis
           mkdir -p switch/assets switch/romfs/img
-          ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256:flags=lanczos -pix_fmt yuvj420p -q:v 2 switch/assets/icon.jpg 2>/dev/null \
-            || cp assets/branding/app_icon.png switch/assets/icon.jpg
-          ffmpeg -y -i assets/branding/app_icon.png -vf scale=128:128:flags=lanczos switch/romfs/img/app_icon.png 2>/dev/null \
-            || cp assets/branding/app_icon.png switch/romfs/img/app_icon.png
+          ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256:flags=lanczos -pix_fmt yuvj420p -q:v 2 switch/assets/icon.jpg
+          ffmpeg -y -i assets/branding/app_icon.png -vf scale=128:128:flags=lanczos switch/romfs/img/app_icon.png
 
       - name: 获取官方数据源模板并临时注入签名构建 NRO
         env:

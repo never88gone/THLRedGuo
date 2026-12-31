@@ -50,7 +50,10 @@ public:
     std::string lastError() const;
 
     void pollEvents();
-    void setOnEndOfFile(std::function<void()> cb) { onEndOfFile_ = std::move(cb); }
+    void setOnEndOfFile(std::function<void()> cb) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        onEndOfFile_ = std::move(cb);
+    }
 
 private:
     MpvPlayer() = default;

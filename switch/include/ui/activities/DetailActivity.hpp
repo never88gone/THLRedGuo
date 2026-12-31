@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <string>
 
 #include "models/Drama.hpp"
@@ -14,6 +16,7 @@ namespace thl {
 class DetailActivity : public brls::Activity {
 public:
     DetailActivity(std::string dramaId, std::string title);
+    ~DetailActivity() override;
     brls::View* createContentView() override;
 
 private:
@@ -25,6 +28,8 @@ private:
     DramaDetail detail_;
     brls::Box* rootBox_ = nullptr;
     bool reverseOrder_ = false;
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    std::shared_ptr<std::atomic<int>> posterGen_ = std::make_shared<std::atomic<int>>(0);
 };
 #else
 class DetailActivity {

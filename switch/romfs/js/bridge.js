@@ -51,6 +51,30 @@ globalThis.__thlBridgeCall = function(action, argsJson) {
     args = [];
   }
   var fn = null;
+  if (action === 'accountRequest') {
+    var reqAct = String(args[0] || '');
+    var reqPayload = args[1] || {};
+    if (typeof sp.accountRequest !== 'function') {
+      return Promise.resolve(JSON.stringify({ __error: 'UNSUPPORTED' }));
+    }
+    return Promise.resolve(sp.accountRequest(reqAct, reqPayload)).then(function(req) {
+      return JSON.stringify(req == null ? null : req);
+    }).catch(function(err) {
+      return JSON.stringify({ __error: String((err && err.message) || err || 'ACCOUNT_REQ_ERROR') });
+    });
+  }
+  if (action === 'accountParse') {
+    var parseAct = String(args[0] || '');
+    var parseBody = String(args[1] || '');
+    if (typeof sp.accountParse !== 'function') {
+      return Promise.resolve(JSON.stringify({ __error: 'UNSUPPORTED' }));
+    }
+    return Promise.resolve(sp.accountParse(parseAct, parseBody)).then(function(res) {
+      return JSON.stringify(res == null ? null : res);
+    }).catch(function(err) {
+      return JSON.stringify({ __error: String((err && err.message) || err || 'ACCOUNT_PARSE_ERROR') });
+    });
+  }
   if (action === 'accountCall') {
     var subAction = String(args[0] || '');
     var subPayload = args[1] || {};

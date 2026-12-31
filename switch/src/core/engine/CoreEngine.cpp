@@ -129,21 +129,23 @@ CommentPageResult CoreEngine::getComments(const std::string& bookId, const std::
     json payload = {{"bookId", stripPrefix(bookId)}, {"cursor", cursor}, {"count", count}};
     json res = json::parse(QuickJsRuntime::instance().callAccountJson("commentList", payload.dump()), nullptr, false);
     if (res.is_discarded() || !res.is_object()) return out;
-    out.nextCursor = res.value("nextCursor", "");
+    out.nextCursor = res.value("nextCursor", res.value("cursor", ""));
     out.hasMore = res.value("hasMore", false);
     out.total = res.value("total", 0);
-    if (res.contains("items") && res["items"].is_array()) {
-        for (const auto& c : res["items"]) {
+    const json* arr = res.contains("items") && res["items"].is_array() ? &res["items"]
+                    : (res.contains("list") && res["list"].is_array() ? &res["list"] : nullptr);
+    if (arr) {
+        for (const auto& c : *arr) {
             if (!c.is_object()) continue;
             CommentItem item;
             item.id = c.value("id", "");
             item.userId = c.value("userId", "");
-            item.userName = c.value("userName", c.value("nickname", ""));
+            item.userName = c.value("userName", c.value("nickname", c.value("author", "")));
             item.avatarUrl = c.value("avatar", c.value("avatarUrl", ""));
             item.content = c.value("content", c.value("text", ""));
             item.createdAt = c.value("createdAt", static_cast<int64_t>(0));
-            item.likeCount = c.value("likeCount", 0);
-            item.replyCount = c.value("replyCount", 0);
+            item.likeCount = c.value("likeCount", c.value("likes", 0));
+            item.replyCount = c.value("replyCount", c.value("replies", 0));
             item.liked = c.value("liked", false);
             out.items.push_back(item);
         }
@@ -159,20 +161,22 @@ CommentReplyPageResult CoreEngine::getCommentReplies(const std::string& commentI
     json payload = {{"commentId", commentId}, {"bookId", stripPrefix(bookId)}, {"cursor", cursor}, {"count", count}};
     json res = json::parse(QuickJsRuntime::instance().callAccountJson("commentReplyList", payload.dump()), nullptr, false);
     if (res.is_discarded() || !res.is_object()) return out;
-    out.nextCursor = res.value("nextCursor", "");
+    out.nextCursor = res.value("nextCursor", res.value("cursor", ""));
     out.hasMore = res.value("hasMore", false);
-    if (res.contains("items") && res["items"].is_array()) {
-        for (const auto& c : res["items"]) {
+    const json* arr = res.contains("items") && res["items"].is_array() ? &res["items"]
+                    : (res.contains("list") && res["list"].is_array() ? &res["list"] : nullptr);
+    if (arr) {
+        for (const auto& c : *arr) {
             if (!c.is_object()) continue;
             CommentReplyItem item;
             item.id = c.value("id", "");
             item.userId = c.value("userId", "");
-            item.userName = c.value("userName", "");
+            item.userName = c.value("userName", c.value("author", c.value("nickname", "")));
             item.replyToName = c.value("replyToName", "");
             item.avatarUrl = c.value("avatar", "");
-            item.content = c.value("content", "");
+            item.content = c.value("content", c.value("text", ""));
             item.createdAt = c.value("createdAt", static_cast<int64_t>(0));
-            item.likeCount = c.value("likeCount", 0);
+            item.likeCount = c.value("likeCount", c.value("likes", 0));
             out.items.push_back(item);
         }
     }

@@ -16,6 +16,11 @@ namespace thl {
 DetailActivity::DetailActivity(std::string dramaId, std::string title)
     : dramaId_(std::move(dramaId)), initialTitle_(std::move(title)) {}
 
+DetailActivity::~DetailActivity() {
+    alive_->store(false);
+    posterGen_->fetch_add(1);
+}
+
 brls::View* DetailActivity::createContentView() {
     auto* scroll = new brls::ScrollingFrame();
     rootBox_ = new brls::Box(brls::Axis::COLUMN);
@@ -37,13 +42,15 @@ brls::View* DetailActivity::createContentView() {
 
 void DetailActivity::loadDetail() {
     std::string id = dramaId_;
-    std::thread([this, id]() {
+    auto alive = alive_;
+    std::thread([this, alive, id]() {
         bool ok = false;
         DramaDetail d = CoreEngine::instance().getDramaDetail(id, &ok);
         if (ok) {
             d.seasons = CoreEngine::instance().getSeriesSeasons(id);
         }
-        brls::sync([this, d, ok]() {
+        brls::sync([this, alive, d, ok]() {
+            if (!alive->load()) return;
             if (!ok) {
                 rootBox_->clearViews();
                 auto* err = new brls::Label();
@@ -58,6 +65,7 @@ void DetailActivity::loadDetail() {
 }
 
 void DetailActivity::renderDetail() {
+    int myPosterGen = posterGen_->fetch_add(1) + 1;
     rootBox_->clearViews();
     const auto& pal = AppTheme::instance().palette();
 
@@ -72,11 +80,14 @@ void DetailActivity::renderDetail() {
     hero->addView(poster);
     if (!detail_.coverUrl.empty()) {
         std::string url = detail_.coverUrl;
-        std::thread([poster, url]() {
+        auto alive = alive_;
+        auto pGen = posterGen_;
+        std::thread([poster, alive, pGen, myPosterGen, url]() {
             std::string local = ImageCacheService::instance().resolveLocalPath(url);
-            if (local.empty()) return;
+            if (local.empty() || !alive->load() || pGen->load() != myPosterGen) return;
             DecodedImage webp = ImageCacheService::instance().resolveDecodedRgba(url);
-            brls::sync([poster, local, webp]() {
+            brls::sync([poster, alive, pGen, myPosterGen, local, webp]() {
+                if (!alive->load() || pGen->load() != myPosterGen) return;
                 if (webp.valid()) {
                     NVGcontext* vg = brls::Application::getNVGContext();
                     if (vg) {

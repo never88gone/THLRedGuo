@@ -60,6 +60,16 @@ std::string AesCrypto::base64Encode(const uint8_t* data, size_t len) {
     return out;
 }
 
+std::string AesCrypto::base64UrlEncodeNoPad(const std::vector<uint8_t>& data) {
+    std::string b64 = base64Encode(data);
+    for (char& c : b64) {
+        if (c == '+') c = '-';
+        else if (c == '/') c = '_';
+    }
+    while (!b64.empty() && b64.back() == '=') b64.pop_back();
+    return b64;
+}
+
 std::vector<uint8_t> AesCrypto::base64Decode(const std::string& input) {
     std::string clean;
     clean.reserve(input.size());
@@ -255,6 +265,118 @@ bool AesCrypto::pbkdf2Sha256(const std::string& password,
     (void)iterations;
     (void)keyLen;
     (void)keyOut;
+    return false;
+#endif
+}
+
+bool AesCrypto::hkdfSha256(const std::vector<uint8_t>& ikm,
+                           const std::vector<uint8_t>& salt,
+                           const std::vector<uint8_t>& info,
+                           size_t outLen,
+                           std::vector<uint8_t>& keyOut) {
+#ifdef THL_HAVE_MBEDTLS
+    if (outLen == 0 || outLen > 255 * 32) return false;
+    const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (!md) return false;
+    uint8_t zeroSalt[32] = {0};
+    const uint8_t* sPtr = salt.empty() ? zeroSalt : salt.data();
+    size_t sLen = salt.empty() ? sizeof(zeroSalt) : salt.size();
+    uint8_t prk[32] = {0};
+    if (mbedtls_md_hmac(md, sPtr, sLen, ikm.data(), ikm.size(), prk) != 0) {
+        return false;
+    }
+    keyOut.clear();
+    keyOut.reserve(outLen);
+    std::vector<uint8_t> prev;
+    uint8_t counter = 1;
+    while (keyOut.size() < outLen) {
+        mbedtls_md_context_t ctx;
+        mbedtls_md_init(&ctx);
+        int rc = mbedtls_md_setup(&ctx, md, 1);
+        if (rc == 0) rc = mbedtls_md_hmac_starts(&ctx, prk, sizeof(prk));
+        if (rc == 0 && !prev.empty()) rc = mbedtls_md_hmac_update(&ctx, prev.data(), prev.size());
+        if (rc == 0 && !info.empty()) rc = mbedtls_md_hmac_update(&ctx, info.data(), info.size());
+        if (rc == 0) rc = mbedtls_md_hmac_update(&ctx, &counter, 1);
+        uint8_t t[32] = {0};
+        if (rc == 0) rc = mbedtls_md_hmac_finish(&ctx, t);
+        mbedtls_md_free(&ctx);
+        if (rc != 0) return false;
+        prev.assign(t, t + 32);
+        size_t take = std::min<size_t>(32, outLen - keyOut.size());
+        keyOut.insert(keyOut.end(), t, t + take);
+        ++counter;
+    }
+    return true;
+#else
+    (void)ikm; (void)salt; (void)info; (void)outLen; (void)keyOut;
+    return false;
+#endif
+}
+
+bool AesCrypto::aes256GcmEncryptAad(const std::vector<uint8_t>& key,
+                                    const std::vector<uint8_t>& nonce,
+                                    const std::vector<uint8_t>& aad,
+                                    const std::vector<uint8_t>& plain,
+                                    std::vector<uint8_t>& cipherOut,
+                                    std::vector<uint8_t>& tagOut) {
+#ifdef THL_HAVE_MBEDTLS
+    if (key.size() != 32 || nonce.size() != 12) return false;
+    mbedtls_gcm_context ctx;
+    mbedtls_gcm_init(&ctx);
+    if (mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, key.data(), 256) != 0) {
+        mbedtls_gcm_free(&ctx);
+        return false;
+    }
+    cipherOut.assign(plain.size(), 0);
+    tagOut.assign(16, 0);
+    int rc = mbedtls_gcm_crypt_and_tag(&ctx,
+                                       MBEDTLS_GCM_ENCRYPT,
+                                       plain.size(),
+                                       nonce.data(),
+                                       nonce.size(),
+                                       aad.empty() ? nullptr : aad.data(),
+                                       aad.size(),
+                                       plain.empty() ? nullptr : plain.data(),
+                                       cipherOut.empty() ? nullptr : cipherOut.data(),
+                                       16,
+                                       tagOut.data());
+    mbedtls_gcm_free(&ctx);
+    return rc == 0;
+#else
+    (void)key; (void)nonce; (void)aad; (void)plain; (void)cipherOut; (void)tagOut;
+    return false;
+#endif
+}
+
+bool AesCrypto::aes256GcmDecryptAad(const std::vector<uint8_t>& key,
+                                    const std::vector<uint8_t>& nonce,
+                                    const std::vector<uint8_t>& aad,
+                                    const std::vector<uint8_t>& cipher,
+                                    const std::vector<uint8_t>& tag,
+                                    std::vector<uint8_t>& plainOut) {
+#ifdef THL_HAVE_MBEDTLS
+    if (key.size() != 32 || nonce.size() != 12 || tag.size() != 16) return false;
+    mbedtls_gcm_context ctx;
+    mbedtls_gcm_init(&ctx);
+    if (mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, key.data(), 256) != 0) {
+        mbedtls_gcm_free(&ctx);
+        return false;
+    }
+    plainOut.assign(cipher.size(), 0);
+    int rc = mbedtls_gcm_auth_decrypt(&ctx,
+                                      cipher.size(),
+                                      nonce.data(),
+                                      nonce.size(),
+                                      aad.empty() ? nullptr : aad.data(),
+                                      aad.size(),
+                                      tag.data(),
+                                      16,
+                                      cipher.empty() ? nullptr : cipher.data(),
+                                      plainOut.empty() ? nullptr : plainOut.data());
+    mbedtls_gcm_free(&ctx);
+    return rc == 0;
+#else
+    (void)key; (void)nonce; (void)aad; (void)cipher; (void)tag; (void)plainOut;
     return false;
 #endif
 }

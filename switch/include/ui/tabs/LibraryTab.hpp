@@ -9,7 +9,7 @@ namespace thl {
 #ifdef THL_HAVE_BOREALIS
 class LibraryTab : public brls::Box {
 public:
-    LibraryTab();
+    explicit LibraryTab(int initialMode = 0);
     void refresh();
 
 private:

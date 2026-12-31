@@ -1,5 +1,10 @@
 #include "core/sync/WebDavPayloadCodec.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <ctime>
+
 #include <nlohmann/json.hpp>
 
 #include "core/crypto/AesCrypto.hpp"
@@ -9,6 +14,50 @@ using json = nlohmann::json;
 namespace thl {
 
 namespace {
+
+std::string toLowerAscii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+std::string formatIso8601Utc(int64_t ms) {
+    if (ms <= 0) return "";
+    std::time_t secs = static_cast<std::time_t>(ms / 1000);
+    int millis = static_cast<int>(ms % 1000);
+    std::tm utc{};
+    gmtime_r(&secs, &utc);
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
+                  utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+                  utc.tm_hour, utc.tm_min, utc.tm_sec, millis);
+    return buf;
+}
+
+int64_t daysFromCivil(int y, unsigned m, unsigned d) {
+    y -= m <= 2;
+    const int era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return static_cast<int64_t>(era) * 146097 + static_cast<int64_t>(doe) - 719468;
+}
+
+int64_t parseTimestampMs(const json& v) {
+    if (v.is_number_integer() || v.is_number_unsigned()) return v.get<int64_t>();
+    if (v.is_number_float()) return static_cast<int64_t>(v.get<double>());
+    if (!v.is_string()) return 0;
+    std::string s = v.get<std::string>();
+    int Y = 0, M = 0, D = 0, h = 0, m = 0, sec = 0;
+    if (std::sscanf(s.c_str(), "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) == 6 &&
+        M >= 1 && M <= 12 && D >= 1 && D <= 31) {
+        int64_t days = daysFromCivil(Y, static_cast<unsigned>(M), static_cast<unsigned>(D));
+        int64_t totalSecs = days * 86400 + h * 3600 + m * 60 + sec;
+        return totalSecs * 1000;
+    }
+    return 0;
+}
 
 json snapshotToJson(const SyncSnapshotPayload& s) {
     json dArr = json::array();
@@ -28,25 +77,30 @@ json snapshotToJson(const SyncSnapshotPayload& s) {
             {"updatedAtMs", h.updatedAtMs}
         });
     }
+    json followsObj = json::object();
+    for (const auto& id : s.follows) {
+        if (!id.empty()) followsObj[id] = "watching";
+    }
+    json settingsObj = {
+        {"source", s.settings.source},
+        {"danmaku", s.settings.danmaku},
+        {"speed", s.settings.speed},
+        {"quality", s.settings.quality},
+        {"autoAdvance", s.settings.autoAdvance},
+        {"verticalEpisodeSwipe", s.settings.verticalEpisodeSwipe},
+        {"quietEpisodeAdvance", s.settings.quietEpisodeAdvance},
+        {"updatedAt", s.settings.updatedAt > 0 ? json(formatIso8601Utc(s.settings.updatedAt)) : json(0)}
+    };
     return {
         {"format", s.format},
         {"version", s.version},
         {"encrypted", false},
         {"dramas", dArr},
         {"history", hArr},
-        {"follows", s.follows},
+        {"follows", followsObj},
         {"deletedFollows", s.deletedFollows},
         {"deletedHistory", s.deletedHistory},
-        {"settings", {
-            {"source", s.settings.source},
-            {"danmaku", s.settings.danmaku},
-            {"speed", s.settings.speed},
-            {"quality", s.settings.quality},
-            {"autoAdvance", s.settings.autoAdvance},
-            {"verticalEpisodeSwipe", s.settings.verticalEpisodeSwipe},
-            {"quietEpisodeAdvance", s.settings.quietEpisodeAdvance},
-            {"updatedAt", s.settings.updatedAt}
-        }},
+        {"settings", settingsObj},
         {"meta", {
             {"device", s.meta.device},
             {"updatedAtMs", s.meta.updatedAtMs}
@@ -83,13 +137,20 @@ SyncSnapshotPayload snapshotFromJson(const json& j) {
             h.episodeId = item.value("episodeId", "");
             h.positionMs = item.value("positionMs", static_cast<int64_t>(0));
             h.durationMs = item.value("durationMs", static_cast<int64_t>(0));
-            h.updatedAtMs = item.value("updatedAtMs", static_cast<int64_t>(0));
+            if (item.contains("updatedAtMs")) h.updatedAtMs = parseTimestampMs(item["updatedAtMs"]);
+            else if (item.contains("updatedAt")) h.updatedAtMs = parseTimestampMs(item["updatedAt"]);
             if (!h.dramaId.empty()) s.history.push_back(h);
         }
     }
-    if (j.contains("follows") && j["follows"].is_array()) {
-        for (const auto& id : j["follows"]) {
-            if (id.is_string()) s.follows.push_back(id.get<std::string>());
+    if (j.contains("follows")) {
+        if (j["follows"].is_array()) {
+            for (const auto& id : j["follows"]) {
+                if (id.is_string()) s.follows.push_back(id.get<std::string>());
+            }
+        } else if (j["follows"].is_object()) {
+            for (auto it = j["follows"].begin(); it != j["follows"].end(); ++it) {
+                if (!it.key().empty()) s.follows.push_back(it.key());
+            }
         }
     }
     if (j.contains("deletedFollows") && j["deletedFollows"].is_object()) {
@@ -111,11 +172,11 @@ SyncSnapshotPayload snapshotFromJson(const json& j) {
         s.settings.autoAdvance = st.value("autoAdvance", true);
         s.settings.verticalEpisodeSwipe = st.value("verticalEpisodeSwipe", true);
         s.settings.quietEpisodeAdvance = st.value("quietEpisodeAdvance", false);
-        s.settings.updatedAt = st.value("updatedAt", static_cast<int64_t>(0));
+        if (st.contains("updatedAt")) s.settings.updatedAt = parseTimestampMs(st["updatedAt"]);
     }
     if (j.contains("meta") && j["meta"].is_object()) {
         s.meta.device = j["meta"].value("device", "");
-        s.meta.updatedAtMs = j["meta"].value("updatedAtMs", static_cast<int64_t>(0));
+        if (j["meta"].contains("updatedAtMs")) s.meta.updatedAtMs = parseTimestampMs(j["meta"]["updatedAtMs"]);
     }
     return s;
 }
@@ -151,9 +212,9 @@ std::string WebDavPayloadCodec::encodeSnapshot(const SyncSnapshotPayload& snapsh
         {"format", kFormat},
         {"version", kVersion},
         {"encrypted", true},
-        {"kdf", "PBKDF2-SHA256"},
+        {"kdf", "pbkdf2-sha256"},
         {"iterations", kPbkdf2Iterations},
-        {"cipher", "AES-256-GCM"},
+        {"cipher", "aes-256-gcm"},
         {"salt", AesCrypto::base64Encode(salt)},
         {"nonce", AesCrypto::base64Encode(nonce)},
         {"ciphertext", AesCrypto::base64Encode(cipherWithTag)}
@@ -178,10 +239,20 @@ bool WebDavPayloadCodec::decodeSnapshot(const std::string& rawText,
         if (errorOut) *errorOut = "云端文件已加密，请先填写加密密码";
         return false;
     }
+    std::string kdf = toLowerAscii(j.value("kdf", "pbkdf2-sha256"));
+    std::string cipherName = toLowerAscii(j.value("cipher", "aes-256-gcm"));
+    if (kdf != "pbkdf2-sha256" || cipherName != "aes-256-gcm") {
+        if (errorOut) *errorOut = "不支持的云端加密算法格式";
+        return false;
+    }
     auto salt = AesCrypto::base64Decode(j.value("salt", ""));
     auto nonce = AesCrypto::base64Decode(j.value("nonce", ""));
     auto cipher = AesCrypto::base64Decode(j.value("ciphertext", ""));
     int iterations = j.value("iterations", kPbkdf2Iterations);
+    if (salt.empty() || nonce.size() != 12 || cipher.size() <= 16 || iterations < 1000 || iterations > 1000000) {
+        if (errorOut) *errorOut = "云端加密头参数无效";
+        return false;
+    }
     std::vector<uint8_t> key;
     if (!AesCrypto::pbkdf2Sha256(encryptionPassword, salt, iterations, 32, key)) {
         if (errorOut) *errorOut = "密钥派生失败";

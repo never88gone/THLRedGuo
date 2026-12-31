@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -29,14 +30,18 @@ public:
     bool isEnabled() const { return enabled_; }
 
 private:
-    mutable std::mutex mutex_;
-    std::string danmakuId_;
+    struct State {
+        mutable std::mutex mutex;
+        std::string danmakuId;
+        int64_t loadedUntilMs = 0;
+        bool fetching = false;
+        std::vector<DanmakuItem> items;
+        std::vector<ActiveDanmaku> active;
+        int64_t trackFreeAt[kMaxTracks] = {0};
+    };
+
+    std::shared_ptr<State> state_ = std::make_shared<State>();
     bool enabled_ = true;
-    int64_t loadedUntilMs_ = 0;
-    bool fetching_ = false;
-    std::vector<DanmakuItem> items_;
-    std::vector<ActiveDanmaku> active_;
-    int64_t trackFreeAt_[kMaxTracks] = {0};
 };
 
 }

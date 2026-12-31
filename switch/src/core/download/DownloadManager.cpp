@@ -344,6 +344,8 @@ void DownloadManager::runJob(std::string jobId) {
     if (play.isEncrypted()) {
         updateState(DownloadState::Decrypting, "");
         if (!CencDecryptor::decryptFileInPlace(partPath, play.decryptionKey)) {
+            std::error_code rmEc;
+            fs::remove(partPath, rmEc);
             updateState(DownloadState::Failed, "CENC 解密失败");
             return;
         }

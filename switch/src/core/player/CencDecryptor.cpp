@@ -265,11 +265,13 @@ std::string CencDecryptor::fetchAndDecryptToCache(const std::string& url,
     std::string tmpPath = finalPath + ".part";
     std::string err;
     if (!HttpClient::instance().downloadToFile(url, headers, tmpPath, 0, cancelFlag, nullptr, &err)) {
+        std::remove(tmpPath.c_str());
         if (errorOut) *errorOut = err;
         return "";
     }
     if (keyHex.size() == 32) {
         if (!decryptFileInPlace(tmpPath, keyHex)) {
+            std::remove(tmpPath.c_str());
             if (errorOut) *errorOut = "CENC decrypt failed";
             return "";
         }

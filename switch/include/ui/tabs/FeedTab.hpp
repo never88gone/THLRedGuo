@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,7 +47,8 @@ private:
     size_t currentIndex_ = 0;
     int page_ = 1;
     std::string session_;
-    bool destroyed_ = false;
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    std::shared_ptr<std::atomic<int>> requestGen_ = std::make_shared<std::atomic<int>>(0);
 };
 #else
 class FeedTab { public: void loadFeed(bool) {} };

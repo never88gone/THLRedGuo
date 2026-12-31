@@ -10,6 +10,7 @@
 #include "core/player/MpvPlayer.hpp"
 #include "core/player/PlaybackPreloader.hpp"
 #include "core/storage/LocalStore.hpp"
+#include "ui/activities/DetailActivity.hpp"
 
 namespace thl {
 
@@ -49,7 +50,10 @@ PlayerActivity::PlayerActivity(DramaDetail detail, int startEpisode, std::string
 }
 
 PlayerActivity::~PlayerActivity() {
+    alive_->store(false);
+    requestGen_->fetch_add(1);
     tickTimer_.stop();
+    MpvPlayer::instance().setOnEndOfFile(nullptr);
     saveProgress();
     MpvPlayer::instance().stop();
 }
@@ -261,6 +265,20 @@ brls::View* PlayerActivity::createContentView() {
     });
     hudBottomPills->addView(qualityBtn_);
 
+    fillBtn_ = new brls::Button();
+    fillBtn_->setStyle(&brls::BUTTONSTYLE_DEFAULT);
+    fillBtn_->setText("适应");
+    fillBtn_->setTextColor(nvgRGB(255, 255, 255));
+    fillBtn_->setBackgroundColor(nvgRGBA(20, 20, 28, 195));
+    fillBtn_->setCornerRadius(15);
+    fillBtn_->setPadding(4, 12, 4, 12);
+    fillBtn_->setMarginLeft(8);
+    fillBtn_->registerClickAction([this](brls::View*) {
+        cycleFillMode();
+        return true;
+    });
+    hudBottomPills->addView(fillBtn_);
+
     fullscreenBtn_ = new brls::Button();
     fullscreenBtn_->setStyle(&brls::BUTTONSTYLE_DEFAULT);
     fullscreenBtn_->setText("全屏");
@@ -470,11 +488,15 @@ brls::View* PlayerActivity::createContentView() {
         return true;
     });
 
-    MpvPlayer::instance().setOnEndOfFile([this]() {
+    auto alive = alive_;
+    MpvPlayer::instance().setOnEndOfFile([this, alive]() {
+        if (!alive->load()) return;
         if (directLocalFile_.empty() &&
             LocalStore::instance().preferences().autoAdvance &&
             currentEpisode_ < static_cast<int>(detail_.episodes.size())) {
-            brls::sync([this]() { playEpisode(currentEpisode_ + 1); });
+            brls::sync([this, alive]() {
+                if (alive->load()) playEpisode(currentEpisode_ + 1);
+            });
         }
     });
 
@@ -501,8 +523,10 @@ void PlayerActivity::onFrameTick() {
     std::string err = MpvPlayer::instance().lastError();
     if (!err.empty()) {
         statusLabel_->setText(err);
+        statusLabel_->setVisibility(brls::Visibility::VISIBLE);
     } else if (MpvPlayer::instance().hasVideoFrame()) {
         statusLabel_->setText("");
+        statusLabel_->setVisibility(brls::Visibility::GONE);
     }
     playPauseBtn_->setText(MpvPlayer::instance().isPaused() ? "▶" : "||");
 }
@@ -527,6 +551,14 @@ void PlayerActivity::refreshSidePanel() {
             sBtn->setPadding(4, 12, 4, 12);
             sBtn->setMarginRight(8);
             sBtn->setCornerRadius(10);
+            if (!sel && !s.dramaId.empty()) {
+                std::string nextId = s.dramaId;
+                std::string nextName = s.seasonName;
+                sBtn->registerClickAction([nextId, nextName](brls::View*) {
+                    brls::Application::pushActivity(new DetailActivity(nextId, nextName));
+                    return true;
+                });
+            }
             seasonRow_->addView(sBtn);
         }
     }
@@ -610,9 +642,22 @@ void PlayerActivity::playEpisode(int episodeIndex) {
     }
 
     EpisodeInfo epCopy = *target;
+    EpisodeInfo nextEpCopy;
+    bool hasNextEp = false;
+    for (const auto& ep : detail_.episodes) {
+        if (ep.index == epCopy.index + 1) {
+            nextEpCopy = ep;
+            hasNextEp = true;
+            break;
+        }
+    }
     int quality = currentQuality_;
     std::string dramaId = detail_.id;
-    std::thread([this, epCopy, quality, dramaId, resumePos]() {
+    int myGen = requestGen_->fetch_add(1) + 1;
+    auto alive = alive_;
+    auto reqGen = requestGen_;
+    std::thread([this, alive, reqGen, myGen, epCopy, nextEpCopy, hasNextEp, quality, dramaId, resumePos]() {
+        if (!alive->load() || reqGen->load() != myGen) return;
         std::string playTarget;
         PlayResult play;
         auto pre = PlaybackPreloader::instance().take(dramaId, epCopy.index);
@@ -622,27 +667,37 @@ void PlayerActivity::playEpisode(int episodeIndex) {
         } else {
             play = CoreEngine::instance().resolvePlayback(epCopy.flag, epCopy.rawUrl, quality, dramaId);
         }
+        if (!alive->load() || reqGen->load() != myGen) return;
         if (play.url.empty()) {
-            brls::sync([this, play]() {
+            brls::sync([this, alive, reqGen, myGen, play]() {
+                if (!alive->load() || reqGen->load() != myGen) return;
                 statusLabel_->setText("解析失败: " + (play.error.empty() ? "未知错误" : play.error));
             });
             return;
         }
         if (playTarget.empty() && play.isEncrypted()) {
-            brls::sync([this]() { statusLabel_->setText("正在执行 CENC 流式解密..."); });
+            brls::sync([this, alive, reqGen, myGen]() {
+                if (!alive->load() || reqGen->load() != myGen) return;
+                statusLabel_->setText("正在执行 CENC 流式解密...");
+            });
             std::string err;
             playTarget = CencDecryptor::fetchAndDecryptToCache(
                 play.url, play.headers, play.decryptionKey,
                 dramaId + "_" + std::to_string(epCopy.index) + "_" + std::to_string(quality),
                 nullptr, &err);
+            if (!alive->load() || reqGen->load() != myGen) return;
             if (playTarget.empty()) {
-                brls::sync([this, err]() { statusLabel_->setText("解密失败: " + err); });
+                brls::sync([this, alive, reqGen, myGen, err]() {
+                    if (!alive->load() || reqGen->load() != myGen) return;
+                    statusLabel_->setText("解密失败: " + err);
+                });
                 return;
             }
         }
         if (playTarget.empty()) playTarget = play.url;
 
-        brls::sync([this, play, playTarget, resumePos]() {
+        brls::sync([this, alive, reqGen, myGen, play, playTarget, resumePos]() {
+            if (!alive->load() || reqGen->load() != myGen) return;
             currentPlay_ = play;
             danmaku_.reset(play.danmakuId);
             danmaku_.loadWindowAsync(resumePos);
@@ -651,11 +706,8 @@ void PlayerActivity::playEpisode(int episodeIndex) {
             updateHudText();
         });
 
-        for (const auto& ep : detail_.episodes) {
-            if (ep.index == epCopy.index + 1) {
-                PlaybackPreloader::instance().preloadAsync(dramaId, ep, quality);
-                break;
-            }
+        if (hasNextEp && alive->load() && reqGen->load() == myGen) {
+            PlaybackPreloader::instance().preloadAsync(dramaId, nextEpCopy, quality);
         }
     }).detach();
 }
@@ -717,6 +769,10 @@ void PlayerActivity::updateHudText() {
     danmakuBtn_->setText(danmaku_.isEnabled() ? "弹 开" : "弹 关");
     speedBtn_->setText(formatSpeed(MpvPlayer::instance().speed()));
     qualityBtn_->setText(std::to_string(currentQuality_) + "P");
+    if (fillBtn_) {
+        std::string m = MpvPlayer::instance().fillMode();
+        fillBtn_->setText(m == "cover" ? "铺满" : (m == "fill" ? "拉伸" : "适应"));
+    }
 }
 #endif
 

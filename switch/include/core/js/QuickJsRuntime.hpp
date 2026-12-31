@@ -43,6 +43,8 @@ public:
     RankingPageResult getRankings(const std::string& boardId, int page);
 
     std::string callAccountJson(const std::string& action, const std::string& payloadJson);
+    std::string buildAccountRequestJson(const std::string& action, const std::string& payloadJson);
+    std::string parseAccountResponseJson(const std::string& action, const std::string& bodyText);
     void shutdown();
 
 private:

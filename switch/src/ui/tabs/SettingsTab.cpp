@@ -56,14 +56,25 @@ SettingsTab::SettingsTab() : brls::Box(brls::Axis::COLUMN) {
     });
     addCell("隐私锁", PrivacyLockService::instance().isEnabled() ? "已开启" : "未开启", []() {
         if (PrivacyLockService::instance().isEnabled()) {
-            PrivacyLockService::instance().disable();
-            brls::Application::notify("隐私锁已关闭");
+            brls::Application::getPlatform()->getImeManager()->openForText(
+                [](std::string pin) {
+                    if (pin.empty()) return;
+                    if (PrivacyLockService::instance().verifyPin(pin)) {
+                        PrivacyLockService::instance().disable();
+                        brls::Application::notify("验证通过，隐私锁已关闭");
+                    } else {
+                        brls::Application::notify("PIN 错误，无法关闭隐私锁");
+                    }
+                },
+                "验证隐私锁 PIN", "请输入当前 PIN 以关闭隐私锁", 8, "");
         } else {
             brls::Application::getPlatform()->getImeManager()->openForText(
                 [](std::string pin) {
-                    if (!pin.empty()) {
+                    if (pin.size() >= 4) {
                         PrivacyLockService::instance().setPin(pin);
                         brls::Application::notify("隐私锁 PIN 已设置");
+                    } else if (!pin.empty()) {
+                        brls::Application::notify("PIN 至少需要 4 位");
                     }
                 },
                 "设置隐私锁 PIN", "请输入 4~8 位数字", 8, "");

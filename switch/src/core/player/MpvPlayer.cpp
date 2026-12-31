@@ -292,15 +292,15 @@ void MpvPlayer::loadLocked(const std::string& url,
             if (!hdrFields.empty()) hdrFields += ",";
             hdrFields += kv.first + ": " + kv.second;
         }
-        mpv_set_option_string(handle, "http-header-fields", hdrFields.c_str());
+        mpv_set_property_string(handle, "http-header-fields", hdrFields.c_str());
     } else {
-        mpv_set_option_string(handle, "http-header-fields", "");
+        mpv_set_property_string(handle, "http-header-fields", "");
     }
     if (startPositionMs > 1000) {
         std::string startSec = std::to_string(static_cast<double>(startPositionMs) / 1000.0);
-        mpv_set_option_string(handle, "start", startSec.c_str());
+        mpv_set_property_string(handle, "start", startSec.c_str());
     } else {
-        mpv_set_option_string(handle, "start", "0");
+        mpv_set_property_string(handle, "start", "0");
     }
     positionMs_ = startPositionMs;
     durationMs_ = 0;
@@ -332,6 +332,9 @@ void MpvPlayer::setPaused(bool paused) {
 
 void MpvPlayer::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
+    pendingUrl_.clear();
+    pendingHeaders_.clear();
+    pendingStartMs_ = 0;
 #ifdef THL_HAVE_MPV
     if (!mpv_) return;
     const char* cmd[] = {"stop", nullptr};
@@ -369,20 +372,22 @@ void MpvPlayer::seekRelativeSeconds(double seconds) {
 }
 
 void MpvPlayer::setSpeed(double speed) {
-    speed_ = std::max(0.5, std::min(3.0, speed));
+    double clamped = std::max(0.5, std::min(3.0, speed));
     std::lock_guard<std::mutex> lock(mutex_);
+    speed_ = clamped;
 #ifdef THL_HAVE_MPV
     if (!mpv_) return;
-    mpv_set_property_async(static_cast<mpv_handle*>(mpv_), 0, "speed", MPV_FORMAT_DOUBLE, &speed_);
+    mpv_set_property_async(static_cast<mpv_handle*>(mpv_), 0, "speed", MPV_FORMAT_DOUBLE, &clamped);
 #endif
 }
 
 void MpvPlayer::setVolume(int volume) {
-    volume_ = std::max(0, std::min(150, volume));
+    int clamped = std::max(0, std::min(150, volume));
     std::lock_guard<std::mutex> lock(mutex_);
+    volume_ = clamped;
 #ifdef THL_HAVE_MPV
     if (!mpv_) return;
-    double v = static_cast<double>(volume_);
+    double v = static_cast<double>(clamped);
     mpv_set_property_async(static_cast<mpv_handle*>(mpv_), 0, "volume", MPV_FORMAT_DOUBLE, &v);
 #endif
 }
@@ -446,8 +451,13 @@ void MpvPlayer::pollEvents() {
             }
         }
     }
-    if (eof && onEndOfFile_) {
-        onEndOfFile_();
+    std::function<void()> eofCb;
+    if (eof) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        eofCb = onEndOfFile_;
+    }
+    if (eofCb) {
+        eofCb();
     }
 #endif
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <string>
 
 #include "core/player/DanmakuEngine.hpp"
@@ -60,12 +62,15 @@ private:
     brls::Button* danmakuBtn_ = nullptr;
     brls::Button* speedBtn_ = nullptr;
     brls::Button* qualityBtn_ = nullptr;
+    brls::Button* fillBtn_ = nullptr;
     brls::Button* fullscreenBtn_ = nullptr;
     brls::Box* seasonRow_ = nullptr;
     brls::Box* epGridBox_ = nullptr;
     brls::Label* epHeaderLabel_ = nullptr;
     brls::Label* epRangeLabel_ = nullptr;
 
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    std::shared_ptr<std::atomic<int>> requestGen_ = std::make_shared<std::atomic<int>>(0);
     brls::RepeatingTimer tickTimer_;
     PlayResult currentPlay_;
 };

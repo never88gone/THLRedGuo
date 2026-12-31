@@ -236,8 +236,10 @@ void MainActivity::switchTab(int index) {
         contentHost_->addView(new FeedTab());
     } else if (index == 2) {
         contentHost_->addView(new RankingsTab());
-    } else if (index == 3 || index == 4) {
-        contentHost_->addView(new LibraryTab());
+    } else if (index == 3) {
+        contentHost_->addView(new LibraryTab(0));
+    } else if (index == 4) {
+        contentHost_->addView(new LibraryTab(1));
     } else if (index == 5) {
         auto* box = new brls::Box(brls::Axis::COLUMN);
         box->setGrow(1.0f);

@@ -11,7 +11,7 @@
 namespace thl {
 
 #ifdef THL_HAVE_BOREALIS
-LibraryTab::LibraryTab() : brls::Box(brls::Axis::COLUMN) {
+LibraryTab::LibraryTab(int initialMode) : brls::Box(brls::Axis::COLUMN), activeMode_(initialMode) {
     setGrow(1.0f);
     setPadding(16);
 

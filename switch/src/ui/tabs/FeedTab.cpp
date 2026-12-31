@@ -174,9 +174,10 @@ FeedTab::FeedTab() : brls::Box(brls::Axis::COLUMN) {
     timer_.setCallback([this]() { onTick(); });
     timer_.start(120);
 
-    MpvPlayer::instance().setOnEndOfFile([this]() {
-        brls::sync([this]() {
-            if (!destroyed_) nextItem();
+    auto alive = alive_;
+    MpvPlayer::instance().setOnEndOfFile([this, alive]() {
+        brls::sync([this, alive]() {
+            if (alive->load()) nextItem();
         });
     });
 
@@ -184,8 +185,10 @@ FeedTab::FeedTab() : brls::Box(brls::Axis::COLUMN) {
 }
 
 FeedTab::~FeedTab() {
-    destroyed_ = true;
+    alive_->store(false);
+    requestGen_->fetch_add(1);
     timer_.stop();
+    MpvPlayer::instance().setOnEndOfFile(nullptr);
     MpvPlayer::instance().stop();
 }
 
@@ -213,11 +216,14 @@ void FeedTab::loadFeed(bool reset) {
     }
     int pg = page_;
     std::string sess = session_;
+    auto alive = alive_;
+    auto reqGen = requestGen_;
+    int myGen = reqGen->fetch_add(1) + 1;
     statusLabel_->setText("正在获取推荐视频...");
-    std::thread([this, pg, reset, sess]() {
+    std::thread([this, alive, reqGen, myGen, pg, reset, sess]() {
         auto list = CoreEngine::instance().getFeedDramas(pg, sess);
-        brls::sync([this, list, reset]() {
-            if (destroyed_) return;
+        brls::sync([this, alive, reqGen, myGen, list, reset]() {
+            if (!alive->load() || reqGen->load() != myGen) return;
             if (reset) items_ = list;
             else items_.insert(items_.end(), list.begin(), list.end());
             if (items_.empty()) {
@@ -255,20 +261,27 @@ void FeedTab::playCurrentItem() {
     statusLabel_->setText("正在解析《" + item.title + "》第 1 集...");
 
     size_t targetIdx = currentIndex_;
-    std::thread([this, item, targetIdx]() {
+    auto alive = alive_;
+    auto reqGen = requestGen_;
+    int myGen = reqGen->fetch_add(1) + 1;
+    std::thread([this, alive, reqGen, myGen, item, targetIdx]() {
         bool ok = false;
         DramaDetail detail = CoreEngine::instance().getDramaDetail(item.id, &ok);
+        if (!alive->load() || reqGen->load() != myGen) return;
         if (!ok || detail.episodes.empty()) {
-            brls::sync([this, targetIdx]() {
-                if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("暂无可播放分集，请切下一条");
+            brls::sync([this, alive, reqGen, myGen, targetIdx]() {
+                if (alive->load() && reqGen->load() == myGen && targetIdx == currentIndex_) {
+                    statusLabel_->setText("暂无可播放分集，请切下一条");
+                }
             });
             return;
         }
         const auto& ep = detail.episodes.front();
         PlayResult play = CoreEngine::instance().resolvePlayback(ep.flag, ep.rawUrl, 720, detail.id);
+        if (!alive->load() || reqGen->load() != myGen) return;
         if (play.url.empty()) {
-            brls::sync([this, targetIdx, play]() {
-                if (!destroyed_ && targetIdx == currentIndex_) {
+            brls::sync([this, alive, reqGen, myGen, targetIdx, play]() {
+                if (alive->load() && reqGen->load() == myGen && targetIdx == currentIndex_) {
                     statusLabel_->setText("解析失败: " + (play.error.empty() ? "无播放地址" : play.error));
                 }
             });
@@ -276,21 +289,26 @@ void FeedTab::playCurrentItem() {
         }
         std::string playTarget = play.url;
         if (play.isEncrypted()) {
-            brls::sync([this, targetIdx]() {
-                if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("正在执行 CENC 流式解密...");
+            brls::sync([this, alive, reqGen, myGen, targetIdx]() {
+                if (alive->load() && reqGen->load() == myGen && targetIdx == currentIndex_) {
+                    statusLabel_->setText("正在执行 CENC 流式解密...");
+                }
             });
             std::string err;
             playTarget = CencDecryptor::fetchAndDecryptToCache(
                 play.url, play.headers, play.decryptionKey, detail.id + "_feed_ep1", nullptr, &err);
+            if (!alive->load() || reqGen->load() != myGen) return;
             if (playTarget.empty()) {
-                brls::sync([this, targetIdx, err]() {
-                    if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("解密失败: " + err);
+                brls::sync([this, alive, reqGen, myGen, targetIdx, err]() {
+                    if (alive->load() && reqGen->load() == myGen && targetIdx == currentIndex_) {
+                        statusLabel_->setText("解密失败: " + err);
+                    }
                 });
                 return;
             }
         }
-        brls::sync([this, targetIdx, detail, play, playTarget]() {
-            if (destroyed_ || targetIdx != currentIndex_) return;
+        brls::sync([this, alive, reqGen, myGen, targetIdx, detail, play, playTarget]() {
+            if (!alive->load() || reqGen->load() != myGen || targetIdx != currentIndex_) return;
             currentDetail_ = detail;
             danmaku_.reset(play.danmakuId);
             danmaku_.loadWindowAsync(0);
