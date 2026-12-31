@@ -24,6 +24,7 @@ struct BackupSettingsPage {
   };
   @State webDavStatus: string = '未配置 WebDAV 云同步';
   @State isWorking: boolean = false;
+  @StorageProp('webDavSyncVersion') @Watch('onWebDavSyncChange') webDavSyncVersion: number = 0;
 
   aboutToAppear(): void {
     this.refreshOverview();
@@ -33,10 +34,14 @@ struct BackupSettingsPage {
     this.refreshOverview();
   }
 
+  onWebDavSyncChange(): void {
+    this.refreshOverview();
+  }
+
   private async refreshOverview(): Promise<void> {
     this.stats = await LocalStore.getInstance().getBackupStats();
     const dav = await WebDavSyncService.getInstance().loadState();
-    if (dav.lastSyncMs > 0) {
+    if (dav.lastSyncMs > 0 || dav.config.enabled) {
       this.webDavStatus = dav.lastStatusText;
     } else if (dav.config.username) {
       this.webDavStatus = `已配置账号 (${dav.config.username})`;

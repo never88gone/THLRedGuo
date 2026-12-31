@@ -25,6 +25,8 @@ export struct AccountPage {
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('activeMainTab') @Watch('onActiveTabOrSyncChange') activeMainTab: number = 0;
+  @StorageProp('webDavSyncVersion') @Watch('onActiveTabOrSyncChange') webDavSyncVersion: number = 0;
   @State user: UserProfile = {
     userId: '',
     nickname: '未登录用户',
@@ -52,6 +54,12 @@ export struct AccountPage {
 
   onPageShow(): void {
     this.refreshAllData();
+  }
+
+  onActiveTabOrSyncChange(): void {
+    if (this.activeMainTab === 2) {
+      this.refreshAllData();
+    }
   }
 
   getTabDefs(): TabDef[] {

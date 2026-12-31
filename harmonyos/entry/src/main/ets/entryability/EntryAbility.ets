@@ -9,6 +9,7 @@ import { CatPawJsRuntime } from '../core/js/CatPawJsRuntime';
 import { AccountService } from '../core/account/AccountService';
 import { DownloadManager } from '../core/download/DownloadManager';
 import { PrivacyLockService } from '../core/privacy/PrivacyLockService';
+import { WebDavSyncService } from '../core/sync/WebDavSyncService';
 import { LayoutConfig } from '../core/ui/LayoutConfig';
 import { AppTheme } from '../core/ui/AppTheme';
 import { AppColors } from '../common/AppColors';
@@ -32,6 +33,7 @@ export default class EntryAbility extends UIAbility {
     await CatPawJsRuntime.getInstance().init(this.context);
     await AccountService.getInstance().restoreSession();
     await DownloadManager.getInstance().init();
+    await WebDavSyncService.getInstance().initialize();
   }
 
   onDestroy(): void {
@@ -119,6 +121,7 @@ export default class EntryAbility extends UIAbility {
     if (this.mainWindow) {
       this.applyWindowDecorVisibility(this.mainWindow);
     }
+    WebDavSyncService.getInstance().onAppForeground();
   }
 
   onBackground(): void {

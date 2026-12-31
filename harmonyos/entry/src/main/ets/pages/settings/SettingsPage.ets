@@ -30,6 +30,7 @@ export struct SettingsPage {
   @StorageProp('themeVersion') themeVersion: number = 0;
   @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
   @StorageProp('isIndexVisible') @Watch('onIndexVisibleChange') isIndexVisible: boolean = true;
+  @StorageProp('webDavSyncVersion') @Watch('onWebDavSyncChange') webDavSyncVersion: number = 0;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
   @State storageSubtitle: string = '正在统计存储占用...';
   @State webDavStatus: string = '尚未配置 · 支持跨端加密云同步';
@@ -55,6 +56,10 @@ export struct SettingsPage {
     }
   }
 
+  onWebDavSyncChange(): void {
+    this.refreshWebDavStatus();
+  }
+
   aboutToDisappear(): void {
     LocalStore.getInstance().removePreferencesListener(this.prefsListener);
   }
@@ -73,7 +78,7 @@ export struct SettingsPage {
   private async refreshWebDavStatus(): Promise<void> {
     try {
       const state = await WebDavSyncService.getInstance().loadState();
-      if (state.lastSyncMs > 0) {
+      if (state.lastSyncMs > 0 || state.config.enabled) {
         this.webDavStatus = state.lastStatusText;
       } else if (state.config.username) {
         this.webDavStatus = `已配置账号 (${state.config.username})`;

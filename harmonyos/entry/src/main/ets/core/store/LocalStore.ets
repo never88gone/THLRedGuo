@@ -59,12 +59,33 @@ export class LocalStore {
   private initPromise: Promise<void> | null = null;
   private cachedPrefs: PlaybackPreferences = LocalStore.clonePrefs(DEFAULT_PLAYBACK_PREFERENCES);
   private prefsListeners: Set<PreferencesListener> = new Set();
+  private syncMutationListener: (() => void) | null = null;
 
   public static getInstance(): LocalStore {
     if (!LocalStore.instance) {
       LocalStore.instance = new LocalStore();
     }
     return LocalStore.instance;
+  }
+
+  public setSyncMutationListener(listener: (() => void) | null): void {
+    this.syncMutationListener = listener;
+  }
+
+  private notifySyncMutation(): void {
+    if (this.syncMutationListener) {
+      try {
+        this.syncMutationListener();
+      } catch (_) {}
+    }
+  }
+
+  private normalizeLocalDramaId(id: string): string {
+    const trimmed = String(id || '').trim();
+    if (trimmed.startsWith('hongguo:')) {
+      return trimmed.substring('hongguo:'.length);
+    }
+    return trimmed;
   }
 
   private static clonePrefs(src: PlaybackPreferences): PlaybackPreferences {
@@ -172,8 +193,15 @@ export class LocalStore {
     this.prefsListeners.delete(listener);
   }
 
-  public async savePlaybackPreferences(next: PlaybackPreferences): Promise<void> {
-    this.cachedPrefs = LocalStore.clonePrefs(next);
+  public async savePlaybackPreferences(next: PlaybackPreferences, fromSync: boolean = false): Promise<void> {
+    const prevDanmaku = this.cachedPrefs.danmaku;
+    const cloned = LocalStore.clonePrefs(next);
+    let shouldNotifySync = false;
+    if (!fromSync && cloned.danmaku !== prevDanmaku) {
+      cloned.sourceUpdatedAt = Math.max(cloned.sourceUpdatedAt || 0, Date.now());
+      shouldNotifySync = true;
+    }
+    this.cachedPrefs = cloned;
     LayoutConfig.syncAppStorageLayout(this.cachedPrefs.displayMode);
     AppTheme.apply(this.cachedPrefs.themeMode);
     this.prefsListeners.forEach((listener: PreferencesListener) => {
@@ -183,6 +211,9 @@ export class LocalStore {
     try {
       await this.prefStore.put(Constants.KEY_PLAYBACK_SETTINGS, JSON.stringify(this.cachedPrefs));
       await this.prefStore.flush();
+      if (shouldNotifySync) {
+        this.notifySyncMutation();
+      }
     } catch (_) {}
   }
 
@@ -197,9 +228,11 @@ export class LocalStore {
   }
 
   public async getHistoryByDramaId(dramaId: string): Promise<WatchHistoryItem | null> {
+    const targetId = this.normalizeLocalDramaId(dramaId);
+    if (!targetId) return null;
     const list = await this.getHistory();
     for (let i = 0; i < list.length; i++) {
-      if (list[i].dramaId === dramaId) {
+      if (this.normalizeLocalDramaId(list[i].dramaId) === targetId) {
         return list[i];
       }
     }
@@ -209,26 +242,41 @@ export class LocalStore {
   public async saveHistory(item: WatchHistoryItem): Promise<void> {
     if (!this.prefStore) return;
     try {
+      const normalizedId = this.normalizeLocalDramaId(item.dramaId);
+      if (!normalizedId) return;
+      const savedItem: WatchHistoryItem = {
+        dramaId: normalizedId,
+        dramaTitle: item.dramaTitle,
+        coverUrl: item.coverUrl,
+        episodeIndex: item.episodeIndex,
+        positionMs: item.positionMs,
+        durationMs: item.durationMs,
+        updatedAt: item.updatedAt
+      };
       let list = await this.getHistory();
-      list = list.filter((h: WatchHistoryItem) => h.dramaId !== item.dramaId);
-      list.unshift(item);
-      if (list.length > 100) {
-        list = list.slice(0, 100);
+      list = list.filter((h: WatchHistoryItem) => this.normalizeLocalDramaId(h.dramaId) !== normalizedId);
+      list.unshift(savedItem);
+      if (list.length > 200) {
+        list = list.slice(0, 200);
       }
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, JSON.stringify(list));
-      await this.removeTombstoneKey(Constants.KEY_DELETED_HISTORY, item.dramaId);
+      await this.removeTombstoneKey(Constants.KEY_DELETED_HISTORY, normalizedId);
       await this.prefStore.flush();
+      this.notifySyncMutation();
     } catch (_) {}
   }
 
   public async removeHistory(dramaId: string): Promise<void> {
     if (!this.prefStore) return;
     try {
+      const normalizedId = this.normalizeLocalDramaId(dramaId);
+      if (!normalizedId) return;
       let list = await this.getHistory();
-      list = list.filter((h: WatchHistoryItem) => h.dramaId !== dramaId);
+      list = list.filter((h: WatchHistoryItem) => this.normalizeLocalDramaId(h.dramaId) !== normalizedId);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, JSON.stringify(list));
-      await this.recordTombstoneKey(Constants.KEY_DELETED_HISTORY, dramaId, Date.now());
+      await this.recordTombstoneKey(Constants.KEY_DELETED_HISTORY, normalizedId, Date.now());
       await this.prefStore.flush();
+      this.notifySyncMutation();
     } catch (_) {}
   }
 
@@ -239,11 +287,15 @@ export class LocalStore {
       const now = Date.now();
       const tombstones = await this.getTombstones(Constants.KEY_DELETED_HISTORY);
       for (let i = 0; i < existing.length; i++) {
-        tombstones[existing[i].dramaId] = now;
+        const key = this.normalizeLocalDramaId(existing[i].dramaId);
+        if (key) {
+          tombstones[key] = now;
+        }
       }
       await this.saveTombstones(Constants.KEY_DELETED_HISTORY, tombstones);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, '[]');
       await this.prefStore.flush();
+      this.notifySyncMutation();
     } catch (_) {}
   }
 
@@ -258,24 +310,75 @@ export class LocalStore {
   }
 
   public async isFavorite(dramaId: string): Promise<boolean> {
+    const targetId = this.normalizeLocalDramaId(dramaId);
+    if (!targetId) return false;
     const list = await this.getFavorites();
-    return list.some((d: DramaItem) => d.id === dramaId);
+    return list.some((d: DramaItem) => this.normalizeLocalDramaId(d.id) === targetId);
   }
 
   public async toggleFavorite(item: DramaItem): Promise<boolean> {
     if (!this.prefStore) return false;
+    const normalizedId = this.normalizeLocalDramaId(item.id);
+    if (!normalizedId) return false;
     let list = await this.getFavorites();
-    const exists = list.some((d: DramaItem) => d.id === item.id);
+    const exists = list.some((d: DramaItem) => this.normalizeLocalDramaId(d.id) === normalizedId);
     if (exists) {
-      list = list.filter((d: DramaItem) => d.id !== item.id);
-      await this.recordTombstoneKey(Constants.KEY_DELETED_FOLLOWS, item.id, Date.now());
+      list = list.filter((d: DramaItem) => this.normalizeLocalDramaId(d.id) !== normalizedId);
+      await this.recordTombstoneKey(Constants.KEY_DELETED_FOLLOWS, normalizedId, Date.now());
+      const states = await this.getFollowStates();
+      const nextStates: Record<string, string> = {};
+      const sKeys = Object.keys(states);
+      for (let i = 0; i < sKeys.length; i++) {
+        if (this.normalizeLocalDramaId(sKeys[i]) !== normalizedId) {
+          nextStates[sKeys[i]] = states[sKeys[i]];
+        }
+      }
+      await this.replaceFollowStates(nextStates);
     } else {
-      list.unshift(item);
-      await this.removeTombstoneKey(Constants.KEY_DELETED_FOLLOWS, item.id);
+      const savedItem: DramaItem = {
+        id: normalizedId,
+        title: item.title,
+        coverUrl: item.coverUrl,
+        remarks: item.remarks,
+        episodeCount: item.episodeCount,
+        intro: item.intro,
+        tags: item.tags,
+        category: item.category,
+        source: item.source || 'hongguo',
+        author: item.author,
+        heat: item.heat,
+        onlineDate: item.onlineDate,
+        releaseStatus: item.releaseStatus,
+        onlineSubscribed: item.onlineSubscribed,
+        contentType: item.contentType,
+        itemType: item.itemType
+      };
+      list.unshift(savedItem);
+      await this.removeTombstoneKey(Constants.KEY_DELETED_FOLLOWS, normalizedId);
     }
     await this.prefStore.put(Constants.KEY_FAVORITES, JSON.stringify(list));
     await this.prefStore.flush();
+    this.notifySyncMutation();
     return !exists;
+  }
+
+  public async getFollowStates(): Promise<Record<string, string>> {
+    if (!this.prefStore) return {};
+    try {
+      const raw = await this.prefStore.get(Constants.KEY_FOLLOW_STATES, '{}') as string;
+      const parsed = JSON.parse(raw) as Record<string, string>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  public async replaceFollowStates(states: Record<string, string>): Promise<void> {
+    if (!this.prefStore) return;
+    try {
+      await this.prefStore.put(Constants.KEY_FOLLOW_STATES, JSON.stringify(states));
+      await this.prefStore.flush();
+    } catch (_) {}
   }
 
   public async getLocalSubscriptions(): Promise<string[]> {
@@ -299,9 +402,6 @@ export class LocalStore {
     ids = ids.filter((id: string) => id !== dramaId);
     if (subscribed) {
       ids.unshift(dramaId);
-      await this.removeTombstoneKey(Constants.KEY_DELETED_FOLLOWS, dramaId);
-    } else {
-      await this.recordTombstoneKey(Constants.KEY_DELETED_FOLLOWS, dramaId, Date.now());
     }
     try {
       await this.prefStore.put(Constants.KEY_LOCAL_SUBSCRIPTIONS, JSON.stringify(ids));
@@ -349,12 +449,16 @@ export class LocalStore {
       const now = Date.now();
       const tombstones = await this.getTombstones(Constants.KEY_DELETED_HISTORY);
       for (let i = 0; i < existing.length; i++) {
-        tombstones[existing[i].dramaId] = now;
+        const key = this.normalizeLocalDramaId(existing[i].dramaId);
+        if (key) {
+          tombstones[key] = now;
+        }
       }
       await this.saveTombstones(Constants.KEY_DELETED_HISTORY, tombstones);
       await this.prefStore.put(Constants.KEY_WATCH_HISTORY, '[]');
       await this.prefStore.put(Constants.KEY_SEARCH_HISTORY, '[]');
       await this.prefStore.flush();
+      this.notifySyncMutation();
     } catch (_) {}
   }
 
@@ -430,6 +534,7 @@ export class LocalStore {
       await this.prefStore.put(Constants.KEY_ACTIVE_SOURCE, sourceId);
       await this.prefStore.put(`${Constants.KEY_ACTIVE_SOURCE}_updated_at`, Date.now());
       await this.prefStore.flush();
+      this.notifySyncMutation();
     } catch (_) {}
   }
 
