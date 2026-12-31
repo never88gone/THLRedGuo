@@ -22,6 +22,7 @@ import { PlayerMobilePanelView } from './components/PlayerMobilePanelView';
 import { DanmakuOverlayView } from './components/DanmakuOverlayView';
 import { RuntimeLogger } from '../../core/log/RuntimeLogger';
 import { LayoutConfig } from '../../core/ui/LayoutConfig';
+import { PrivacyLockService } from '../../core/privacy/PrivacyLockService';
 
 const TAG = 'PlayerPage';
 const DOMAIN = 0x0000;
@@ -331,6 +332,7 @@ struct PlayerPage {
         } else if (state === PiPWindow.PiPState.ABOUT_TO_RESTORE) {
           this.isPiPTransitioning = false;
           this.isPiPActive = false;
+          this.restoreMainWindowFromPiP();
         } else if (state === PiPWindow.PiPState.STOPPED || state === PiPWindow.PiPState.ERROR) {
           this.isPiPTransitioning = false;
           this.isPiPActive = false;
@@ -370,6 +372,45 @@ struct PlayerPage {
     }
   }
 
+  private async minimizeMainWindowForPiP(): Promise<void> {
+    if (this.isDisappeared || !this.isAppForeground) return;
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const devType = LayoutConfig.getDeviceType();
+    const mainWin = PrivacyLockService.getInstance().getMainWindow();
+    if (devType === '2in1' || devType === 'tablet') {
+      try {
+        const win = mainWin || await window.getLastWindow(ctx);
+        await win.minimize();
+        return;
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'mainWindow minimize failed on %{public}s: %{public}s', devType, JSON.stringify(e));
+      }
+    }
+    try {
+      await ctx.moveAbilityToBackground();
+      return;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'moveAbilityToBackground failed: %{public}s', JSON.stringify(e));
+    }
+    if (mainWin) {
+      try {
+        await mainWin.minimize();
+      } catch (_) {}
+    }
+  }
+
+  private restoreMainWindowFromPiP(): void {
+    const mainWin = PrivacyLockService.getInstance().getMainWindow();
+    if (!mainWin) return;
+    try {
+      if (typeof mainWin.getWindowStatus === 'function' &&
+        mainWin.getWindowStatus() === window.WindowStatusType.MINIMIZE &&
+        typeof mainWin.restore === 'function') {
+        mainWin.restore().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
   private async togglePictureInPicture(): Promise<void> {
     if (!this.pipSupported || !this.pipEnabledPref) {
       promptAction.showToast({ message: '当前未开启或设备暂不支持小窗播放' });
@@ -388,14 +429,17 @@ struct PlayerPage {
       if (this.isPiPActive) {
         await controller.stopPiP();
       } else {
+        this.isPiPTransitioning = true;
         this.syncPiPContentSize();
         this.syncPiPPlaybackStatus();
         if (!this.isPlaying && !this.manualPaused && this.duration > 0) {
           await this.playerController.play();
         }
         await controller.startPiP();
+        await this.minimizeMainWindowForPiP();
       }
     } catch (e) {
+      this.isPiPTransitioning = false;
       hilog.error(DOMAIN, TAG, 'togglePictureInPicture error: %{public}s', JSON.stringify(e));
       promptAction.showToast({ message: '开启小窗播放失败，请检查系统画中画权限' });
     }
@@ -1103,7 +1147,7 @@ struct PlayerPage {
           .opacity(this.isAudioOnly ? 0 : 1)
           .backgroundColor(AppColors.transparent)
 
-        if (!this.isAudioOnly) {
+        if (!this.isAudioOnly && !this.isPiPActive) {
           DanmakuOverlayView({
             isDanmakuEnabled: this.danmakuEnabled,
             isPlaying: this.isPlaying,
@@ -1230,6 +1274,58 @@ struct PlayerPage {
           .hitTestBehavior(HitTestMode.None)
         }
 
+        if (this.isPiPActive && !this.isAudioOnly) {
+          Column() {
+            Column({ space: 10 }) {
+              Text('正在小窗（画中画）中播放')
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(AppColors.textPrimary)
+
+              Text(`${this.dramaTitle} · 第 ${this.currentEpisodeIndex} 集`)
+                .fontSize(12)
+                .fontColor(AppColors.textSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+              Row({ space: 10 }) {
+                Button('恢复主画面')
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(AppColors.white)
+                  .backgroundColor(AppColors.hongguoRed)
+                  .height(34)
+                  .padding({ left: 16, right: 16 })
+                  .borderRadius(17)
+                  .onClick(() => {
+                    this.togglePictureInPicture();
+                  })
+
+                Button('最小化窗口')
+                  .fontSize(12.5)
+                  .fontColor(AppColors.textPrimary)
+                  .backgroundColor(AppColors.bgElevated)
+                  .height(34)
+                  .padding({ left: 14, right: 14 })
+                  .borderRadius(17)
+                  .onClick(() => {
+                    this.minimizeMainWindowForPiP();
+                  })
+              }
+              .margin({ top: 4 })
+            }
+            .padding(20)
+            .backgroundColor(AppColors.bgCard)
+            .border({ width: 1, color: AppColors.whiteAlpha12 })
+            .borderRadius(16)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(AppColors.black)
+          .zIndex(6)
+        }
+
         if (this.isAudioOnly) {
           Column() {
             Column({ space: 10 }) {
@@ -1303,7 +1399,7 @@ struct PlayerPage {
           .zIndex(8)
         }
 
-        if (this.showControls) {
+        if (this.showControls && !this.isPiPActive) {
           PlayerControlsView({
             dramaTitle: this.dramaTitle,
             currentEpisodeIndex: this.currentEpisodeIndex,

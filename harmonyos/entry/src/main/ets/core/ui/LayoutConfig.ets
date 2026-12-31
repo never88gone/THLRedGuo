@@ -59,6 +59,10 @@ export class LayoutConfig {
     return effectiveMode === 'desktop' || effectiveMode === 'tv' || windowWidthVp >= 680;
   }
 
+  public static getDeviceType(): string {
+    return String(deviceInfo.deviceType || '').toLowerCase();
+  }
+
   public static isTabletOrDesktopDevice(windowWidthVp: number = 0): boolean {
     const devType = String(deviceInfo.deviceType || '').toLowerCase();
     return devType === 'tablet' || devType === '2in1' || devType === 'tv' || windowWidthVp >= 680;
