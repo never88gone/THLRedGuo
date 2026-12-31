@@ -1,0 +1,75 @@
+#include "ui/activities/AboutActivity.hpp"
+
+#include <thread>
+
+#include "core/log/RuntimeLogger.hpp"
+#include "core/update/AppUpdateService.hpp"
+
+namespace thl {
+
+#ifdef THL_HAVE_BOREALIS
+brls::View* AboutActivity::createContentView() {
+    auto* root = new brls::Box(brls::Axis::COLUMN);
+    root->setPadding(24);
+
+    auto* title = new brls::Label();
+    title->setText("糖葫芦Haw (THLRedLook) · Nintendo Switch");
+    title->setFontSize(22);
+    root->addView(title);
+
+    auto* ver = new brls::Label();
+    ver->setText("版本：" THL_APP_VERSION " | 作者：" THL_APP_AUTHOR);
+    ver->setMarginTop(8);
+    root->addView(ver);
+
+    auto* desc = new brls::Label();
+    desc->setText("纯本地端侧运行，支持 CENC 流式解密、libmpv 硬件解码、QuickJS 多源引擎、WebDAV 跨端同步与 Joy-Con 原生交互。");
+    desc->setMarginTop(12);
+    root->addView(desc);
+
+    auto* updateStatus = new brls::Label();
+    updateStatus->setMarginTop(16);
+    updateStatus->setText("点击下方按钮检查 GitHub Releases 最新版本");
+    root->addView(updateStatus);
+
+    auto* checkBtn = new brls::Button();
+    checkBtn->setText("检查更新");
+    checkBtn->setMarginTop(12);
+    checkBtn->registerClickAction([updateStatus](brls::View*) {
+        updateStatus->setText("正在检查更新...");
+        std::thread([updateStatus]() {
+            std::string err;
+            auto info = AppUpdateService::instance().checkUpdate(THL_APP_VERSION, &err);
+            brls::sync([updateStatus, info, err]() {
+                if (!err.empty()) {
+                    updateStatus->setText(err);
+                } else if (info.hasUpdate) {
+                    updateStatus->setText("发现新版本 " + info.remoteTagName + (info.summary.empty() ? "" : ("\n" + info.summary)));
+                } else {
+                    updateStatus->setText("当前已是最新版本 (" + info.currentVersion + ")");
+                }
+            });
+        }).detach();
+        return true;
+    });
+    root->addView(checkBtn);
+
+    auto* logBtn = new brls::Button();
+    logBtn->setText("导出运行日志摘要");
+    logBtn->setMarginTop(12);
+    logBtn->registerClickAction([updateStatus](brls::View*) {
+        auto text = RuntimeLogger::instance().exportText();
+        updateStatus->setText("已采集日志字节数：" + std::to_string(text.size()));
+        return true;
+    });
+    root->addView(logBtn);
+
+    root->registerAction("返回", brls::ControllerButton::BUTTON_B, [](brls::View*) {
+        brls::Application::popActivity();
+        return true;
+    });
+    return root;
+}
+#endif
+
+}

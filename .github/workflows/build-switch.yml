@@ -1,0 +1,85 @@
+name: Build Nintendo Switch (NRO)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'switch/**'
+      - '.github/workflows/build-switch.yml'
+      - '.github/ci/configure_native_signing.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: switch-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  switch:
+    name: Nintendo Switch 原生 NRO 打包
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    timeout-minutes: 40
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 安装依赖与拉取三方源码
+        run: |
+          dkp-pacman -Sy --noconfirm --needed \
+            switch-curl switch-mbedtls switch-libmpv switch-libjpeg-turbo \
+            switch-libpng switch-freetype switch-glad switch-glfw switch-glm \
+            switch-deko3d switch-zlib cmake ninja python3 git
+          mkdir -p switch/third_party/nlohmann/nlohmann
+          curl -fsSL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
+            -o switch/third_party/nlohmann/nlohmann/json.hpp
+          git clone --depth 1 https://github.com/bellard/quickjs.git switch/third_party/quickjs
+          git clone --depth 1 https://github.com/xfangfang/borealis.git switch/third_party/borealis
+          mkdir -p switch/assets
+          ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256 switch/assets/icon.jpg 2>/dev/null \
+            || cp assets/branding/app_icon.png switch/assets/icon.jpg
+
+      - name: 获取官方数据源模板并临时注入签名配置
+        env:
+          HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
+          HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
+        run: |
+          python3 .github/ci/fetch_official_source.py fetch || true
+          if [ -f assets/sources/hongguo.js ]; then
+            mkdir -p switch/romfs/js/sources
+            cp assets/sources/hongguo.js switch/romfs/js/sources/hongguo.js
+          fi
+          python3 .github/ci/configure_native_signing.py inject --target switch
+
+      - name: 编译 THLRedLookSwitch.nro
+        run: |
+          cd switch
+          cmake -B build-switch -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+            -DPLATFORM_SWITCH=ON \
+            -DPLATFORM_DESKTOP=OFF \
+            -DUSE_BOREALIS=ON \
+            -DUSE_QUICKJS=ON \
+            -DUSE_SYSTEM_CURL=ON \
+            -DUSE_SYSTEM_MPV=ON \
+            -DUSE_MBEDTLS=ON \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-switch -j$(nproc)
+          mkdir -p ../dist/switch
+          cp build-switch/THLRedLookSwitch.nro ../dist/switch/THLRedLook-1.0.0-switch.nro
+
+      - name: 还原签名配置模板并清理数据源
+        if: always()
+        run: |
+          python3 .github/ci/configure_native_signing.py restore --target switch
+          python3 .github/ci/configure_native_signing.py verify-clean --target switch
+          rm -rf switch/romfs/js/sources
+
+      - name: 上传 Switch NRO 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: THLRedLook-switch-nro
+          path: dist/switch/THLRedLook-1.0.0-switch.nro

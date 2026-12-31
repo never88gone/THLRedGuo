@@ -13,11 +13,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN_FILE = Path(__file__).with_name('official-source.sha256')
-TARGETS = ('flutter', 'tvos', 'harmonyos')
+TARGETS = ('flutter', 'tvos', 'harmonyos', 'switch')
 
 FLUTTER_RELATIVE = Path('lib/core/js/hongguo_signing_config.dart')
 TVOS_RELATIVE = Path('tvos/THLRedLook/App/HongguoNativeSigningConfig.swift')
 HARMONYOS_RELATIVE = Path('harmonyos/entry/src/main/ets/core/js/HongguoNativeSigningConfig.ets')
+SWITCH_RELATIVE = Path('switch/include/core/js/HongguoNativeSigningConfig.hpp')
 
 FLUTTER_TEMPLATE = """import 'dart:convert';
 
@@ -141,6 +142,55 @@ export function getNativeHongguoSigningConfig(): NativeHongguoSigningConfig | nu
 }
 """
 
+SWITCH_TEMPLATE = """#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/crypto/AesCrypto.hpp"
+
+namespace thl {
+
+struct NativeHongguoSigningConfig {
+    std::string id;
+    std::string material;
+};
+
+namespace HongguoNativeSigningConfig {
+
+inline const std::vector<std::string>& trustedSourceSHA256s() {
+    static const std::vector<std::string> kHashes = {};
+    return kHashes;
+}
+
+inline std::optional<NativeHongguoSigningConfig> current() {
+    static const std::vector<uint8_t> kMask = {};
+    static const std::vector<uint8_t> kMaskedId = {};
+    static const std::vector<uint8_t> kMaskedMaterial = {};
+    if (kMask.empty() || kMaskedId.empty() || kMaskedMaterial.empty()) {
+        return std::nullopt;
+    }
+    std::vector<uint8_t> idBytes(kMaskedId.size());
+    for (size_t i = 0; i < kMaskedId.size(); ++i) {
+        idBytes[i] = static_cast<uint8_t>(kMaskedId[i] ^ kMask[i % kMask.size()]);
+    }
+    std::vector<uint8_t> matBytes(kMaskedMaterial.size());
+    for (size_t i = 0; i < kMaskedMaterial.size(); ++i) {
+        matBytes[i] = static_cast<uint8_t>(kMaskedMaterial[i] ^ kMask[i % kMask.size()]);
+    }
+    return NativeHongguoSigningConfig{
+        AesCrypto::base64Encode(idBytes),
+        AesCrypto::base64Encode(matBytes)
+    };
+}
+
+}
+
+}
+"""
+
 
 def target_path(target, root=ROOT):
     root = Path(root)
@@ -150,6 +200,8 @@ def target_path(target, root=ROOT):
         return root / TVOS_RELATIVE
     if target == 'harmonyos':
         return root / HARMONYOS_RELATIVE
+    if target == 'switch':
+        return root / SWITCH_RELATIVE
     raise ValueError(f'Unknown target: {target}')
 
 
@@ -160,6 +212,8 @@ def clean_template(target):
         return TVOS_TEMPLATE
     if target == 'harmonyos':
         return HARMONYOS_TEMPLATE
+    if target == 'switch':
+        return SWITCH_TEMPLATE
     raise ValueError(f'Unknown target: {target}')
 
 
@@ -303,6 +357,30 @@ def render_injected(target, decoded_fields, pinned_sha256, mask=None):
         result = result.replace(
             'const MASKED_MATERIAL: number[] = [];',
             f'const MASKED_MATERIAL: number[] = [{_format_int_list(masked_material)}];',
+            1,
+        )
+        return result
+
+    if target == 'switch':
+        result = SWITCH_TEMPLATE
+        result = result.replace(
+            'static const std::vector<std::string> kHashes = {};',
+            f'static const std::vector<std::string> kHashes = {{"{pinned_sha256}"}};',
+            1,
+        )
+        result = result.replace(
+            'static const std::vector<uint8_t> kMask = {};',
+            f'static const std::vector<uint8_t> kMask = {{{_format_int_list(mask_bytes)}}};',
+            1,
+        )
+        result = result.replace(
+            'static const std::vector<uint8_t> kMaskedId = {};',
+            f'static const std::vector<uint8_t> kMaskedId = {{{_format_int_list(masked_id)}}};',
+            1,
+        )
+        result = result.replace(
+            'static const std::vector<uint8_t> kMaskedMaterial = {};',
+            f'static const std::vector<uint8_t> kMaskedMaterial = {{{_format_int_list(masked_material)}}};',
             1,
         )
         return result

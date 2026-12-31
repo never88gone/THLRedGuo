@@ -128,6 +128,7 @@
 | **HarmonyOS NEXT** | 独立原生工程（`harmonyos/`），ArkTS + ArkUI 架构，集成 OpenSSL CENC 流式解密与 AVPlayer 硬解 | 签名 HAP 安装包 |
 | **Apple tvOS** | 独立原生工程（`tvos/`），SwiftUI + Siri Remote 焦点引擎 + AVKit 渲染、Top Shelf 桌面货架与 17 套主题图标 | tvOS IPA（Xcode 工程） |
 | **Windows / macOS** | 桌面端自适应分栏视窗、libmpv 硬件解码、无边框可缩放画中画、HEVC 防绿边优化与 Windows 纯绿色便携存储 | 免安装绿色便携包 / PKG |
+| **Nintendo Switch** | 独立原生工程（`switch/`），C++17 + Borealis + libmpv + QuickJS + mbedTLS，支持手柄焦点导航、CENC 解密、离线下载与 WebDAV 加密同步 | NRO（devkitA64） |
 
 ---
 
@@ -173,6 +174,18 @@ cd tvos
 
 # 使用 Xcode 打开工程编译或通过 fastlane 打包
 open THLRedLook.xcodeproj
+```
+
+### Nintendo Switch 原生端
+
+```bash
+cd switch
+
+# 方式一：使用 Docker（devkitpro/devkita64）交叉编译输出 THLRedLookSwitch.nro
+make docker-switch
+
+# 方式二：本机安装 devkitPro 与依赖后直接编译
+make switch
 ```
 
 ---

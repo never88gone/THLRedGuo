@@ -1,0 +1,49 @@
+{
+  "app": {
+    "title": "糖葫芦Haw",
+    "subtitle": "Switch 原生独立短剧播放器"
+  },
+  "tabs": {
+    "home": "首页",
+    "feed": "推荐",
+    "rankings": "榜单",
+    "library": "片库",
+    "settings": "设置"
+  },
+  "common": {
+    "loading": "加载中...",
+    "empty": "暂无内容",
+    "retry": "重试",
+    "confirm": "确认",
+    "cancel": "取消",
+    "back": "返回",
+    "search": "搜索",
+    "favorite": "收藏",
+    "favorited": "已收藏",
+    "play": "立即播放",
+    "continue_play": "继续播放",
+    "download": "下载"
+  },
+  "player": {
+    "danmaku_on": "弹幕开",
+    "danmaku_off": "弹幕关",
+    "episodes": "选集",
+    "quality": "清晰度",
+    "speed": "倍速",
+    "fill_mode": "画面比例",
+    "next_episode": "下一集",
+    "prev_episode": "上一集"
+  },
+  "settings": {
+    "source": "数据源管理",
+    "theme": "外观主题",
+    "playback": "播放设置",
+    "download": "下载设置",
+    "webdav": "WebDAV 同步",
+    "account": "账号与配对",
+    "privacy": "隐私锁",
+    "logs": "运行日志与诊断",
+    "update": "检查更新",
+    "about": "关于糖葫芦Haw"
+  }
+}

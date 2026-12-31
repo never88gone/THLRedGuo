@@ -1,0 +1,10 @@
+build-switch/
+build-desktop/
+build/
+*.nro
+*.nacp
+*.elf
+*.nso
+third_party/
+romfs/js/sources/hongguo.js
+assets/icon.jpg
