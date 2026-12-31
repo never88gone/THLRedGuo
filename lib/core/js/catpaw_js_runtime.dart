@@ -993,10 +993,36 @@ globalThis.__native_save_device = function(json) {
     );
   }
 
-  Future<CatPawDetailResult> detail(String id) async {
+  Future<CatPawDetailResult> detail(
+    String id, {
+    int contentType = 0,
+    int itemType = 0,
+  }) async {
     _assertReady();
+    final encodedId = jsonEncode(id);
+    final shouldSeed =
+        (contentType > 0 || itemType > 0) &&
+        RegExp(r'^[1-9]\d{0,29}$').hasMatch(id.replaceFirst('hongguo:', ''));
+    final jsExpr = shouldSeed
+        ? '''
+(() => {
+  const key = $encodedId.replace(/^hongguo:/, '').trim();
+  const map = (globalThis.__hongguoSeriesHints = globalThis.__hongguoSeriesHints || new Map());
+  const prev = map.get(key) || {};
+  const next = {
+    contentType: ${contentType > 0 ? contentType : 'prev.contentType || 0'},
+    itemType: ${itemType > 0 ? itemType : 'prev.itemType || 0'}
+  };
+  if (next.contentType || next.itemType) {
+    if (map.has(key)) map.delete(key);
+    map.set(key, next);
+    while (map.size > 200) map.delete(map.keys().next().value);
+  }
+  return typeof spider !== "undefined" && typeof spider.detail === "function" ? spider.detail($encodedId) : { vod_id: $encodedId };
+})()'''
+        : 'typeof spider !== "undefined" && typeof spider.detail === "function" ? spider.detail($encodedId) : { vod_id: $encodedId }';
     final res = await _evalAsync(
-      'typeof spider !== "undefined" && typeof spider.detail === "function" ? spider.detail(${jsonEncode(id)}) : { vod_id: ${jsonEncode(id)} }',
+      jsExpr,
       timeout: const Duration(seconds: 40),
       operation: '详情解析',
     );

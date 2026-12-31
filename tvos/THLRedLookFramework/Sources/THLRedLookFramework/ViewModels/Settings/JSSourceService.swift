@@ -51,8 +51,27 @@ public final class JSSourceService: ObservableObject {
         }
 
         #if !THL_APPSTORE_NO_BUILTIN_SOURCE
-        // 2. 检查是否包含官方内置源，若缺失才补充导入
-        if !self.sources.contains(where: { ($0["id"] as? String) == "hongguo" }) {
+        // 2. 检查是否包含官方内置源，若缺失或内置脚本已更新（且本地版本不高于内置）则刷新导入
+        if let installed = self.sources.first(where: { ($0["id"] as? String) == "hongguo" }) {
+            let builtIn = BuiltInHongguoJSContent
+            if !builtIn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let installedVersion = (installed["version"] as? String) ?? ""
+                let builtInVersion = Self.extractScriptVersion(builtIn)
+                let inspect = try? await repository.jsSourceInspect(sourceId: "hongguo")
+                let installedHash = (inspect?["sha256"] as? String) ?? ""
+                let builtInHash = SourceDiagnostics.fingerprint(builtIn)
+                let keepCustomNewer = !installedVersion.isEmpty && !builtInVersion.isEmpty
+                    && Self.isVersionNewer(installedVersion, than: builtInVersion)
+                if !keepCustomNewer && (installedHash.isEmpty || installedHash != builtInHash) {
+                    let prevActive = (try? await repository.jsSourceGetActive()) ?? self.activeSourceId
+                    let keepActive = !prevActive.isEmpty && prevActive != "hongguo"
+                    _ = await importBuiltInHongguoSource(autoSelect: !keepActive)
+                    if keepActive {
+                        await setActiveSource(prevActive)
+                    }
+                }
+            }
+        } else {
             _ = await importBuiltInHongguoSource(autoSelect: true)
         }
         #endif
@@ -214,6 +233,54 @@ public final class JSSourceService: ObservableObject {
         await setActiveSource("hongguo")
         return ok
         #endif
+    }
+
+    static func extractScriptVersion(_ script: String) -> String {
+        let pattern = #"\bversion\s*:\s*["']([^"']+)["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: script, range: NSRange(script.startIndex..., in: script)),
+              let range = Range(match.range(at: 1), in: script) else {
+            return ""
+        }
+        return String(script[range])
+    }
+
+    static func isVersionNewer(_ candidate: String, than baseline: String) -> Bool {
+        let pattern = #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#
+        guard candidate.count <= 128, baseline.count <= 128,
+              let regex = try? NSRegularExpression(pattern: pattern),
+              let a = regex.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)),
+              let b = regex.firstMatch(in: baseline, range: NSRange(baseline.startIndex..., in: baseline)) else {
+            return false
+        }
+        for index in 1...3 {
+            guard let ra = Range(a.range(at: index), in: candidate),
+                  let rb = Range(b.range(at: index), in: baseline),
+                  let va = Int(candidate[ra]),
+                  let vb = Int(baseline[rb]) else {
+                return false
+            }
+            if va != vb { return va > vb }
+        }
+        let ap = Range(a.range(at: 4), in: candidate).map { String(candidate[$0]) }
+        let bp = Range(b.range(at: 4), in: baseline).map { String(baseline[$0]) }
+        if ap == nil || bp == nil { return ap == nil && bp != nil }
+        let ai = ap!.split(separator: ".").map(String.init)
+        let bi = bp!.split(separator: ".").map(String.init)
+        for index in 0..<min(ai.count, bi.count) {
+            let left = ai[index]
+            let right = bi[index]
+            if left == right { continue }
+            let leftNum = Int(left)
+            let rightNum = Int(right)
+            if (leftNum != nil) != (rightNum != nil) { return leftNum == nil }
+            if let ln = leftNum, let rn = rightNum {
+                if ln != rn { return ln > rn }
+            } else {
+                return left > right
+            }
+        }
+        return ai.count > bi.count
     }
 }
 

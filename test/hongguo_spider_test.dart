@@ -1410,5 +1410,60 @@ void main() {
         );
       },
     );
+
+    test('9. detail() 透传 contentType=1003 时直接命中 album_detail 接口', () async {
+      const albumId = '7699818221737610265';
+      final requestedPaths = <String>[];
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return http.Response(
+            jsonEncode({
+              'install_id_str': '7123456789012345678',
+              'device_id_str': '7234567890123456789',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        requestedPaths.add(request.url.path);
+        if (request.url.path == '/novel/player/album_detail/v1/') {
+          return http.Response(
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'album_data': {
+                  'album_id_str': albumId,
+                  'title': '《反相之地》续集',
+                  'cover': 'https://p3-novel.byteimg.com/novel-pic/test.image',
+                  'intro': '合集测试',
+                  'episode_cnt': 1,
+                  'video_detail_list': [
+                    {
+                      'series_id_str': '7699812380099742744',
+                      'series_title': '反相之地7-1',
+                      'content_type': 1001,
+                    },
+                  ],
+                },
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('unexpected', 500);
+      });
+      final runtime = CatPawJsRuntime.configured(
+        client: mockClient,
+        trustOfficialScriptForTesting: true,
+      );
+      await runtime.init(hongguoScript);
+      final res = await runtime.detail(albumId, contentType: 1003);
+      expect(requestedPaths, ['/novel/player/album_detail/v1/']);
+      expect(res.vod['vod_name'], '《反相之地》续集');
+      expect(res.vod['vod_release_status'], isNot('upcoming'));
+      expect(res.vod['vod_episodes'], 1);
+      runtime.dispose();
+    });
   });
 }

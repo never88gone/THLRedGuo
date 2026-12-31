@@ -1332,7 +1332,11 @@ class DartCoreEngine {
       detailId: sourceId,
     );
     if (rt != null && sourceId.isNotEmpty) {
-      final detailRes = await rt.detail(sourceId);
+      final detailRes = await rt.detail(
+        sourceId,
+        contentType: intValue(drama['contentType']),
+        itemType: intValue(drama['itemType']),
+      );
       spiderVod = detailRes.vod;
     } else {
       throw StateError('详情数据源不可用');
@@ -1531,7 +1535,11 @@ class DartCoreEngine {
           );
         }
         if (needsChapterRefresh(playRes) && episodeIndex > 0) {
-          final refreshed = await rt.detail(sourceId);
+          final refreshed = await rt.detail(
+            sourceId,
+            contentType: intValue(drama['contentType']),
+            itemType: intValue(drama['itemType']),
+          );
           final playUrl = refreshed.vod['vod_play_url']?.toString() ?? '';
           final chapters = _parseChaptersFromVodPlayUrl(playUrl);
           if (chapters.length >= episodeIndex) {
