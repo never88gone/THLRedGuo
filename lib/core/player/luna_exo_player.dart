@@ -815,7 +815,7 @@ class LunaExoPlayer implements Player {
     } else {
       await _stopInternal();
       if (_disposed || expectedGen != _openGeneration) return;
-      MediaKit.ensureInitialized();
+      MpvLifecycleGuard.ensureMediaKitInitialized();
       native = MpvLifecycleGuard.createPlayer(
         configuration: PlayerConfiguration(
           bufferSize: _bufferSizeMb * 1024 * 1024,

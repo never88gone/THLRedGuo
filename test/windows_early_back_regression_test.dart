@@ -300,6 +300,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
 
+        expect(find.byType(Hero), findsNothing);
+
         final backButton = find.byType(BackButton);
         expect(backButton, findsOneWidget);
 
@@ -318,6 +320,7 @@ void main() {
           expect(p.disposeCalls, 1);
         }
         expect(MpvLifecycleGuard.trackedCount, 0);
+        expect(MpvLifecycleGuard.resolveWindowsLibraryPath(), isNull);
       } finally {
         debugDefaultTargetPlatformOverride = null;
         store.dispose();

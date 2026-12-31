@@ -30,26 +30,23 @@ class PlayerLoadingOverlayView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Hero(
-                tag: 'drama-cover-${drama.id}',
-                child: Container(
-                  width: 104,
-                  height: 156,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: AppColors.black46,
-                        blurRadius: 24,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: DramaCover(
-                    drama: drama,
-                    repository: repository,
-                    radius: 14,
-                  ),
+              Container(
+                width: 104,
+                height: 156,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: AppColors.black46,
+                      blurRadius: 24,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: DramaCover(
+                  drama: drama,
+                  repository: repository,
+                  radius: 14,
                 ),
               ),
               const SizedBox(height: 20),

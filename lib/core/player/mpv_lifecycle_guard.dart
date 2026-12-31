@@ -14,6 +14,22 @@ abstract final class MpvLifecycleGuard {
   @visibleForTesting
   static int get trackedCount => _tracked.length;
 
+  static String? resolveWindowsLibraryPath() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    try {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final shim = File('$exeDir\\media_kit_libs_windows_video_plugin.dll');
+      if (shim.existsSync()) {
+        return shim.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static void ensureMediaKitInitialized() {
+    MediaKit.ensureInitialized(libmpv: resolveWindowsLibraryPath());
+  }
+
   static Player createPlayer({
     PlayerConfiguration configuration = const PlayerConfiguration(),
   }) {
