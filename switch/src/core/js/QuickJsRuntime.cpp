@@ -488,7 +488,9 @@ std::pair<std::vector<DramaItem>, bool> QuickJsRuntime::getCategoryList(const st
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<DramaItem> list;
     if (!ready_) return {list, false};
-    json args = json::array({tid, std::max(1, page), false, json::object()});
+    int reqPage = std::max(1, page);
+    json extend = {{"limit", 24}, {"pageSize", 24}};
+    json args = json::array({tid, reqPage, false, extend});
     json res = json::parse(callBridgeLocked("category", args.dump()), nullptr, false);
     if (res.is_discarded() || !res.is_object()) return {list, false};
     if (res.contains("list") && res["list"].is_array()) {
@@ -496,7 +498,17 @@ std::pair<std::vector<DramaItem>, bool> QuickJsRuntime::getCategoryList(const st
             if (item.is_object()) list.push_back(parseDramaItem(item, meta_.id));
         }
     }
-    bool hasMore = res.value("hasMore", !list.empty() && list.size() >= 12);
+    int curPage = res.value("page", reqPage);
+    int pageCount = res.value("pagecount", res.value("pageCount", 0));
+    bool hasMore = false;
+    if (res.contains("hasMore") && res["hasMore"].is_boolean()) {
+        hasMore = res["hasMore"].get<bool>();
+    } else if (pageCount > 0) {
+        hasMore = curPage < pageCount;
+    } else {
+        hasMore = !list.empty();
+    }
+    if (list.empty()) hasMore = false;
     return {list, hasMore};
 }
 
@@ -703,7 +715,18 @@ RankingPageResult QuickJsRuntime::getRankings(const std::string& boardId, int pa
             out.items.push_back(r);
         }
     }
-    out.hasMore = res.value("hasMore", out.items.size() >= 15);
+    int curPage = res.value("page", out.page);
+    int pageCount = res.value("pagecount", res.value("pageCount", 0));
+    out.page = curPage;
+    out.pageCount = pageCount;
+    if (res.contains("hasMore") && res["hasMore"].is_boolean()) {
+        out.hasMore = res["hasMore"].get<bool>();
+    } else if (pageCount > 0) {
+        out.hasMore = curPage < pageCount;
+    } else {
+        out.hasMore = !out.items.empty();
+    }
+    if (out.items.empty()) out.hasMore = false;
     return out;
 }
 

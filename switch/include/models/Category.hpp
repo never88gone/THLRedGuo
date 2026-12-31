@@ -31,6 +31,7 @@ struct RankingBoard {
 struct RankingPageResult {
     std::vector<RankingItem> items;
     int page = 1;
+    int pageCount = 0;
     bool hasMore = false;
 };
 
