@@ -28,13 +28,14 @@ void DanmakuOverlay::updateItems(const std::vector<ActiveDanmaku>& items) {
 void DanmakuOverlay::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style, brls::FrameContext*) {
     if (items_.empty() || width <= 0 || height <= 0) return;
     nvgSave(vg);
-    nvgFontSize(vg, 22.0f);
+    nvgFontSize(vg, 20.0f);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
     float laneHeight = 32.0f;
     for (const auto& item : items_) {
         float px = x + width * (1.0f - item.progress * 1.35f);
-        float py = y + 24.0f + static_cast<float>(item.track) * laneHeight;
-        nvgFillColor(vg, nvgRGBA(0, 0, 0, 170));
+        float py = y + 64.0f + static_cast<float>(item.track) * laneHeight;
+        if (py + laneHeight > y + height - 110.0f) continue;
+        nvgFillColor(vg, nvgRGBA(0, 0, 0, 185));
         nvgText(vg, px + 1.5f, py + 1.5f, item.text.c_str(), nullptr);
         nvgFillColor(vg, parseHexColor(item.color));
         nvgText(vg, px, py, item.text.c_str(), nullptr);

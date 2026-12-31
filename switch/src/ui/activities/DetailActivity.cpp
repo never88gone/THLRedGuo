@@ -74,9 +74,21 @@ void DetailActivity::renderDetail() {
         std::string url = detail_.coverUrl;
         std::thread([poster, url]() {
             std::string local = ImageCacheService::instance().resolveLocalPath(url);
-            if (!local.empty()) {
-                brls::sync([poster, local]() { poster->setImageFromFile(local); });
-            }
+            if (local.empty()) return;
+            DecodedImage webp = ImageCacheService::instance().resolveDecodedRgba(url);
+            brls::sync([poster, local, webp]() {
+                if (webp.valid()) {
+                    NVGcontext* vg = brls::Application::getNVGContext();
+                    if (vg) {
+                        int tex = nvgCreateImageRGBA(vg, webp.width, webp.height, 0, webp.rgba.data());
+                        if (tex > 0) {
+                            poster->innerSetImage(tex);
+                            return;
+                        }
+                    }
+                }
+                poster->setImageFromFile(local);
+            });
         }).detach();
     }
 

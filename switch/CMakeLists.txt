@@ -140,6 +140,20 @@ if(USE_SYSTEM_MPV)
     endif()
 endif()
 
+find_path(WEBP_INCLUDE_DIR webp/decode.h
+    HINTS /opt/homebrew/opt/webp/include /usr/local/include)
+find_library(WEBP_LIBRARY NAMES webp
+    HINTS /opt/homebrew/opt/webp/lib /usr/local/lib)
+if(PLATFORM_SWITCH AND DEFINED ENV{DEVKITPRO})
+    find_path(WEBP_INCLUDE_DIR webp/decode.h PATHS "$ENV{DEVKITPRO}/portlibs/switch/include" NO_DEFAULT_PATH)
+    find_library(WEBP_LIBRARY NAMES webp PATHS "$ENV{DEVKITPRO}/portlibs/switch/lib" NO_DEFAULT_PATH)
+endif()
+if(WEBP_INCLUDE_DIR AND WEBP_LIBRARY)
+    target_include_directories(thl_core PUBLIC ${WEBP_INCLUDE_DIR})
+    target_link_libraries(thl_core PUBLIC ${WEBP_LIBRARY})
+    target_compile_definitions(thl_core PUBLIC THL_HAVE_WEBP=1)
+endif()
+
 if(USE_QUICKJS)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs/quickjs.c")
         if(PLATFORM_SWITCH AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_quickjs_switch.py")

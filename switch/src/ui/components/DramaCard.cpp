@@ -162,14 +162,24 @@ void DramaCard::setDrama(const DramaItem& item) {
         } else {
             std::thread([this, url]() {
                 std::string local = ImageCacheService::instance().resolveLocalPath(url);
-                if (!local.empty()) {
-                    brls::sync([this, local]() {
-                        if (coverImage_) {
-                            coverImage_->setImageFromFile(local);
-                            coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                if (local.empty()) return;
+                DecodedImage webp = ImageCacheService::instance().resolveDecodedRgba(url);
+                brls::sync([this, local, webp]() {
+                    if (!coverImage_) return;
+                    if (webp.valid()) {
+                        NVGcontext* vg = brls::Application::getNVGContext();
+                        if (vg) {
+                            int tex = nvgCreateImageRGBA(vg, webp.width, webp.height, 0, webp.rgba.data());
+                            if (tex > 0) {
+                                coverImage_->innerSetImage(tex);
+                                coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                                return;
+                            }
                         }
-                    });
-                }
+                    }
+                    coverImage_->setImageFromFile(local);
+                    coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                });
             }).detach();
         }
     }

@@ -79,6 +79,39 @@ globalThis.__thlBridgeCall = function(action, argsJson) {
     var features = sp.meta && Array.isArray(sp.meta.features) ? sp.meta.features : [];
     return Promise.resolve(JSON.stringify({ ok: features.indexOf('cover') >= 0 && typeof sp.cover === 'function' }));
   }
+  if (action === 'resolveCover') {
+    var coverUrl = String(args[0] || '');
+    if (typeof sp.cover !== 'function') {
+      return Promise.resolve(JSON.stringify(null));
+    }
+    return Promise.resolve(sp.cover(coverUrl)).then(function(res) {
+      if (res == null) return JSON.stringify(null);
+      if (typeof res === 'string') {
+        var trimmed = res.trim();
+        if (!trimmed) return JSON.stringify(null);
+        if (trimmed.indexOf('data:') === 0) {
+          var comma = trimmed.indexOf(',');
+          if (comma > 5) {
+            var mime = trimmed.substring(5, comma).split(';')[0].trim();
+            return JSON.stringify({ data: trimmed.substring(comma + 1), mimeType: mime });
+          }
+        }
+        return JSON.stringify({ url: trimmed });
+      }
+      if (typeof res === 'object') {
+        if (res.blobId && typeof globalThis.__thlTakeBlob === 'function') {
+          var rawB64 = globalThis.__thlTakeBlob(String(res.blobId));
+          if (rawB64) {
+            return JSON.stringify({ data: rawB64, mimeType: String(res.mimeType || 'image/jpeg') });
+          }
+        }
+        return JSON.stringify(res);
+      }
+      return JSON.stringify(null);
+    }).catch(function() {
+      return JSON.stringify(null);
+    });
+  }
   if (action === 'resetSession') {
     __thlResetSession();
     return Promise.resolve(JSON.stringify({ ok: true }));

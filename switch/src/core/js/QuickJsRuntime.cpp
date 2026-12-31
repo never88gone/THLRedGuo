@@ -462,7 +462,7 @@ bool QuickJsRuntime::hasCoverFeature() {
 std::string QuickJsRuntime::resolveCoverJson(const std::string& url) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!ready_) return "null";
-    return callBridgeLocked("cover", json::array({url}).dump());
+    return callBridgeLocked("resolveCover", json::array({url}).dump());
 }
 
 std::vector<CategoryItem> QuickJsRuntime::getCategories() {

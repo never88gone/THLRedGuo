@@ -1,79 +1,301 @@
 #include "ui/tabs/FeedTab.hpp"
 
+#include <algorithm>
 #include <thread>
 
 #include "core/engine/CoreEngine.hpp"
+#include "core/player/CencDecryptor.hpp"
+#include "core/player/MpvPlayer.hpp"
+#include "core/storage/LocalStore.hpp"
 #include "ui/activities/DetailActivity.hpp"
-#include "ui/components/DramaCard.hpp"
+#include "ui/activities/PlayerActivity.hpp"
 
 namespace thl {
 
 #ifdef THL_HAVE_BOREALIS
+namespace {
+
+std::string formatFeedMs(int64_t ms) {
+    int sec = static_cast<int>(ms / 1000);
+    if (sec < 0) sec = 0;
+    return std::to_string(sec / 60) + ":" + (sec % 60 < 10 ? "0" : "") + std::to_string(sec % 60);
+}
+
+}
+
 FeedTab::FeedTab() : brls::Box(brls::Axis::COLUMN) {
     setGrow(1.0f);
-    setPadding(16);
+    setBackgroundColor(nvgRGB(0, 0, 0));
+    danmaku_.setEnabled(LocalStore::instance().preferences().danmakuEnabled);
 
-    auto* header = new brls::Box(brls::Axis::ROW);
-    header->setAlignItems(brls::AlignItems::CENTER);
-    auto* title = new brls::Label();
-    title->setText("推荐短视频与精选剧");
-    title->setFontSize(20);
-    title->setGrow(1.0f);
-    header->addView(title);
+    auto* stage = new brls::Box(brls::Axis::COLUMN);
+    stage->setGrow(1.0f);
+    stage->setClipsToBounds(true);
 
-    auto* refreshBtn = new brls::Button();
-    refreshBtn->setText("换一批");
-    refreshBtn->registerClickAction([this](brls::View*) {
-        loadFeed(true);
-        return true;
-    });
-    header->addView(refreshBtn);
-    addView(header);
+    videoSurface_ = new VideoSurface();
+    videoSurface_->setPositionType(brls::PositionType::ABSOLUTE);
+    videoSurface_->setPositionTop(0);
+    videoSurface_->setPositionBottom(0);
+    videoSurface_->setPositionLeft(0);
+    videoSurface_->setPositionRight(0);
+    stage->addView(videoSurface_);
 
-    auto* scroll = new brls::ScrollingFrame();
-    scroll->setGrow(1.0f);
-    scroll->setMarginTop(12);
-    auto* inner = new brls::Box(brls::Axis::COLUMN);
-    listBox_ = new brls::Box(brls::Axis::COLUMN);
-    inner->addView(listBox_);
+    danmakuOverlay_ = new DanmakuOverlay();
+    danmakuOverlay_->setPositionType(brls::PositionType::ABSOLUTE);
+    danmakuOverlay_->setPositionTop(0);
+    danmakuOverlay_->setPositionBottom(0);
+    danmakuOverlay_->setPositionLeft(0);
+    danmakuOverlay_->setPositionRight(0);
+    stage->addView(danmakuOverlay_);
+
+    auto* overlay = new brls::Box(brls::Axis::ROW);
+    overlay->setPositionType(brls::PositionType::ABSOLUTE);
+    overlay->setPositionTop(0);
+    overlay->setPositionBottom(0);
+    overlay->setPositionLeft(0);
+    overlay->setPositionRight(0);
+    overlay->setPadding(22);
+
+    auto* leftCol = new brls::Box(brls::Axis::COLUMN);
+    leftCol->setGrow(1.0f);
+
+    auto* badge = new brls::Box(brls::Axis::ROW);
+    badge->setBackgroundColor(nvgRGBA(255, 31, 56, 220));
+    badge->setCornerRadius(10);
+    badge->setPadding(3, 10, 3, 10);
+    badge->setWidth(116);
+    auto* badgeLbl = new brls::Label();
+    badgeLbl->setText("推荐视频流");
+    badgeLbl->setFontSize(12);
+    badgeLbl->setTextColor(nvgRGB(255, 255, 255));
+    badge->addView(badgeLbl);
+    leftCol->addView(badge);
+
+    auto* spacer = new brls::Box(brls::Axis::COLUMN);
+    spacer->setGrow(1.0f);
+    leftCol->addView(spacer);
+
+    auto* titleShade = new brls::Box(brls::Axis::COLUMN);
+    titleShade->setPadding(12, 16, 12, 14);
+    titleShade->setCornerRadius(12);
+    titleShade->setBackgroundColor(nvgRGBA(10, 10, 16, 155));
+
     statusLabel_ = new brls::Label();
-    statusLabel_->setText("正在获取推荐...");
-    statusLabel_->setHorizontalAlign(brls::HorizontalAlign::CENTER);
-    inner->addView(statusLabel_);
-    scroll->setContentView(inner);
-    addView(scroll);
+    statusLabel_->setFontSize(13);
+    statusLabel_->setTextColor(nvgRGBA(255, 255, 255, 215));
+    statusLabel_->setText("正在获取推荐视频...");
+    titleShade->addView(statusLabel_);
+
+    titleLabel_ = new brls::Label();
+    titleLabel_->setFontSize(22);
+    titleLabel_->setMarginTop(6);
+    titleLabel_->setTextColor(nvgRGB(255, 255, 255));
+    titleLabel_->setText("推荐剧场");
+    titleShade->addView(titleLabel_);
+
+    metaLabel_ = new brls::Label();
+    metaLabel_->setFontSize(13);
+    metaLabel_->setMarginTop(5);
+    metaLabel_->setTextColor(nvgRGBA(230, 232, 240, 225));
+    titleShade->addView(metaLabel_);
+
+    introLabel_ = new brls::Label();
+    introLabel_->setFontSize(13);
+    introLabel_->setMarginTop(5);
+    introLabel_->setSingleLine(true);
+    introLabel_->setTextColor(nvgRGBA(205, 208, 222, 220));
+    titleShade->addView(introLabel_);
+
+    timeLabel_ = new brls::Label();
+    timeLabel_->setFontSize(12);
+    timeLabel_->setMarginTop(6);
+    timeLabel_->setTextColor(nvgRGBA(255, 255, 255, 205));
+    timeLabel_->setText("0:00 / 0:00");
+    titleShade->addView(timeLabel_);
+
+    leftCol->addView(titleShade);
+
+    overlay->addView(leftCol);
+
+    auto* actionCol = new brls::Box(brls::Axis::COLUMN);
+    actionCol->setWidth(124);
+    actionCol->setAlignItems(brls::AlignItems::STRETCH);
+    actionCol->setJustifyContent(brls::JustifyContent::FLEX_END);
+
+    auto makeBtn = [&](const std::string& text, bool primary, std::function<void()> onClick) {
+        auto* btn = new brls::Button();
+        btn->setStyle(primary ? &brls::BUTTONSTYLE_PRIMARY : &brls::BUTTONSTYLE_DEFAULT);
+        btn->setText(text);
+        btn->setFontSize(14);
+        btn->setTextColor(nvgRGB(255, 255, 255));
+        btn->setBackgroundColor(primary ? nvgRGB(255, 31, 56) : nvgRGBA(20, 20, 28, 195));
+        btn->setCornerRadius(12);
+        btn->setPadding(8, 12, 8, 12);
+        btn->setMarginTop(10);
+        btn->registerClickAction([onClick](brls::View*) {
+            onClick();
+            return true;
+        });
+        actionCol->addView(btn);
+        return btn;
+    };
+
+    playBtn_ = makeBtn("暂停", false, [this]() {
+        MpvPlayer::instance().togglePause();
+        playBtn_->setText(MpvPlayer::instance().isPaused() ? "播放" : "暂停");
+    });
+    makeBtn("看正片", true, [this]() {
+        if (!currentDetail_.id.empty()) {
+            brls::Application::pushActivity(new PlayerActivity(currentDetail_, 1));
+        } else if (currentIndex_ < items_.size()) {
+            brls::Application::pushActivity(new DetailActivity(items_[currentIndex_].id, items_[currentIndex_].title));
+        }
+    });
+    favBtn_ = makeBtn("收藏", false, [this]() {
+        if (currentIndex_ >= items_.size()) return;
+        const auto& item = items_[currentIndex_];
+        bool next = !LocalStore::instance().isFollowed(item.id);
+        LocalStore::instance().setFollowed(item.id, next, &item);
+        favBtn_->setText(next ? "已收藏" : "收藏");
+        brls::Application::notify(next ? "已加入追剧收藏" : "已取消收藏");
+    });
+    danmakuBtn_ = makeBtn(danmaku_.isEnabled() ? "弹幕开" : "弹幕关", false, [this]() {
+        danmaku_.setEnabled(!danmaku_.isEnabled());
+        danmakuBtn_->setText(danmaku_.isEnabled() ? "弹幕开" : "弹幕关");
+    });
+    makeBtn("上一条", false, [this]() { prevItem(); });
+    makeBtn("下一条", false, [this]() { nextItem(); });
+    makeBtn("换一批", false, [this]() { loadFeed(true); });
+
+    overlay->addView(actionCol);
+    stage->addView(overlay);
+    addView(stage);
+
+    timer_.setCallback([this]() { onTick(); });
+    timer_.start(120);
+
+    MpvPlayer::instance().setOnEndOfFile([this]() {
+        brls::sync([this]() {
+            if (!destroyed_) nextItem();
+        });
+    });
 
     loadFeed(true);
+}
+
+FeedTab::~FeedTab() {
+    destroyed_ = true;
+    timer_.stop();
+    MpvPlayer::instance().stop();
+}
+
+void FeedTab::onTick() {
+    int64_t pos = MpvPlayer::instance().positionMs();
+    int64_t dur = MpvPlayer::instance().durationMs();
+    timeLabel_->setText(formatFeedMs(pos) + " / " + formatFeedMs(dur));
+    danmaku_.loadWindowAsync(pos);
+    danmakuOverlay_->updateItems(danmaku_.activeAt(pos));
+    if (MpvPlayer::instance().hasVideoFrame() && MpvPlayer::instance().videoWidth() > 0) {
+        statusLabel_->setText("");
+    }
+    std::string err = MpvPlayer::instance().lastError();
+    if (!err.empty()) statusLabel_->setText(err);
+    if (playBtn_) playBtn_->setText(MpvPlayer::instance().isPaused() ? "播放" : "暂停");
 }
 
 void FeedTab::loadFeed(bool reset) {
     if (reset) {
         page_ = 1;
         session_.clear();
+        currentIndex_ = 0;
     } else {
         ++page_;
     }
     int pg = page_;
     std::string sess = session_;
+    statusLabel_->setText("正在获取推荐视频...");
     std::thread([this, pg, reset, sess]() {
-        auto items = CoreEngine::instance().getFeedDramas(pg, sess);
-        brls::sync([this, items, reset]() {
-            if (reset) listBox_->clearViews();
-            const int cols = 6;
-            brls::Box* row = nullptr;
-            for (size_t i = 0; i < items.size(); ++i) {
-                if (i % cols == 0) {
-                    row = new brls::Box(brls::Axis::ROW);
-                    row->setMarginBottom(16);
-                    listBox_->addView(row);
-                }
-                auto* card = new DramaCard(items[i], [](const DramaItem& d) {
-                    brls::Application::pushActivity(new DetailActivity(d.id, d.title));
-                });
-                card->setMarginRight(12);
-                row->addView(card);
+        auto list = CoreEngine::instance().getFeedDramas(pg, sess);
+        brls::sync([this, list, reset]() {
+            if (destroyed_) return;
+            if (reset) items_ = list;
+            else items_.insert(items_.end(), list.begin(), list.end());
+            if (items_.empty()) {
+                statusLabel_->setText("暂无推荐视频，点击“换一批”重试");
+                return;
             }
-            statusLabel_->setText(items.empty() ? "暂无推荐内容" : "");
+            playCurrentItem();
+        });
+    }).detach();
+}
+
+void FeedTab::prevItem() {
+    if (items_.empty()) return;
+    currentIndex_ = (currentIndex_ + items_.size() - 1) % items_.size();
+    playCurrentItem();
+}
+
+void FeedTab::nextItem() {
+    if (items_.empty()) return;
+    if (currentIndex_ + 1 >= items_.size()) {
+        loadFeed(false);
+        return;
+    }
+    ++currentIndex_;
+    playCurrentItem();
+}
+
+void FeedTab::playCurrentItem() {
+    if (currentIndex_ >= items_.size()) return;
+    DramaItem item = items_[currentIndex_];
+    titleLabel_->setText(item.title);
+    metaLabel_->setText(item.remarks.empty() ? ("共 " + std::to_string(item.episodeCount) + " 集") : item.remarks);
+    introLabel_->setText(item.intro.empty() ? "正在自动播放第 1 集，点击「看正片」打开完整选集" : item.intro);
+    favBtn_->setText(LocalStore::instance().isFollowed(item.id) ? "已收藏" : "收藏");
+    statusLabel_->setText("正在解析《" + item.title + "》第 1 集...");
+
+    size_t targetIdx = currentIndex_;
+    std::thread([this, item, targetIdx]() {
+        bool ok = false;
+        DramaDetail detail = CoreEngine::instance().getDramaDetail(item.id, &ok);
+        if (!ok || detail.episodes.empty()) {
+            brls::sync([this, targetIdx]() {
+                if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("暂无可播放分集，请切下一条");
+            });
+            return;
+        }
+        const auto& ep = detail.episodes.front();
+        PlayResult play = CoreEngine::instance().resolvePlayback(ep.flag, ep.rawUrl, 720, detail.id);
+        if (play.url.empty()) {
+            brls::sync([this, targetIdx, play]() {
+                if (!destroyed_ && targetIdx == currentIndex_) {
+                    statusLabel_->setText("解析失败: " + (play.error.empty() ? "无播放地址" : play.error));
+                }
+            });
+            return;
+        }
+        std::string playTarget = play.url;
+        if (play.isEncrypted()) {
+            brls::sync([this, targetIdx]() {
+                if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("正在执行 CENC 流式解密...");
+            });
+            std::string err;
+            playTarget = CencDecryptor::fetchAndDecryptToCache(
+                play.url, play.headers, play.decryptionKey, detail.id + "_feed_ep1", nullptr, &err);
+            if (playTarget.empty()) {
+                brls::sync([this, targetIdx, err]() {
+                    if (!destroyed_ && targetIdx == currentIndex_) statusLabel_->setText("解密失败: " + err);
+                });
+                return;
+            }
+        }
+        brls::sync([this, targetIdx, detail, play, playTarget]() {
+            if (destroyed_ || targetIdx != currentIndex_) return;
+            currentDetail_ = detail;
+            danmaku_.reset(play.danmakuId);
+            danmaku_.loadWindowAsync(0);
+            MpvPlayer::instance().load(playTarget, play.isEncrypted() ? std::map<std::string, std::string>{} : play.headers, 0);
+            statusLabel_->setText(play.isEncrypted() ? "CENC 已解密，缓冲首帧中..." : "缓冲首帧中...");
         });
     }).detach();
 }
