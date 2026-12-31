@@ -32,29 +32,43 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 36) {
-            // 左侧：分类导航侧边栏（纯净分类列表，不设多余 header，与主导航栏形成清晰层级区分）
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(spacing: 12) {
-                    ForEach(SettingsCategory.allCases) { category in
-                        SettingsNavButton(
-                            category: category,
-                            isSelected: selectedCategory == category,
-                            isFocused: focusedCategory == category
-                        ) {
-                            selectedCategory = category
-                            focusedCategory = category
+        HStack(alignment: .top, spacing: 36) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 8) {
+                        ForEach(SettingsCategory.allCases) { category in
+                            SettingsNavButton(
+                                category: category,
+                                isSelected: selectedCategory == category,
+                                isFocused: focusedCategory == category
+                            ) {
+                                selectedCategory = category
+                                focusedCategory = category
+                            }
+                            .id(category)
+                            .focused($focusedCategory, equals: category)
                         }
-                        .focused($focusedCategory, equals: category)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .scrollClipDisabled()
+                .onChange(of: focusedCategory) { newCategory in
+                    if let newCategory {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(newCategory, anchor: .center)
+                        }
                     }
                 }
-                .padding(.top, 12)
-
-                Spacer()
+                .onChange(of: selectedCategory) { newCategory in
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(newCategory, anchor: .center)
+                    }
+                }
             }
-            .frame(width: 360)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
+            .frame(width: 344)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
             .tvLiquidGlass(.elevated, cornerRadius: 26)
             .focusSection()
             .onExitCommand {
@@ -102,11 +116,12 @@ public struct SettingsView: View {
                         SettingsAboutPanel()
                     }
                 }
-                .padding(.top, 36)
-                .padding(.bottom, 48)
+                .padding(.top, 20)
+                .padding(.bottom, 40)
                 .padding(.leading, 32)
                 .padding(.trailing, 48)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .scrollClipDisabled()
             .id(selectedCategory)
             .focusSection()
@@ -116,8 +131,10 @@ public struct SettingsView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 48)
-        .padding(.vertical, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 28)
         .onChange(of: focusedCategory) { newCat in
             if let cat = newCat {
                 selectedCategory = cat
@@ -180,8 +197,7 @@ public struct SettingsView: View {
                 }
             }
             selectedCategory = targetCat
-            // 正常启动或侧边栏浏览状态绝不自动抢焦，必须由用户按下 select 或 right 键明确切入
-            if let testPage = testPage, testPage != "settings" {
+            if let testPage = testPage, testPage.hasPrefix("settings_") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     focusedCategory = targetCat
                 }

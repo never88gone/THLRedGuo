@@ -5934,4 +5934,56 @@ extension RemoteNavigationTests {
         print("THL_RANKING_SWITCH_VERIFIED sawLoading=\(sawLoading) first=\(firstBoardCardLabel) second=\(secondBoardCardLabel)")
     }
 
+    func testSettingsDoesNotShiftSidebarOrCollapsedIndicatorPosition() throws {
+        continueAfterFailure = false
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launchArguments = ["-testPage", "catalog"]
+        app.launch()
+        defer { app.terminate() }
+
+        func attachScreenshot(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        wait("catalog nav focused", seconds: 30) { self.app.buttons["nav.catalog"].hasFocus }
+        let catalogNavMinYBefore = app.buttons["nav.catalog"].frame.minY
+        let settingsNavMidYBefore = app.buttons["nav.settings"].frame.midY
+
+        press(.down, focus: "nav.feed")
+        press(.down, focus: "nav.rankings")
+        press(.down, focus: "nav.search")
+        press(.down, focus: "nav.library")
+        press(.down, focus: "nav.downloads")
+        press(.down, focus: "nav.settings")
+
+        let catalogNavMinYOnSettings = app.buttons["nav.catalog"].frame.minY
+        let settingsNavMidYOnSettings = app.buttons["nav.settings"].frame.midY
+        XCTAssertEqual(catalogNavMinYOnSettings, catalogNavMinYBefore, accuracy: 2.0)
+        XCTAssertEqual(settingsNavMidYOnSettings, settingsNavMidYBefore, accuracy: 2.0)
+        attachScreenshot("settings_sidebar_stable")
+
+        press(.right, focus: "settings.nav.sources")
+        let collapsedIndicator = app.descendants(matching: .any)["nav.collapsedIndicator"]
+        wait("collapsed indicator visible", seconds: 10) { collapsedIndicator.exists }
+        let indSourcesFrame = collapsedIndicator.frame
+        XCTAssertGreaterThanOrEqual(indSourcesFrame.minY, 10.0)
+        XCTAssertLessThanOrEqual(indSourcesFrame.minY, 20.0)
+        attachScreenshot("settings_sources_stable")
+
+        for _ in 0..<8 { press(.down) }
+        wait("settings about focused", seconds: 10) { self.app.buttons["settings.nav.about"].hasFocus }
+        let indAboutFrame = collapsedIndicator.frame
+        let aboutFrame = app.buttons["settings.nav.about"].frame
+        XCTAssertEqual(indAboutFrame.minY, indSourcesFrame.minY, accuracy: 1.0)
+        XCTAssertLessThanOrEqual(aboutFrame.maxY, 1040.0)
+        attachScreenshot("settings_about_stable")
+
+        press(.menu, focus: "nav.settings")
+        XCTAssertEqual(app.buttons["nav.catalog"].frame.minY, catalogNavMinYBefore, accuracy: 2.0)
+        XCTAssertEqual(app.buttons["nav.settings"].frame.midY, settingsNavMidYBefore, accuracy: 2.0)
+    }
+
 }

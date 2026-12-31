@@ -18,51 +18,52 @@ public struct TVCustomSplitView<Sidebar: View, Detail: View>: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .leading) {
-            // 主内容区域：占满全屏，无边框与顶部栏挤压，极致沉浸
-            detail()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .disabled(columnVisibility != .detailOnly)
-                .focusSection()
-                .zIndex(0)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                detail()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .clipped()
+                    .disabled(columnVisibility != .detailOnly)
+                    .focusSection()
+                    .zIndex(0)
 
-            if columnVisibility != .detailOnly {
-                ZStack(alignment: .topLeading) {
-                    LinearGradient(
-                        colors: [
-                            TVColors.sidebarScrimLeading,
-                            TVColors.sidebarScrimMid,
-                            TVColors.sidebarScrimTrailing
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
+                if columnVisibility != .detailOnly {
+                    ZStack(alignment: .topLeading) {
+                        LinearGradient(
+                            colors: [
+                                TVColors.sidebarScrimLeading,
+                                TVColors.sidebarScrimMid,
+                                TVColors.sidebarScrimTrailing
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
 
-                    HStack(alignment: .top, spacing: 0) {
-                        sidebar()
-                            .frame(width: 280)
-                            .tvLiquidGlass(.elevated, cornerRadius: 28)
-                            .padding(.leading, 36)
-                            .padding(.top, 32)
-                            .padding(.bottom, 32)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                            .focusSection()
+                        HStack(alignment: .top, spacing: 0) {
+                            sidebar()
+                                .frame(width: 280)
+                                .tvLiquidGlass(.elevated, cornerRadius: 28)
+                                .padding(.leading, 36)
+                                .padding(.top, 32)
+                                .padding(.bottom, 32)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                                .focusSection()
 
-                        Spacer(minLength: 0)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .ignoresSafeArea()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .zIndex(10)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-                .zIndex(10)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: columnVisibility)
         }
         .ignoresSafeArea()
-        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: columnVisibility)
     }
 }
 

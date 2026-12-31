@@ -32,13 +32,15 @@ public struct SettingsNavButton: View {
                     .foregroundColor(isFocused ? TVColors.pureWhite : (isSelected ? TVTheme.primary : TVColors.textSecondary))
                     .frame(width: 32)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(category.title)
-                        .font(.system(size: 24, weight: isFocused ? .heavy : (isSelected ? .bold : .medium)))
+                        .font(.system(size: 22, weight: isFocused ? .heavy : (isSelected ? .bold : .medium)))
                         .foregroundColor(isFocused ? TVColors.pureWhite : (isSelected ? TVColors.textPrimary : TVColors.textSecondary))
+                        .lineLimit(1)
                     Text(category.subtitle)
-                        .font(.system(size: 16))
+                        .font(.system(size: 14))
                         .foregroundColor(isFocused ? TVColors.pureWhite.opacity(0.92) : (isSelected ? TVColors.textSecondary : TVColors.textMuted))
+                        .lineLimit(1)
                 }
 
                 Spacer()
@@ -53,8 +55,8 @@ public struct SettingsNavButton: View {
                         .frame(width: 8, height: 8)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .background(
                 Group {
                     if isFocused {
@@ -82,7 +84,7 @@ public struct SettingsNavButton: View {
             .animation(TVTheme.focusSpringAnimation, value: isFocused)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, 3)
         .buttonStyle(TVZeroHighlightButtonStyle())
         .focusEffectDisabled()
         .accessibilityIdentifier("settings.nav.\(category.rawValue)")
