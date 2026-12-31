@@ -470,7 +470,7 @@ struct PlayerPage {
   }
 
   private applyFullscreenOrientation(fullscreen: boolean): void {
-    if (LayoutConfig.isTabletOrDesktopDevice(this.windowWidthVp)) {
+    if (LayoutConfig.isNativeTabletOrDesktopDevice()) {
       return;
     }
     try {

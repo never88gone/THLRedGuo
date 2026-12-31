@@ -134,6 +134,22 @@ export struct DownloadsPage {
     this.expandedDramaIds = next;
   }
 
+  private getGroupRenderKey(group: DramaDownloadGroup): string {
+    const parts: string[] = [
+      group.dramaId,
+      String(group.completedCount),
+      String(group.downloadingCount),
+      String(group.failedCount),
+      String(group.avgProgress),
+      this.expandedDramaIds[group.dramaId] ? '1' : '0'
+    ];
+    for (let i = 0; i < group.tasks.length; i++) {
+      const t = group.tasks[i];
+      parts.push(`${t.episodeIndex}:${t.status}:${t.progress}:${t.speed}`);
+    }
+    return parts.join('|');
+  }
+
   private async playOfflineTask(task: DownloadTask): Promise<void> {
     if (task.status !== DownloadStatus.COMPLETED || !task.localFilePath) {
       promptAction.showToast({ message: '该集尚未下载完成' });
@@ -551,7 +567,7 @@ export struct DownloadsPage {
                       .padding({ left: 10, right: 10, top: 8, bottom: 8 })
                       .backgroundColor(AppColors.bgDark)
                       .borderRadius(AppDimensions.radiusSm)
-                    }, (task: DownloadTask) => `${task.id}_${task.status}_${task.progress}`)
+                    }, (task: DownloadTask) => `${task.id}_${task.status}_${task.progress}_${task.speed}_${task.errorMessage || ''}`)
                   }
                   .width('100%')
                   .padding({ top: 6 })
@@ -563,7 +579,7 @@ export struct DownloadsPage {
               .backgroundColor(AppColors.bgCard)
               .borderRadius(AppDimensions.radiusMd)
             }
-          }, (group: DramaDownloadGroup) => `${group.dramaId}_${group.completedCount}_${group.avgProgress}`)
+          }, (group: DramaDownloadGroup) => this.getGroupRenderKey(group))
         }
         .layoutWeight(1)
         .width('100%')

@@ -360,7 +360,8 @@ export class CencDecryptor {
         method: http.RequestMethod.GET,
         header: reqHeaders,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        readTimeout: 60000,
+        maxLimit: 100 * 1024 * 1024,
+        readTimeout: 180000,
         connectTimeout: 15000
       });
 

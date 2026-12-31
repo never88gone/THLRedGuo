@@ -146,29 +146,33 @@ struct Index {
     Stack({ alignContent: Alignment.Center }) {
       Row() {
         if (this.isWideRail()) {
-          Column({ space: 10 }) {
-            Column({ space: 4 }) {
-              Image($r('app.media.app_icon'))
-                .width(36)
-                .height(36)
-                .borderRadius(10)
-              Text(this.effectiveLayoutMode === 'tv' ? 'TV版' : '桌面版')
-                .fontSize(10)
-                .fontColor(AppColors.textSecondary)
+          Scroll() {
+            Column({ space: 6 }) {
+              Column({ space: 4 }) {
+                Image($r('app.media.app_icon'))
+                  .width(34)
+                  .height(34)
+                  .borderRadius(10)
+                Text(this.effectiveLayoutMode === 'tv' ? 'TV版' : '桌面版')
+                  .fontSize(10)
+                  .fontColor(AppColors.textSecondary)
+              }
+              .padding({ top: 14, bottom: 6 })
+
+              this.SideRailItem('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active'))
+              this.SideRailItem('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active'))
+              this.SideRailItem('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account'))
+              this.SideRailItem('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active'))
+              this.SideRailItem('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings'))
             }
-            .padding({ top: 32, bottom: 10 })
-
-            this.SideRailItem('发现', 0, $r('app.media.nav_explore'), $r('app.media.nav_explore_active'))
-            this.SideRailItem('推荐', 1, $r('app.media.nav_recommend'), $r('app.media.nav_recommend_active'))
-            this.SideRailItem('我的', 2, $r('app.media.nav_account'), $r('app.media.nav_account'))
-            this.SideRailItem('下载', 3, $r('app.media.nav_download'), $r('app.media.nav_download_active'))
-            this.SideRailItem('设置', 4, $r('app.media.nav_settings'), $r('app.media.nav_settings'))
-
-            Blank()
+            .width('100%')
+            .alignItems(HorizontalAlign.Center)
+            .padding({ bottom: 12 })
           }
+          .scrollBar(BarState.Off)
           .width(this.effectiveLayoutMode === 'tv' ? 92 : 82)
           .height('100%')
-          .alignItems(HorizontalAlign.Center)
+          .align(Alignment.Top)
           .backgroundColor(this.themeVersion >= 0 ? AppColors.bottomNavBg : AppColors.bottomNavBg)
           .border({ width: { right: 0.8 }, color: AppColors.bottomNavBorder })
         }

@@ -22,6 +22,8 @@ export class DownloadManager {
   private activeRequests: Map<string, http.HttpRequest> = new Map();
   private activeHlsControllers: Map<string, HlsDownloadController> = new Map();
   private activeWorkerIds: Set<string> = new Set();
+  private workerTokens: Map<string, number> = new Map();
+  private nextWorkerToken: number = 1;
   private pendingQueue: string[] = [];
   private rawUrlMap: Map<string, string> = new Map();
   private initialized: boolean = false;
@@ -191,18 +193,33 @@ export class DownloadManager {
       const task = this.tasks.get(nextId);
       if (!task || task.status !== DownloadStatus.QUEUED) continue;
 
+      const token = this.nextWorkerToken++;
+      this.workerTokens.set(nextId, token);
       task.status = DownloadStatus.DOWNLOADING;
       task.speed = '解析中...';
       this.activeWorkerIds.add(nextId);
       this.notify();
-      this.startDownloadWorker(nextId).finally(() => {
-        this.activeWorkerIds.delete(nextId);
+      this.startDownloadWorker(nextId, token).finally(() => {
+        if (this.workerTokens.get(nextId) === token) {
+          this.activeWorkerIds.delete(nextId);
+        }
         this.pumpQueue();
       });
     }
   }
 
-  private async startDownloadWorker(taskId: string): Promise<void> {
+  private mergeArrayBufferChunks(chunks: ArrayBuffer[], totalBytes: number): ArrayBuffer {
+    const out = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const part = new Uint8Array(chunks[i]);
+      out.set(part, offset);
+      offset += part.byteLength;
+    }
+    return out.buffer;
+  }
+
+  private async startDownloadWorker(taskId: string, token: number): Promise<void> {
     const task = this.tasks.get(taskId);
     if (!task || task.status !== DownloadStatus.DOWNLOADING) return;
 
@@ -249,41 +266,89 @@ export class DownloadManager {
       const req = http.createHttp();
       this.activeRequests.set(taskId, req);
 
-      task.speed = '下载中...';
-      task.progress = 8;
+      task.speed = '连接中...';
+      task.progress = 3;
       this.notify();
 
       const startTime = Date.now();
-      const resp = await req.request(playResult.url, {
-        method: http.RequestMethod.GET,
-        header: reqHeaders,
-        expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        connectTimeout: 15000,
-        readTimeout: 60000
+      let lastNotifyTime = 0;
+      const chunks: ArrayBuffer[] = [];
+      let receivedBytes = 0;
+      let expectedBytes = 0;
+      let contentType = '';
+
+      req.on('headersReceive', (headerObj: Object) => {
+        const raw = (headerObj || {}) as Record<string, Object>;
+        const rhKeys = Object.keys(raw);
+        for (let i = 0; i < rhKeys.length; i++) {
+          const kLower = rhKeys[i].toLowerCase();
+          if (kLower === 'content-type') {
+            contentType = String(raw[rhKeys[i]] || '').toLowerCase();
+          } else if (kLower === 'content-length') {
+            const parsed = Number(raw[rhKeys[i]]);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              expectedBytes = parsed;
+              task.totalBytes = parsed;
+            }
+          }
+        }
       });
-      this.activeRequests.delete(taskId);
-      try { req.destroy(); } catch (_) {}
 
-      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING) return;
+      req.on('dataReceive', (chunk: ArrayBuffer) => {
+        if (this.workerTokens.get(taskId) !== token || task.status !== DownloadStatus.DOWNLOADING) {
+          return;
+        }
+        chunks.push(chunk);
+        receivedBytes += chunk.byteLength;
+        task.receivedBytes = receivedBytes;
+        const now = Date.now();
+        if (now - lastNotifyTime >= 250) {
+          lastNotifyTime = now;
+          const elapsedSec = Math.max(0.2, (now - startTime) / 1000);
+          const speedKbps = Math.round((receivedBytes / 1024) / elapsedSec);
+          const speedText = speedKbps >= 1024 ? `${(speedKbps / 1024).toFixed(1)} MB/s` : `${speedKbps} KB/s`;
+          const maxDownloadPct = playResult.decryptionKey ? 82 : 95;
+          if (expectedBytes > 0) {
+            task.progress = Math.min(maxDownloadPct, Math.max(5, Math.round((receivedBytes / expectedBytes) * maxDownloadPct)));
+          } else {
+            task.progress = Math.min(maxDownloadPct, Math.max(8, task.progress));
+          }
+          task.speed = speedText;
+          this.notify();
+        }
+      });
 
-      if (resp.responseCode !== 200 || !(resp.result instanceof ArrayBuffer)) {
+      let respCode = 0;
+      try {
+        respCode = await req.requestInStream(playResult.url, {
+          method: http.RequestMethod.GET,
+          header: reqHeaders,
+          connectTimeout: 15000,
+          readTimeout: 180000
+        });
+      } finally {
+        try { req.off('headersReceive'); } catch (_) {}
+        try { req.off('dataReceive'); } catch (_) {}
+        if (this.activeRequests.get(taskId) === req) {
+          this.activeRequests.delete(taskId);
+        }
+        try { req.destroy(); } catch (_) {}
+      }
+
+      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING || this.workerTokens.get(taskId) !== token) {
+        return;
+      }
+
+      if (respCode !== 200 || receivedBytes <= 0) {
         task.status = DownloadStatus.FAILED;
+        task.progress = 0;
         task.speed = '下载失败';
-        task.errorMessage = `HTTP ${resp.responseCode}`;
+        task.errorMessage = respCode !== 200 ? `HTTP ${respCode}` : '空响应';
         this.notifyAndPersist();
         return;
       }
 
-      let arrayBuf = resp.result as ArrayBuffer;
-      const respHeaderObj = (resp.header || {}) as Record<string, Object>;
-      let contentType = '';
-      const rhKeys = Object.keys(respHeaderObj);
-      for (let i = 0; i < rhKeys.length; i++) {
-        if (rhKeys[i].toLowerCase() === 'content-type') {
-          contentType = String(respHeaderObj[rhKeys[i]] || '').toLowerCase();
-          break;
-        }
-      }
+      let arrayBuf = this.mergeArrayBufferChunks(chunks, receivedBytes);
       if (contentType.indexOf('mpegurl') >= 0 || this.looksLikeM3u8Buffer(arrayBuf)) {
         const text = this.decodeAsciiBuffer(arrayBuf);
         if (text.trimStart().startsWith('#EXTM3U')) {
@@ -305,6 +370,9 @@ export class DownloadManager {
       if (playResult.decryptionKey) {
         arrayBuf = await CencDecryptor.decryptArrayBuffer(arrayBuf, playResult.decryptionKey);
       }
+      if (!this.tasks.has(taskId) || task.status !== DownloadStatus.DOWNLOADING || this.workerTokens.get(taskId) !== token) {
+        return;
+      }
 
       const file = fs.openSync(targetPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       fs.writeSync(file.fd, arrayBuf);
@@ -319,10 +387,14 @@ export class DownloadManager {
       RuntimeLogger.getInstance().info('Downloader', `缓存完成 《${task.dramaTitle}》 第${task.episodeIndex}集 (${task.speed})`);
       this.notifyAndPersist();
     } catch (e) {
+      if (this.workerTokens.get(taskId) !== token) {
+        return;
+      }
       this.activeRequests.delete(taskId);
       this.activeHlsControllers.delete(taskId);
       if (task.status === DownloadStatus.DOWNLOADING) {
         task.status = DownloadStatus.FAILED;
+        task.progress = 0;
         task.speed = '下载失败';
         task.errorMessage = e instanceof Error ? e.message : '网络异常';
         RuntimeLogger.getInstance().error('Downloader', `缓存失败 《${task.dramaTitle}》 第${task.episodeIndex}集: ${task.errorMessage}`);
@@ -401,6 +473,8 @@ export class DownloadManager {
     this.pendingQueue = this.pendingQueue.filter((id: string) => id !== taskId);
     const task = this.tasks.get(taskId);
     if (task && (task.status === DownloadStatus.DOWNLOADING || task.status === DownloadStatus.QUEUED)) {
+      this.workerTokens.set(taskId, this.nextWorkerToken++);
+      this.activeWorkerIds.delete(taskId);
       task.status = DownloadStatus.PAUSED;
       task.speed = '已暂停';
       const active = this.activeRequests.get(taskId);
@@ -420,6 +494,7 @@ export class DownloadManager {
   public resume(taskId: string): void {
     const task = this.tasks.get(taskId);
     if (task && (task.status === DownloadStatus.PAUSED || task.status === DownloadStatus.FAILED)) {
+      this.activeWorkerIds.delete(taskId);
       task.status = DownloadStatus.QUEUED;
       task.progress = 0;
       task.speed = '排队等待...';
@@ -434,6 +509,7 @@ export class DownloadManager {
 
   public delete(taskId: string): void {
     this.pendingQueue = this.pendingQueue.filter((id: string) => id !== taskId);
+    this.workerTokens.set(taskId, this.nextWorkerToken++);
     this.activeWorkerIds.delete(taskId);
     const task = this.tasks.get(taskId);
     const active = this.activeRequests.get(taskId);

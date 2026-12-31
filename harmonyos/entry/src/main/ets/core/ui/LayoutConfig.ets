@@ -63,9 +63,13 @@ export class LayoutConfig {
     return String(deviceInfo.deviceType || '').toLowerCase();
   }
 
-  public static isTabletOrDesktopDevice(windowWidthVp: number = 0): boolean {
+  public static isNativeTabletOrDesktopDevice(): boolean {
     const devType = String(deviceInfo.deviceType || '').toLowerCase();
-    return devType === 'tablet' || devType === '2in1' || devType === 'tv' || windowWidthVp >= 680;
+    return devType === 'tablet' || devType === '2in1' || devType === 'tv';
+  }
+
+  public static isTabletOrDesktopDevice(windowWidthVp: number = 0): boolean {
+    return LayoutConfig.isNativeTabletOrDesktopDevice() || windowWidthVp >= 680;
   }
 
   public static getHomeColumns(effectiveMode: string, windowWidthVp: number): number {
