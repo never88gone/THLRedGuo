@@ -221,6 +221,9 @@ class MainActivity : FlutterActivity() {
                             val version = packageManager.getPackageInfo(packageName, 0).versionName
                             result.success(mapOf("television" to isTelevisionDevice(), "version" to version))
                         }
+                        "supportedAbis" -> {
+                            result.success(Build.SUPPORTED_ABIS.toList())
+                        }
                         "availableStorageBytes" -> {
                             val path = call.argument<String>("path").orEmpty()
                             val available = runCatching {

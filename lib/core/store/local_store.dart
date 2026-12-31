@@ -49,7 +49,8 @@ class LocalStore extends ChangeNotifier {
   final Map<String, Anchor> _followedAnchors = {};
   bool isLiked(String dramaId) => _likedDramas.containsKey(dramaId);
   List<Drama> get likedDramas => _likedDramas.values.toList();
-  bool isAnchorFollowed(String anchorId) => _followedAnchors.containsKey(anchorId);
+  bool isAnchorFollowed(String anchorId) =>
+      _followedAnchors.containsKey(anchorId);
   List<Anchor> get followedAnchors => _followedAnchors.values.toList();
 
   Future<void> toggleLike(Drama drama) async {
@@ -78,6 +79,7 @@ class LocalStore extends ChangeNotifier {
     }
     notifyListeners();
   }
+
   final Map<String, FollowState> _followStates = {};
   final Map<String, int> _deletedFollows = {};
   final Map<String, int> _deletedHistory = {};
@@ -180,8 +182,7 @@ class LocalStore extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  String _cloudSettingsKey(String name) =>
-      'thl_icloud_${_current}_$name';
+  String _cloudSettingsKey(String name) => 'thl_icloud_${_current}_$name';
   int get sourceUpdatedAtMs =>
       preferences.getInt(_cloudSettingsKey('source_updated_at')) ?? 0;
   bool get hasPendingSourceSync =>
@@ -204,12 +205,18 @@ class LocalStore extends ChangeNotifier {
     }
   }
 
-  Future<void> _recordLocalSettingMutation(String field, {bool dirty = true, int? atMs}) async {
+  Future<void> _recordLocalSettingMutation(
+    String field, {
+    bool dirty = true,
+    int? atMs,
+  }) async {
     final tsKey = _cloudSettingsKey('${field}_updated_at');
     final dirtyKey = _cloudSettingsKey('${field}_dirty');
     final prev = preferences.getInt(tsKey) ?? 0;
     final candidate = atMs ?? DateTime.now().millisecondsSinceEpoch;
-    final nextTs = atMs != null ? candidate : (candidate > prev ? candidate : prev + 1);
+    final nextTs = atMs != null
+        ? candidate
+        : (candidate > prev ? candidate : prev + 1);
     await preferences.setInt(tsKey, nextTs);
     await preferences.setBool(dirtyKey, dirty);
   }
@@ -697,6 +704,13 @@ class LocalStore extends ChangeNotifier {
 
   bool get keepScreenOn =>
       _configurationError == null ? (_bool('keepScreenOn') ?? false) : false;
+  bool get autoCheckUpdate =>
+      _configurationError == null ? (_bool('autoCheckUpdate') ?? true) : true;
+  int get lastUpdateCheckAtMs => _configurationError == null
+      ? (int.tryParse(_string('lastUpdateCheckAtMs') ?? '') ?? 0)
+      : 0;
+  String get ignoredUpdateKey =>
+      _configurationError == null ? (_string('ignoredUpdateKey') ?? '') : '';
 
   bool get autoExport => !locked && (_bool('autoExport') ?? false);
   bool get exportPosters => !locked && (_bool('exportPosters') ?? false);
@@ -945,6 +959,15 @@ class LocalStore extends ChangeNotifier {
     await _setting('keepScreenOn', value);
     await ScreenWakeController.instance.sync(value);
   }
+
+  Future<void> setAutoCheckUpdate(bool value) =>
+      _setting('autoCheckUpdate', value);
+
+  Future<void> setLastUpdateCheckAtMs(int value) =>
+      _setting('lastUpdateCheckAtMs', value.toString());
+
+  Future<void> setIgnoredUpdateKey(String value) =>
+      _setting('ignoredUpdateKey', value);
 
   Future<void> setPlaybackPreferences(PlaybackPreferences value) {
     PlaybackPreferences.fromJson(value.toJson());
@@ -1248,15 +1271,12 @@ class LocalStore extends ChangeNotifier {
         }
       }
       if (!changed) return;
-      await _commit(
-        {
-          _key('history'): jsonEncode(
-            entries.values.map((entry) => entry.toJson()).toList(),
-          ),
-          _key('deletedHistory'): jsonEncode(deleted),
-        },
-        clearSyncProgress: targetIds,
-      );
+      await _commit({
+        _key('history'): jsonEncode(
+          entries.values.map((entry) => entry.toJson()).toList(),
+        ),
+        _key('deletedHistory'): jsonEncode(deleted),
+      }, clearSyncProgress: targetIds);
       _loadLibrary();
       _notify();
     });
@@ -1670,8 +1690,7 @@ class LocalStore extends ChangeNotifier {
       throw const FormatException('备份文件过大');
     }
     final raw = jsonDecode(content) as Map<String, dynamic>;
-    final data =
-        raw['format'] == 'thl_redlook_backup' && raw['version'] == 1
+    final data = raw['format'] == 'thl_redlook_backup' && raw['version'] == 1
         ? _normalizeHarmonyBackup(raw)
         : raw;
     if (data['schema'] != 1 || data['app'] != 'zhenguojian') {
@@ -1784,8 +1803,10 @@ class LocalStore extends ChangeNotifier {
       if (dramaId.isEmpty) continue;
       final updatedAtMs = intValue(item['updatedAt']);
       final updatedAt = updatedAtMs > 0
-          ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true)
-                .toIso8601String()
+          ? DateTime.fromMillisecondsSinceEpoch(
+              updatedAtMs,
+              isUtc: true,
+            ).toIso8601String()
           : DateTime(2000).toUtc().toIso8601String();
       final rawSource = dramaId.contains(':')
           ? dramaId.split(':').first

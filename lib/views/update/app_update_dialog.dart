@@ -1,22 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/core/update/app_update_service.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/common/app_toast.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 
-/// 弹出更新对话框
-Future<void> showAppUpdateDialog(BuildContext context, AppUpdateInfo info) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => AppUpdateDialog(info: info),
-    );
+Future<void> showAppUpdateDialog(
+  BuildContext context,
+  AppUpdateInfo info, {
+  LocalStore? store,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => AppUpdateDialog(info: info, store: store),
+);
 
-/// 便捷触发检查更新并给出 UI 反馈
 Future<void> triggerCheckUpdate(
   BuildContext context, {
   bool silentIfNoUpdate = false,
+  bool force = true,
+  LocalStore? store,
 }) async {
   if (!AppUpdateService.isSupportedPlatform) {
     if (!silentIfNoUpdate) {
@@ -25,21 +32,43 @@ Future<void> triggerCheckUpdate(
     return;
   }
 
+  if (!force && store != null) {
+    if (!store.autoCheckUpdate) return;
+    if (!AppUpdateService.shouldAutoCheck(store.lastUpdateCheckAtMs)) return;
+  }
+
   if (!silentIfNoUpdate) {
     AppToast.loading(context, '正在检查新版本...');
   }
 
   try {
     final info = await AppUpdateService.instance.checkUpdate();
+    if (store != null) {
+      unawaited(
+        store.setLastUpdateCheckAtMs(DateTime.now().millisecondsSinceEpoch),
+      );
+    }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     if (info.hasUpdate) {
-      await showAppUpdateDialog(context, info);
+      if (!force &&
+          store != null &&
+          store.ignoredUpdateKey.isNotEmpty &&
+          store.ignoredUpdateKey == info.updateKey) {
+        return;
+      }
+      await showAppUpdateDialog(context, info, store: store);
     } else if (!silentIfNoUpdate) {
       AppToast.success(context, '当前已是最新版本 (${info.displayCurrentVersion})');
     }
-  } catch (e) {
+  } on AppUpdateException catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    if (!silentIfNoUpdate) {
+      AppToast.error(context, e.message);
+    }
+  } catch (_) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (!silentIfNoUpdate) {
@@ -49,9 +78,10 @@ Future<void> triggerCheckUpdate(
 }
 
 class AppUpdateDialog extends StatefulWidget {
-  const AppUpdateDialog({super.key, required this.info});
+  const AppUpdateDialog({super.key, required this.info, this.store});
 
   final AppUpdateInfo info;
+  final LocalStore? store;
 
   @override
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
@@ -60,6 +90,9 @@ class AppUpdateDialog extends StatefulWidget {
 class _AppUpdateDialogState extends State<AppUpdateDialog> {
   late UpdateAsset? _selectedAsset;
   bool _showOtherAssets = false;
+  bool _loadingChecksum = false;
+  String? _selectedSha256;
+  bool _checksumChecked = false;
 
   @override
   void initState() {
@@ -82,11 +115,72 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     }
   }
 
+  Future<void> _copyText(String value, String label) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await Clipboard.setData(ClipboardData(text: value));
+    if (messenger == null || !messenger.mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('已复制$label'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _loadSha256() async {
+    final asset = _selectedAsset;
+    final checksumAsset = widget.info.checksumAsset;
+    if (asset == null || checksumAsset == null || _loadingChecksum) return;
+    setState(() => _loadingChecksum = true);
+    final hash = await AppUpdateService.fetchSha256ForAsset(
+      asset: asset,
+      checksumAsset: checksumAsset,
+    );
+    if (!mounted || _selectedAsset?.name != asset.name) return;
+    setState(() {
+      _loadingChecksum = false;
+      _selectedSha256 = hash;
+      _checksumChecked = true;
+    });
+  }
+
+  Future<void> _ignoreThisVersion() async {
+    final store = widget.store;
+    if (store != null) {
+      await store.setIgnoredUpdateKey(widget.info.updateKey);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _downloadSelected() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final targetUrl = _selectedAsset?.downloadUrl ?? widget.info.htmlUrl;
+    final fallbackLabel = _selectedAsset?.name ?? '新版本';
+    final launched = await AppUpdateService.openDownloadUrl(
+      context,
+      targetUrl,
+      fallbackLabel: fallbackLabel,
+      messenger: messenger,
+    );
+    if (launched && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final info = widget.info;
+    final changelogText = info.changelog.isNotEmpty
+        ? info.changelog
+        : '本次更新包含体验优化及问题修复。';
+    final isRecommendedAbi =
+        _selectedAsset != null &&
+        info.recommendedAbi.isNotEmpty &&
+        _selectedAsset!.abi == info.recommendedAbi;
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -152,19 +246,20 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 460),
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 480),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 安装包信息卡片
               if (_selectedAsset != null) ...[
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                    color: isDark
+                        ? AppColors.glassSurfaceDarkTop
+                        : AppColors.glassSurfaceLightTop,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: theme.dividerColor.withValues(alpha: 0.1),
@@ -207,21 +302,147 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       ),
                       if (_selectedAsset!.description.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        Text(
-                          _selectedAsset!.description,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.textTheme.bodySmall?.color,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _selectedAsset!.description,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.textTheme.bodySmall?.color,
+                                ),
+                              ),
+                            ),
+                            if (isRecommendedAbi)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.hongguoRed.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  '匹配本机',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: AppColors.hongguoRed,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ],
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          TvFocusHighlight(
+                            borderRadius: 6,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                              ),
+                              onPressed: () => _copyText(
+                                _selectedAsset!.downloadUrl,
+                                '下载链接',
+                              ),
+                              icon: const Icon(Icons.copy_rounded, size: 14),
+                              label: const Text(
+                                '复制链接',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ),
+                          TvFocusHighlight(
+                            borderRadius: 6,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                              ),
+                              onPressed: () => AppUpdateService.openDownloadUrl(
+                                context,
+                                info.htmlUrl,
+                                fallbackLabel: 'Release 页面',
+                              ),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 14,
+                              ),
+                              label: const Text(
+                                'Release 页面',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ),
+                          if (info.checksumAsset != null)
+                            TvFocusHighlight(
+                              borderRadius: 6,
+                              child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                ),
+                                onPressed: _loadingChecksum
+                                    ? null
+                                    : _selectedSha256 != null
+                                    ? () => _copyText(
+                                        _selectedSha256!,
+                                        'SHA-256 校验值',
+                                      )
+                                    : _loadSha256,
+                                icon: Icon(
+                                  _selectedSha256 != null
+                                      ? Icons.verified_user_rounded
+                                      : Icons.shield_outlined,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  _loadingChecksum
+                                      ? '获取校验值…'
+                                      : (_selectedSha256 != null
+                                            ? '复制 SHA-256'
+                                            : '查看校验值'),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (_checksumChecked)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: SelectableText(
+                            _selectedSha256 != null
+                                ? 'SHA-256: $_selectedSha256'
+                                : '未在 SHA256SUMS.txt 中找到当前安装包校验值',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: theme.textTheme.bodySmall?.color,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // 多安装包选项展开（如 Android 其它架构）
               if (info.availableAssets.length > 1) ...[
                 TvFocusHighlight(
                   borderRadius: 8,
@@ -268,48 +489,53 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                         asset.downloadUrl == _selectedAsset?.downloadUrl;
                     return Container(
                       margin: const EdgeInsets.only(bottom: 6),
-                      child: Material(
-                        color: isCur
-                            ? AppColors.hongguoRed.withValues(alpha: 0.08)
-                            : (isDark
-                                  ? AppColors.glassSurfaceDarkTop
-                                  : AppColors.glassSurfaceLightTop),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(
-                            color: isCur
-                                ? AppColors.hongguoRed
-                                : AppColors.transparent,
-                          ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: ListTile(
-                          dense: true,
-                          title: Text(
-                            asset.name,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isCur
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
+                      child: TvFocusHighlight(
+                        borderRadius: 8,
+                        child: Material(
+                          color: isCur
+                              ? AppColors.hongguoRed.withValues(alpha: 0.08)
+                              : (isDark
+                                    ? AppColors.glassSurfaceDarkTop
+                                    : AppColors.glassSurfaceLightTop),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            side: BorderSide(
+                              color: isCur
+                                  ? AppColors.hongguoRed
+                                  : AppColors.transparent,
                             ),
                           ),
-                          subtitle: Text(
-                            '${asset.description}${asset.formattedSize.isNotEmpty ? " · ${asset.formattedSize}" : ""}',
-                            style: const TextStyle(fontSize: 11),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            dense: true,
+                            title: Text(
+                              asset.name,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: isCur
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${asset.description}${asset.formattedSize.isNotEmpty ? " · ${asset.formattedSize}" : ""}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            trailing: isCur
+                                ? const Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 16,
+                                    color: AppColors.hongguoRed,
+                                  )
+                                : null,
+                            onTap: () {
+                              setState(() {
+                                _selectedAsset = asset;
+                                _selectedSha256 = null;
+                                _checksumChecked = false;
+                              });
+                            },
                           ),
-                          trailing: isCur
-                              ? const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 16,
-                                  color: AppColors.hongguoRed,
-                                )
-                              : null,
-                          onTap: () {
-                            setState(() {
-                              _selectedAsset = asset;
-                            });
-                          },
                         ),
                       ),
                     );
@@ -317,10 +543,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 ],
                 const SizedBox(height: 8),
               ],
-
-              // 更新日志
               Text(
-                '更新日志',
+                '更新内容',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -331,14 +555,14 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 padding: const EdgeInsets.all(12),
                 constraints: const BoxConstraints(maxHeight: 180),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
+                  color: isDark
+                      ? AppColors.glassSurfaceDarkTop
+                      : AppColors.glassSurfaceLightTop,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: SingleChildScrollView(
                   child: SelectableText(
-                    info.releaseNotes.isNotEmpty
-                        ? info.releaseNotes
-                        : '本次更新包含体验优化及问题修复。',
+                    changelogText,
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
@@ -352,29 +576,38 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('稍后再说'),
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.file_download_rounded, size: 18),
-          label: Text(_selectedAsset != null ? '立即下载' : '前往下载'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.hongguoRed,
-            foregroundColor: AppColors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+        if (widget.store != null)
+          TvFocusHighlight(
+            borderRadius: 10,
+            child: TextButton(
+              key: const ValueKey('update-ignore-version'),
+              onPressed: _ignoreThisVersion,
+              child: const Text('忽略此版本'),
             ),
           ),
-          onPressed: () {
-            final targetUrl = _selectedAsset?.downloadUrl ?? info.htmlUrl;
-            AppUpdateService.openDownloadUrl(
-              context,
-              targetUrl,
-              fallbackLabel: _selectedAsset?.name ?? '新版本',
-            );
-            Navigator.of(context).pop();
-          },
+        TvFocusHighlight(
+          borderRadius: 10,
+          child: TextButton(
+            key: const ValueKey('update-later'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('稍后再说'),
+          ),
+        ),
+        TvFocusHighlight(
+          borderRadius: 10,
+          child: FilledButton.icon(
+            key: const ValueKey('update-download'),
+            icon: const Icon(Icons.file_download_rounded, size: 18),
+            label: Text(_selectedAsset != null ? '立即下载' : '前往下载'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.hongguoRed,
+              foregroundColor: AppColors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: _downloadSelected,
+          ),
         ),
       ],
     );

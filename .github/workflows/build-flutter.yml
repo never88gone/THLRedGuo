@@ -599,6 +599,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -695,12 +697,37 @@ jobs:
           encoded_tag=$(echo "$tag" | sed 's/+/%2B/g')
           base_url="https://github.com/${repo}/releases/download/${encoded_tag}"
           
+          extract_build() {
+            local f
+            f=$(find release -maxdepth 1 -name "$1" | head -n1 || true)
+            if [ -n "$f" ]; then
+              basename "$f" | sed -nE 's/.*\+([0-9]+).*/\1/p'
+            fi
+          }
+          android_build=$(extract_build "THLRedLook-*-arm64-v8a.apk")
+          windows_build=$(extract_build "THLRedLook-*-windows-x64.zip")
+          macos_build=$(extract_build "THLRedLook-*-macos.dmg")
+          ios_build=$(extract_build "THLRedLook-*-ios*.ipa")
+          changelog_lines=$(git log --no-merges -n 10 --pretty=format:'- %s' | grep -vE '\[skip ci\]|secret|token|signing|key' | head -n 8 || true)
+          if [ -z "$changelog_lines" ]; then
+            changelog_lines="- 体验优化与问题修复"
+          fi
           {
             printf '%s\n\n' "## 糖葫芦Haw (THLRedLook) v${base_version} 正式发布"
-            printf '> 🕒 **最近滚动更新**：%s (北京时间) · **最新构建号**：`Build %s` · **Git 提交**：`%s`\n' "$bj_time" "$latest_build" "${{ github.sha }}"
-            printf '> 💡 *本项目采用持续集成，每次提交均自动构建各端安装包并更新发布。若页面缓存显示较早时间，请以本说明和安装包构建号为准。*\n\n'
-            printf '%s\n\n' "全平台独立运行的短剧与流媒体聚合播放器，内置官方标准规范的数据源，支持端侧独立解析与在线播放。无需注册登录，开箱即用。"
-            printf '%s\n\n' "### 📦 最新跨平台安装包直接下载（Build ${latest_build}）"
+            printf '> 🕒 **最近滚动更新**：%s (北京时间) · **Git 提交**：`%s`\n' "$bj_time" "${{ github.sha }}"
+            printf '> 💡 *本项目采用持续集成，每次提交均自动构建各端安装包并更新发布。客户端会按各自平台安装包的构建号精确检测更新。*\n\n'
+            printf '%s\n' "### 📝 最近更新摘要"
+            printf '%s\n' "<!-- THL_CHANGELOG_START -->"
+            printf '%s\n' "$changelog_lines"
+            printf '%s\n\n' "<!-- THL_CHANGELOG_END -->"
+            printf '%s\n\n' "### 📦 最新跨平台安装包直接下载"
+            printf '%s\n' "| 平台 | 构建号 |"
+            printf '%s\n' "| --- | --- |"
+            [ -n "$android_build" ] && printf '| Android | `Build %s` |\n' "$android_build"
+            [ -n "$windows_build" ] && printf '| Windows | `Build %s` |\n' "$windows_build"
+            [ -n "$macos_build" ] && printf '| macOS | `Build %s` |\n' "$macos_build"
+            [ -n "$ios_build" ] && printf '| iOS | `Build %s` |\n' "$ios_build"
+            printf '\n'
             
             # 列出 Android 安装包直链
             printf '%s\n' "#### 📱 Android (手机 / 平板 / 电视盒子)"
@@ -749,8 +776,20 @@ jobs:
 
             # 保持 tvOS 链接说明
             printf '\n%s\n' "#### 📺 Apple tvOS (大屏原生客厅端)"
-            printf -- '- [THLRedLook-1.0.0-tvos-signed.ipa](%s/THLRedLook-1.0.0-tvos-signed.ipa)（已签名 tvOS 原生大屏安装包）\n' "$base_url"
-            printf -- '- [THLRedLook-1.0.0-tvos-unsigned.ipa](%s/THLRedLook-1.0.0-tvos-unsigned.ipa)（tvOS 未签名自签包）\n' "$base_url"
+            tvos_assets=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name | test("tvos.*\\.ipa$")) | .name' 2>/dev/null || true)
+            if [ -n "$tvos_assets" ]; then
+              for tvf in $tvos_assets; do
+                encoded_tvf=$(echo "$tvf" | sed 's/+/%2B/g')
+                if [[ "$tvf" == *unsigned* ]]; then
+                  printf -- '- [%s](%s/%s)（tvOS 未签名自签包）\n' "$tvf" "$base_url" "$encoded_tvf"
+                else
+                  printf -- '- [%s](%s/%s)（已签名 tvOS 原生大屏安装包）\n' "$tvf" "$base_url" "$encoded_tvf"
+                fi
+              done
+            else
+              printf -- '- [THLRedLook-%s-tvos-signed.ipa](%s/THLRedLook-%s-tvos-signed.ipa)（已签名 tvOS 原生大屏安装包）\n' "$base_version" "$base_url" "$base_version"
+              printf -- '- [THLRedLook-%s-tvos-unsigned.ipa](%s/THLRedLook-%s-tvos-unsigned.ipa)（tvOS 未签名自签包）\n' "$base_version" "$base_url" "$base_version"
+            fi
 
             # 保持 HarmonyOS NEXT 链接说明
             printf '\n%s\n' "#### 🔴 HarmonyOS NEXT (华为纯血鸿蒙原生)"

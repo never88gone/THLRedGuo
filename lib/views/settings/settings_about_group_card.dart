@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
@@ -33,14 +35,27 @@ class SettingsAboutGroupCard extends StatelessWidget {
       title: '关于与支持',
       icon: Icons.info_outline_rounded,
       children: [
-        if (AppUpdateService.isSupportedPlatform)
+        if (AppUpdateService.isSupportedPlatform) ...[
           SettingsTile(
             key: const ValueKey('settings-check-update-entry'),
             leading: const Icon(Icons.system_update_rounded),
             title: const Text('检查新版本'),
-            subtitle: const Text('检测官方 GitHub 最新版本及各端安装包'),
-            onTap: () => triggerCheckUpdate(context),
+            subtitle: Text(
+              store.ignoredUpdateKey.isNotEmpty
+                  ? '已忽略 ${store.ignoredUpdateKey} · 点击可重新检查'
+                  : '检测官方 GitHub 最新版本及对应架构安装包',
+            ),
+            onTap: () => triggerCheckUpdate(context, store: store),
           ),
+          SwitchListTile(
+            key: const ValueKey('settings-auto-check-update-switch'),
+            secondary: const Icon(Icons.autorenew_rounded),
+            title: const Text('启动时自动检查更新'),
+            subtitle: const Text('每天最多静默检查一次'),
+            value: store.autoCheckUpdate,
+            onChanged: (value) => unawaited(store.setAutoCheckUpdate(value)),
+          ),
+        ],
         SettingsTile(
           key: const ValueKey('settings-release-notes-entry'),
           leading: const Icon(Icons.history_rounded),
@@ -48,9 +63,7 @@ class SettingsAboutGroupCard extends StatelessWidget {
           subtitle: const Text('版本历程 · 每次版本与功能的更新记录'),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(
-              builder: (_) => const ReleaseNotesPage(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const ReleaseNotesPage()),
           ),
         ),
         SettingsTile(
@@ -60,9 +73,7 @@ class SettingsAboutGroupCard extends StatelessWidget {
           subtitle: const Text('核心功能特性、架构说明与使用技巧'),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(
-              builder: (_) => const AppIntroPage(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const AppIntroPage()),
           ),
         ),
         SettingsTile(
@@ -72,9 +83,7 @@ class SettingsAboutGroupCard extends StatelessWidget {
           subtitle: const Text('官方邮箱 · GitHub 开源 · Telegram 交流'),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(
-              builder: (_) => const ContactPage(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const ContactPage()),
           ),
         ),
         SettingsTile(
@@ -84,9 +93,7 @@ class SettingsAboutGroupCard extends StatelessWidget {
           subtitle: const Text('核心开源库、开源许可证与授权声明'),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(
-              builder: (_) => const ThirdPartyPage(),
-            ),
+            MaterialPageRoute<void>(builder: (_) => const ThirdPartyPage()),
           ),
         ),
         SettingsTile(

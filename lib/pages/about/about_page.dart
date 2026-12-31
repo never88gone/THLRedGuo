@@ -41,7 +41,9 @@ class _AboutPageState extends State<AboutPage> {
       final info = await PackageInfo.fromPlatform();
       if (!mounted) return;
       final version = info.version.isNotEmpty ? info.version : appVersion;
-      final build = info.buildNumber.isNotEmpty ? ' (Build ${info.buildNumber})' : '';
+      final build = info.buildNumber.isNotEmpty
+          ? ' (Build ${info.buildNumber})'
+          : '';
       setState(() {
         _versionDisplay = 'v$version$build';
       });
@@ -76,7 +78,8 @@ class _AboutPageState extends State<AboutPage> {
     }
 
     final now = DateTime.now();
-    if (_lastTapTime != null && now.difference(_lastTapTime!) > const Duration(seconds: 3)) {
+    if (_lastTapTime != null &&
+        now.difference(_lastTapTime!) > const Duration(seconds: 3)) {
       _tapGate.reset();
     }
     _lastTapTime = now;
@@ -131,171 +134,193 @@ class _AboutPageState extends State<AboutPage> {
         final isActivated = widget.store.isZhenguojianActivated;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('关于 $appName'),
-            centerTitle: true,
-          ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            children: [
-              Center(
-                child: Column(
-                  children: [
-                    Container(
-                      width: 88,
-                      height: 88,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.blackSubtle20,
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+          appBar: AppBar(title: const Text('关于 $appName'), centerTitle: true),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 24,
+                ),
+                children: [
+                  Center(
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 88,
+                          height: 88,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.blackSubtle20,
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Image.asset(
-                        'assets/branding/app_icon.png',
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [AppColors.darkSurface, AppColors.hongguoRedDark],
+                          clipBehavior: Clip.antiAlias,
+                          child: Image.asset(
+                            'assets/branding/app_icon.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    AppColors.darkSurface,
+                                    AppColors.hongguoRedDark,
+                                  ],
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.play_circle_filled_rounded,
+                                size: 48,
+                                color: AppColors.white,
+                              ),
                             ),
                           ),
-                          child: const Icon(
-                            Icons.play_circle_filled_rounded,
-                            size: 48,
-                            color: AppColors.white,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          appName,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      appName,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '全平台独立短剧与流媒体聚合',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.textTheme.bodySmall?.color,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-              // 2. 版本号卡片与检查更新
-              Card(
-                elevation: 0,
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: AppColors.darkSurfaceHighest,
-                        child: Icon(
-                          Icons.verified_rounded,
-                          color: isActivated ? AppColors.green : AppColors.hongguoRed,
-                        ),
-                      ),
-                      title: const Text('应用版本'),
-                      subtitle: Text(_versionDisplay),
-                      onTap: _onVersionTapped,
-                    ),
-                    if (AppUpdateService.isSupportedPlatform) ...[
-                      const Divider(height: 1, indent: 56),
-                      ListTile(
-                        key: const ValueKey('about-check-update-tile'),
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.darkSurfaceHighest,
-                          child: Icon(
-                            Icons.system_update_rounded,
-                            color: AppColors.hongguoRed,
+                        const SizedBox(height: 6),
+                        Text(
+                          '全平台独立短剧与流媒体聚合',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.textTheme.bodySmall?.color,
                           ),
                         ),
-                        title: const Text('检查新版本'),
-                        subtitle: const Text('从 GitHub Releases 检测最新版本与更新日志'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => triggerCheckUpdate(context),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  // 2. 版本号卡片与检查更新
+                  Card(
+                    elevation: 0,
+                    color: isDark
+                        ? AppColors.glassSurfaceDarkTop
+                        : AppColors.glassSurfaceLightTop,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: AppColors.darkSurfaceHighest,
+                            child: Icon(
+                              Icons.verified_rounded,
+                              color: isActivated
+                                  ? AppColors.green
+                                  : AppColors.hongguoRed,
+                            ),
+                          ),
+                          title: const Text('应用版本'),
+                          subtitle: Text(_versionDisplay),
+                          onTap: _onVersionTapped,
+                        ),
+                        if (AppUpdateService.isSupportedPlatform) ...[
+                          const Divider(height: 1, indent: 56),
+                          ListTile(
+                            key: const ValueKey('about-check-update-tile'),
+                            leading: const CircleAvatar(
+                              backgroundColor: AppColors.darkSurfaceHighest,
+                              child: Icon(
+                                Icons.system_update_rounded,
+                                color: AppColors.hongguoRed,
+                              ),
+                            ),
+                            title: const Text('检查新版本'),
+                            subtitle: Text(
+                              widget.store.ignoredUpdateKey.isNotEmpty
+                                  ? '已忽略 ${widget.store.ignoredUpdateKey} · 点击可重新检查'
+                                  : '从 GitHub Releases 检测最新版本与更新内容',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => triggerCheckUpdate(
+                              context,
+                              store: widget.store,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
 
-              const SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-              // 3. 免责说明
-              Card(
-                elevation: 0,
-                color: isDark ? AppColors.glassSurfaceDarkTop : AppColors.glassSurfaceLightTop,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                  // 3. 免责说明
+                  Card(
+                    elevation: 0,
+                    color: isDark
+                        ? AppColors.glassSurfaceDarkTop
+                        : AppColors.glassSurfaceLightTop,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.gavel_rounded, size: 20, color: AppColors.warning),
-                          const SizedBox(width: 8),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.gavel_rounded,
+                                size: 20,
+                                color: AppColors.warning,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '免责声明 (Disclaimer)',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
                           Text(
-                            '免责声明 (Disclaimer)',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
+                            '1. 本软件仅供移动端与大屏端跨平台编程技术学习、个人研究及非商业测试使用；\n'
+                            '2. 本软件为纯本地客户端工具，开发者不提供、不存储、不修改任何网络音视频内容，所有媒体数据均来源于网络公开接口；\n'
+                            '3. 媒体内容及相关版权均归原版权方所有，请自觉支持正版内容；\n'
+                            '4. 使用者因个人使用行为产生的一切法律责任及版权纠纷均由使用者自行承担，与软件开发者无关。',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              height: 1.6,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '1. 本软件仅供移动端与大屏端跨平台编程技术学习、个人研究及非商业测试使用；\n'
-                        '2. 本软件为纯本地客户端工具，开发者不提供、不存储、不修改任何网络音视频内容，所有媒体数据均来源于网络公开接口；\n'
-                        '3. 媒体内容及相关版权均归原版权方所有，请自觉支持正版内容；\n'
-                        '4. 使用者因个人使用行为产生的一切法律责任及版权纠纷均由使用者自行承担，与软件开发者无关。',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          height: 1.6,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
 
-              const SizedBox(height: 24),
-              Center(
-                child: Text(
-                  'Copyright © 2026 $appName. All rights reserved.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.6),
-                    fontSize: 11,
+                  const SizedBox(height: 24),
+                  Center(
+                    child: Text(
+                      'Copyright © 2026 $appName. All rights reserved.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.textTheme.bodySmall?.color?.withValues(
+                          alpha: 0.6,
+                        ),
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                ],
               ),
-              const SizedBox(height: 12),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
-  },
-);
-}
+  }
 }

@@ -14,6 +14,8 @@ import 'package:THLRedLook/pages/settings/js_sources_page.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/views/navigation/app_bottom_navigation.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/update/app_update_service.dart';
+import 'package:THLRedLook/views/update/app_update_dialog.dart';
 import 'package:THLRedLook/views/catalog/catalog_filters.dart';
 import 'package:THLRedLook/views/browser/catalog_browser.dart';
 import 'package:THLRedLook/core/catalog/catalog_sort.dart';
@@ -464,6 +466,19 @@ class _HomeScreenState extends State<HomeScreen> {
       _loadCategories();
     } else {
       _loading = false;
+    }
+    if (AppUpdateService.isSupportedPlatform && widget.store.autoCheckUpdate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          triggerCheckUpdate(
+            context,
+            silentIfNoUpdate: true,
+            force: false,
+            store: widget.store,
+          ),
+        );
+      });
     }
   }
 
