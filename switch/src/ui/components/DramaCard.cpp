@@ -159,6 +159,7 @@ void DramaCard::setDrama(const DramaItem& item) {
         if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
             coverImage_->setImageFromFile(url);
             coverImage_->setVisibility(brls::Visibility::VISIBLE);
+            if (posterFallbackTitle_) posterFallbackTitle_->setVisibility(brls::Visibility::GONE);
         } else {
             std::thread([this, url]() {
                 std::string local = ImageCacheService::instance().resolveLocalPath(url);
@@ -173,12 +174,14 @@ void DramaCard::setDrama(const DramaItem& item) {
                             if (tex > 0) {
                                 coverImage_->innerSetImage(tex);
                                 coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                                if (posterFallbackTitle_) posterFallbackTitle_->setVisibility(brls::Visibility::GONE);
                                 return;
                             }
                         }
                     }
                     coverImage_->setImageFromFile(local);
                     coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                    if (posterFallbackTitle_) posterFallbackTitle_->setVisibility(brls::Visibility::GONE);
                 });
             }).detach();
         }
