@@ -107,10 +107,8 @@ abstract final class AppTheme {
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: AppColors.transparent,
-        useIndicator: true,
-        indicatorColor: dark
-            ? AppColors.glassAccentTop
-            : AppColors.glassAccentLightTop,
+        useIndicator: false,
+        indicatorColor: AppColors.transparent,
         selectedIconTheme: IconThemeData(color: accent),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
         selectedLabelTextStyle: TextStyle(

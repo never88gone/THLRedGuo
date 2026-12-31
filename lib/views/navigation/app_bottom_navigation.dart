@@ -48,18 +48,8 @@ class AppBottomNavigation extends StatelessWidget {
                           key: ValueKey('bottom-nav-$index'),
                           onTap: () => onDestinationSelected(index),
                           borderRadius: BorderRadius.circular(24),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            curve: Curves.easeOutCubic,
+                          child: Container(
                             margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(24),
-                              color: index == selectedIndex
-                                  ? (isDark
-                                        ? AppColors.glassAccentTop
-                                        : AppColors.glassAccentLightTop)
-                                  : null,
-                            ),
                             child: Center(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
