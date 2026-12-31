@@ -17,6 +17,8 @@ const TAG = 'EntryAbility';
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  private mainWindow: window.Window | null = null;
+
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'Ability onCreate');
     AppStorage.setOrCreate('isAppForeground', true);
@@ -45,6 +47,7 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
     try {
       const windowClass = windowStage.getMainWindowSync();
+      this.mainWindow = windowClass;
       PrivacyLockService.getInstance().setMainWindow(windowClass);
       AppTheme.setMainWindow(windowClass, this.context);
       AppTheme.apply(LocalStore.getInstance().getPlaybackPreferences().themeMode, true);
@@ -53,6 +56,12 @@ export default class EntryAbility extends UIAbility {
         windowClass.on('windowSizeChange', (size: window.Size) => {
           const prefs = LocalStore.getInstance().getPlaybackPreferences();
           LayoutConfig.syncAppStorageLayout(prefs.displayMode, px2vp(size.width), px2vp(size.height));
+          this.applyWindowDecorVisibility(windowClass);
+        });
+      } catch (_) {}
+      try {
+        windowClass.on('windowStatusChange', () => {
+          this.applyWindowDecorVisibility(windowClass);
         });
       } catch (_) {}
       try {
@@ -63,8 +72,20 @@ export default class EntryAbility extends UIAbility {
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', JSON.stringify(err));
+        return;
+      }
+      if (this.mainWindow) {
+        this.applyWindowDecorVisibility(this.mainWindow);
       }
     });
+  }
+
+  private applyWindowDecorVisibility(windowClass: window.Window): void {
+    try {
+      if (typeof windowClass.setWindowDecorVisible === 'function') {
+        windowClass.setWindowDecorVisible(false);
+      }
+    } catch (_) {}
   }
 
   private syncWindowMetrics(windowClass: window.Window): void {
@@ -81,11 +102,23 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageDestroy');
+    if (this.mainWindow) {
+      try {
+        this.mainWindow.off('windowSizeChange');
+      } catch (_) {}
+      try {
+        this.mainWindow.off('windowStatusChange');
+      } catch (_) {}
+      this.mainWindow = null;
+    }
   }
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'Ability onForeground');
     AppStorage.setOrCreate('isAppForeground', true);
+    if (this.mainWindow) {
+      this.applyWindowDecorVisibility(this.mainWindow);
+    }
   }
 
   onBackground(): void {

@@ -496,12 +496,12 @@ struct PlayerPage {
       window.getLastWindow(ctx).then((win: window.Window) => {
         if (gen !== this.fullscreenGen) return;
         win.setWindowSystemBarEnable(fullscreen ? [] : ['status', 'navigation']).catch(() => {});
+        try {
+          if (typeof win.setWindowDecorVisible === 'function') {
+            win.setWindowDecorVisible(false);
+          }
+        } catch (_) {}
         if (LayoutConfig.isTabletOrDesktopDevice(this.windowWidthVp)) {
-          try {
-            if (typeof win.setWindowDecorVisible === 'function') {
-              win.setWindowDecorVisible(!fullscreen);
-            }
-          } catch (_) {}
           try {
             if (typeof win.setTitleAndDockHoverShown === 'function') {
               win.setTitleAndDockHoverShown(!fullscreen, !fullscreen);
