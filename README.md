@@ -99,6 +99,16 @@
 | :---: | :---: |
 | <img src="assets/screenshots/carplay_offline.png" width="380" alt="CarPlay离线与收藏卡片" /> | <img src="assets/screenshots/carplay_player.png" width="380" alt="CarPlay车载音频播控页" /> |
 
+### 掌机端 (Nintendo Switch)
+
+| Switch 首页发现与分类 | Switch 播放器与多季选集 |
+| :---: | :---: |
+| <img src="assets/screenshots/switch_home.png" width="380" alt="Switch首页发现" /> | <img src="assets/screenshots/switch_player.png" width="380" alt="Switch播放器" /> |
+
+| Switch 热播排行榜 | Switch 系统设置与同步 |
+| :---: | :---: |
+| <img src="assets/screenshots/switch_rankings.png" width="380" alt="Switch排行榜" /> | <img src="assets/screenshots/switch_settings.png" width="380" alt="Switch设置" /> |
+
 ---
 
 ## 核心能力
