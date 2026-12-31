@@ -405,6 +405,7 @@ class DualPlayerPool extends ChangeNotifier {
   int _standbyTicket = 0;
   int _transitionSeq = 0;
   Future<void>? _standbyPrepareFuture;
+  final Set<VoidCallback> _waitAbortCallbacks = <VoidCallback>{};
   final Set<PlayerSlot> _retiringSlots = <PlayerSlot>{};
   final List<Future<void>> _pendingDisposals = <Future<void>>[];
 
@@ -902,45 +903,77 @@ class DualPlayerPool extends ChangeNotifier {
     }
   }
 
+  void _abortPendingWaits() {
+    for (final cancel in _waitAbortCallbacks.toList()) {
+      cancel();
+    }
+    _waitAbortCallbacks.clear();
+  }
+
+  void cancelPending() {
+    _standbyTicket++;
+    _standbyPrepareFuture = null;
+    _abortPendingWaits();
+    clearStandby();
+  }
+
   Future<void> _waitSlotFrameReady(
     PlayerSlot slot, {
     required bool fast,
   }) async {
-    final player = slot.player;
-    if (player is LunaExoPlayer) {
-      try {
-        await player.waitForVideoFrame().timeout(
-          Duration(milliseconds: fast ? 360 : 520),
-        );
-      } catch (_) {}
-      return;
-    }
-    final video = slot.video;
-    if (video == null) return;
-    final ready = Completer<void>();
-    StreamSubscription<VideoParams>? paramSub;
-    void check() {
-      if (ready.isCompleted) return;
-      final hasDims =
-          (player.state.width ?? 0) > 0 &&
-          player.state.duration > Duration.zero;
-      if (hasDims) ready.complete();
+    if (_disposed || slot.disposed) return;
+    final abort = Completer<void>();
+    void triggerAbort() {
+      if (!abort.isCompleted) abort.complete();
     }
 
+    _waitAbortCallbacks.add(triggerAbort);
     try {
-      paramSub = player.stream.videoParams.listen((_) => check());
-    } catch (_) {}
-    check();
-    await ready.future.timeout(
-      Duration(milliseconds: fast ? 260 : 500),
-      onTimeout: () {},
-    );
-    await paramSub?.cancel();
-    try {
-      await video.waitUntilFirstFrameRendered.timeout(
-        Duration(milliseconds: fast ? 220 : 350),
-      );
-    } catch (_) {}
+      final player = slot.player;
+      if (player is LunaExoPlayer) {
+        try {
+          await Future.any<void>([
+            player.waitForVideoFrame(),
+            abort.future,
+          ]).timeout(Duration(milliseconds: fast ? 360 : 520));
+        } catch (_) {}
+        return;
+      }
+      final video = slot.video;
+      if (video == null) return;
+      final ready = Completer<void>();
+      StreamSubscription<VideoParams>? paramSub;
+      void check() {
+        if (ready.isCompleted) return;
+        if (_disposed || slot.disposed) {
+          ready.complete();
+          return;
+        }
+        final hasDims =
+            (player.state.width ?? 0) > 0 &&
+            player.state.duration > Duration.zero;
+        if (hasDims) ready.complete();
+      }
+
+      try {
+        paramSub = player.stream.videoParams.listen((_) => check());
+      } catch (_) {}
+      check();
+      await Future.any<void>([
+        ready.future,
+        abort.future,
+      ]).timeout(Duration(milliseconds: fast ? 260 : 500), onTimeout: () {});
+      await paramSub?.cancel();
+      if (_disposed || slot.disposed) return;
+      try {
+        await Future.any<void>([
+          video.waitUntilFirstFrameRendered,
+          abort.future,
+        ]).timeout(Duration(milliseconds: fast ? 220 : 350));
+      } catch (_) {}
+    } finally {
+      _waitAbortCallbacks.remove(triggerAbort);
+    }
   }
 
   void _retireSlot(PlayerSlot slot, {required bool releaseOwnedSession}) {
@@ -1045,6 +1078,7 @@ class DualPlayerPool extends ChangeNotifier {
     _disposed = true;
     _standbyTicket++;
     _standbyPrepareFuture = null;
+    _abortPendingWaits();
     _transitionSafetyTimer?.cancel();
     _transitionSafetyTimer = null;
     _transition = null;

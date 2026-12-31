@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <iostream>
@@ -37,12 +38,27 @@ struct Surface {
 };
 
 struct Output {
+  struct RetirementState {
+    std::mutex mutex;
+    std::condition_variable cv;
+    size_t pending = 0;
+    size_t active_callbacks = 0;
+    bool owner_alive = true;
+    std::unordered_map<int64_t, std::unique_ptr<flutter::TextureVariant>>
+        retired_variants;
+    std::unordered_map<int64_t,
+                       std::unique_ptr<FlutterDesktopGpuSurfaceDescriptor>>
+        retired_textures;
+    std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopPixelBuffer>>
+        retired_pixel_buffers;
+  };
   std::mutex textures_mutex_;
   std::atomic<bool> destroyed_{false};
   std::atomic<int64_t> texture_id_{0};
   std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopGpuSurfaceDescriptor>> textures_;
   std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopPixelBuffer>> pixel_buffer_textures_;
   std::unique_ptr<Surface> surface_manager_ = std::make_unique<Surface>();
+  std::shared_ptr<RetirementState> retirement_state_ = std::make_shared<RetirementState>();
   std::shared_ptr<std::atomic<int64_t>> published;
 
   std::unique_ptr<flutter::TextureVariant> Gpu() {
@@ -107,6 +123,37 @@ int main(int argc, char**) {
   pixel.pixel_buffer_textures_[1] = std::make_unique<FlutterDesktopPixelBuffer>();
   pixel.destroyed_ = true;
   if (pixelRead(1, 1) != nullptr) return 14;
-  std::cout << "14 native texture publication, resize, retirement and destruction checks passed" << std::endl;
+  {
+    auto owned = std::make_unique<Output>();
+    auto postOwnerGpu = owned->Gpu();
+    auto& readAfterOwnerGone =
+        std::get<flutter::GpuSurfaceTexture>(postOwnerGpu->value).callback;
+    owned->texture_id_ = 1;
+    owned->published->store(1);
+    owned->textures_[1] = std::make_unique<FlutterDesktopGpuSurfaceDescriptor>();
+    {
+      std::lock_guard<std::mutex> lock(owned->retirement_state_->mutex);
+      owned->retirement_state_->owner_alive = false;
+    }
+    owned.reset();
+    if (readAfterOwnerGone(1, 1) != nullptr) return 15;
+  }
+  {
+    auto owned = std::make_unique<Output>();
+    auto postOwnerPixel = owned->Pixel();
+    auto& readAfterOwnerGone =
+        std::get<flutter::PixelBufferTexture>(postOwnerPixel->value).callback;
+    owned->texture_id_ = 1;
+    owned->published->store(1);
+    owned->pixel_buffer_textures_[1] =
+        std::make_unique<FlutterDesktopPixelBuffer>();
+    {
+      std::lock_guard<std::mutex> lock(owned->retirement_state_->mutex);
+      owned->retirement_state_->owner_alive = false;
+    }
+    owned.reset();
+    if (readAfterOwnerGone(1, 1) != nullptr) return 16;
+  }
+  std::cout << "16 native texture publication, resize, retirement and destruction checks passed" << std::endl;
   return 0;
 }

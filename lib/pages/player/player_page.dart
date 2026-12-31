@@ -179,6 +179,8 @@ class PlayerScreenState extends State<PlayerScreen>
   bool? _systemFullscreen;
   Orientation? _lastOrientation;
   bool _closed = false;
+  bool _exiting = false;
+  final Set<VoidCallback> _waitAbortCallbacks = <VoidCallback>{};
   bool _feedActive = true;
   bool _globalServicesBound = false;
   bool _acceptErrors = false;
@@ -2413,81 +2415,95 @@ class PlayerScreenState extends State<PlayerScreen>
       }
       return;
     }
-    final raw = _rawPlayer;
-    final video = _video;
-    if (raw is LunaExoPlayer) {
-      try {
-        await raw.waitForVideoFrame().timeout(
-          const Duration(milliseconds: 420),
-        );
-      } catch (_) {}
-      if (startPlaybackAfterReady &&
-          !_closed &&
-          mounted &&
-          ticket == _generation) {
-        await _player.play();
-      }
-      return;
-    } else if (video != null) {
-      final ready = Completer<void>();
-      late final StreamSubscription<bool> bufSub;
-      late final StreamSubscription<VideoParams> paramSub;
-      void check() {
-        if (ready.isCompleted) return;
-        final hasDimensions =
-            (_player.state.width ?? 0) > 0 &&
-            _player.state.duration > Duration.zero;
-        if (hasDimensions && (fastSwitch || !_player.state.buffering)) {
-          ready.complete();
+    final abort = Completer<void>();
+    void triggerAbort() {
+      if (!abort.isCompleted) abort.complete();
+    }
+
+    _waitAbortCallbacks.add(triggerAbort);
+    try {
+      final raw = _rawPlayer;
+      final video = _video;
+      if (raw is LunaExoPlayer) {
+        try {
+          await Future.any<void>([
+            raw.waitForVideoFrame(),
+            abort.future,
+          ]).timeout(const Duration(milliseconds: 420));
+        } catch (_) {}
+        if (startPlaybackAfterReady &&
+            !_closed &&
+            mounted &&
+            ticket == _generation) {
+          await _player.play();
         }
-      }
-
-      bufSub = _player.stream.buffering.listen((_) => check());
-      paramSub = _player.stream.videoParams.listen((_) => check());
-      check();
-      await ready.future.timeout(
-        Duration(milliseconds: fastSwitch ? 280 : 700),
-        onTimeout: () {},
-      );
-      await bufSub.cancel();
-      await paramSub.cancel();
-
-      if (startPlaybackAfterReady &&
-          !_closed &&
-          mounted &&
-          ticket == _generation) {
-        final initialPos = _player.state.position;
-        final advanced = Completer<void>();
-        late final StreamSubscription<Duration> posSub;
-        posSub = _player.stream.position.listen((pos) {
-          if (!advanced.isCompleted && pos != initialPos) {
-            advanced.complete();
+        return;
+      } else if (video != null) {
+        final ready = Completer<void>();
+        late final StreamSubscription<bool> bufSub;
+        late final StreamSubscription<VideoParams> paramSub;
+        void check() {
+          if (ready.isCompleted) return;
+          if (_closed || !mounted || ticket != _generation) {
+            ready.complete();
+            return;
           }
-        });
-        await _player.play();
-        await advanced.future.timeout(
-          Duration(milliseconds: fastSwitch ? 150 : 350),
+          final hasDimensions =
+              (_player.state.width ?? 0) > 0 &&
+              _player.state.duration > Duration.zero;
+          if (hasDimensions && (fastSwitch || !_player.state.buffering)) {
+            ready.complete();
+          }
+        }
+
+        bufSub = _player.stream.buffering.listen((_) => check());
+        paramSub = _player.stream.videoParams.listen((_) => check());
+        check();
+        await Future.any<void>([ready.future, abort.future]).timeout(
+          Duration(milliseconds: fastSwitch ? 280 : 700),
           onTimeout: () {},
         );
-        await posSub.cancel();
-      } else {
-        try {
-          await video.waitUntilFirstFrameRendered.timeout(
-            const Duration(milliseconds: 300),
+        await bufSub.cancel();
+        await paramSub.cancel();
+        if (_closed || !mounted || ticket != _generation) return;
+
+        if (startPlaybackAfterReady) {
+          final initialPos = _player.state.position;
+          final advanced = Completer<void>();
+          late final StreamSubscription<Duration> posSub;
+          posSub = _player.stream.position.listen((pos) {
+            if (!advanced.isCompleted && pos != initialPos) {
+              advanced.complete();
+            }
+          });
+          await _player.play();
+          await Future.any<void>([advanced.future, abort.future]).timeout(
+            Duration(milliseconds: fastSwitch ? 150 : 350),
+            onTimeout: () {},
           );
-        } catch (_) {}
+          await posSub.cancel();
+        } else {
+          try {
+            await Future.any<void>([
+              video.waitUntilFirstFrameRendered,
+              abort.future,
+            ]).timeout(const Duration(milliseconds: 300));
+          } catch (_) {}
+        }
       }
-    }
-    if (!_closed && mounted && ticket == _generation) {
-      final frame = Completer<void>();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!frame.isCompleted) frame.complete();
-      });
-      WidgetsBinding.instance.scheduleFrame();
-      await frame.future.timeout(
-        const Duration(milliseconds: 100),
-        onTimeout: () {},
-      );
+      if (!_closed && mounted && ticket == _generation) {
+        final frame = Completer<void>();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!frame.isCompleted) frame.complete();
+        });
+        WidgetsBinding.instance.scheduleFrame();
+        await Future.any<void>([
+          frame.future,
+          abort.future,
+        ]).timeout(const Duration(milliseconds: 100), onTimeout: () {});
+      }
+    } finally {
+      _waitAbortCallbacks.remove(triggerAbort);
     }
   }
 
@@ -2933,6 +2949,10 @@ class PlayerScreenState extends State<PlayerScreen>
         );
       }
       final plan = prepared;
+      if (_closed || ticket != _generation) {
+        await widget.repository.release(plan.session);
+        return;
+      }
       failureStage = 'open';
       await _serialize(() async {
         if (_closed || ticket != _generation) {
@@ -2975,6 +2995,9 @@ class PlayerScreenState extends State<PlayerScreen>
             rawActive is! LunaExoPlayer;
         if (!switchedViaDualSlot) {
           await _configureNativePlayer(rawActive, plan);
+          if (_closed || ticket != _generation) {
+            return;
+          }
           await _player.open(
             Media(
               plan.url,
@@ -3782,15 +3805,58 @@ class PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  void _beginRouteExit() {
+    if (_exiting) return;
+    _exiting = true;
+    _closed = true;
+    _generation++;
+    for (final cancel in _waitAbortCallbacks.toList()) {
+      cancel();
+    }
+    _waitAbortCallbacks.clear();
+    _saveTimer?.cancel();
+    _saveWarningTimer?.cancel();
+    _healthTimer?.cancel();
+    _errorTimer?.cancel();
+    _diagnosticsTimer?.cancel();
+    _volumeSaveTimer?.cancel();
+    _switchingHintTimer?.cancel();
+    _snapshotFadeTimer?.cancel();
+    _autoPipTimer?.cancel();
+    _preloader.removeListener(_syncPrewarmedPlayer);
+    _preloader.clear();
+    _dualPool.cancelPending();
+    final retainStream =
+        Platform.isIOS &&
+        _pictureInPictureVisible &&
+        _plan != null &&
+        _encryptedPlayback.isStreamPlan(_plan!);
+    if (!retainStream) {
+      unawaited(_loader.close().catchError((Object _) {}));
+      unawaited(_encryptedPlayback.cancel().catchError((Object _) {}));
+      final raw = _rawPlayer;
+      if (raw is LunaExoPlayer) {
+        raw.prepareForDispose();
+      } else {
+        unawaited(_player.setVolume(0).catchError((Object _) {}));
+        unawaited(_player.pause().catchError((Object _) {}));
+      }
+    }
+  }
+
   void _back() {
     if (_desktopFullscreen && !_television) {
       unawaited(_toggleDesktopFullscreen());
     } else if (_showFullscreen && !_television) {
       _rotate();
-    } else if (_television) {
-      Navigator.of(context).pop();
     } else {
-      Navigator.of(context).maybePop();
+      if (_exiting) return;
+      _beginRouteExit();
+      if (_television) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).maybePop();
+      }
     }
   }
 
@@ -3816,7 +3882,7 @@ class PlayerScreenState extends State<PlayerScreen>
       PipManager.instance.retainPlaybackResource(_encryptedPlayback.close);
     }
     final wasGlobalBound = _globalServicesBound;
-    _closed = true;
+    _beginRouteExit();
     _unbindGlobalServices(stopBackgroundAudio: wasGlobalBound);
     _syncNativePictureInPictureConfig(force: true);
     final activeRaw = _rawPlayer;
@@ -3828,20 +3894,12 @@ class PlayerScreenState extends State<PlayerScreen>
     widget.handoff?.fail('接收端已退出播放');
     widget.store.removeListener(_accessChanged);
     _danmaku.dispose();
-    _preloader.removeListener(_syncPrewarmedPlayer);
     _preloader.dispose();
-    _generation++;
     WidgetsBinding.instance.removeObserver(this);
     if (_isDesktopWindowHost && !widget.feed) {
       windowManager.removeListener(this);
     }
-    _saveTimer?.cancel();
-    _saveWarningTimer?.cancel();
-    _healthTimer?.cancel();
-    _errorTimer?.cancel();
     _pipCoordinator.dispose();
-    _diagnosticsTimer?.cancel();
-    _volumeSaveTimer?.cancel();
     if (shouldPersistVolume) {
       final latestVolume = _player.state.volume;
       final pref = widget.store.playbackPreferences;
@@ -3853,9 +3911,6 @@ class PlayerScreenState extends State<PlayerScreen>
         );
       }
     }
-    _switchingHintTimer?.cancel();
-    _snapshotFadeTimer?.cancel();
-    _autoPipTimer?.cancel();
     _transitionSnapshot?.dispose();
     _transitionSnapshot = null;
     _interactions.dispose();
@@ -3872,8 +3927,10 @@ class PlayerScreenState extends State<PlayerScreen>
     }
     final closing = _operations.catchError((Object _) {}).then((_) async {
       await _interactions.pendingRates.catchError((Object _) {});
-      await enhancementClosed.catchError((Object _) {});
-      await _dualPool.disposeAll();
+      await Future.wait([
+        enhancementClosed.catchError((Object _) {}),
+        _dualPool.disposeAll(),
+      ]);
       if (!retainStream) await _encryptedPlayback.close();
     });
     unawaited(
@@ -3938,8 +3995,11 @@ class PlayerScreenState extends State<PlayerScreen>
     return PopScope(
       canPop: !_television && (pictureInPicture || !fullscreen),
       onPopInvokedWithResult: (didPop, result) {
-        if (didPop && widget.store.usesAccountLibrary(_detail.drama.id)) {
-          unawaited(_saveProgress(flush: true));
+        if (didPop) {
+          _beginRouteExit();
+          if (widget.store.usesAccountLibrary(_detail.drama.id)) {
+            unawaited(_saveProgress(flush: true));
+          }
         }
         if (!didPop && fullscreen && !_television && !pictureInPicture) {
           _rotate();
@@ -3987,6 +4047,11 @@ class PlayerScreenState extends State<PlayerScreen>
             appBar: pictureInPicture || immersive || _mobile
                 ? null
                 : AppBar(
+                    leading:
+                        (ModalRoute.of(context)?.impliesAppBarDismissal ??
+                            false)
+                        ? BackButton(onPressed: _back)
+                        : null,
                     title: Text(
                       title,
                       maxLines: 1,
