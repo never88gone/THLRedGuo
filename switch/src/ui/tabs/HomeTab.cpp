@@ -140,7 +140,7 @@ void HomeTab::selectCategory(const std::string& typeId) {
             loading_ = false;
             hasMore_ = result.second;
             appendDramaCards(result.first, true);
-            statusLabel_->setText(result.first.empty() ? "暂无内容" : (hasMore_ ? "下拉或点击加载更多" : "已加载全部"));
+            statusLabel_->setText(result.first.empty() ? "暂无内容" : "");
             moreBtn_->setVisibility(!result.first.empty() && hasMore_ ? brls::Visibility::VISIBLE : brls::Visibility::GONE);
         });
     }).detach();

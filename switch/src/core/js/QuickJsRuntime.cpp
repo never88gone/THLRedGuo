@@ -254,7 +254,8 @@ void QuickJsRuntime::destroyContextLocked() {
 
 void QuickJsRuntime::applySigningConfigLocked() {
 #ifdef THL_HAVE_QUICKJS
-    if (!ctx_) return;
+    if (!ctx_ || !rt_) return;
+    JS_UpdateStackTop(static_cast<JSRuntime*>(rt_));
     auto* ctx = static_cast<JSContext*>(ctx_);
     JSValue global = JS_GetGlobalObject(ctx);
     JSValue setter = JS_GetPropertyStr(ctx, global, "__thlBridgeSetSigningConfig");
@@ -298,7 +299,8 @@ bool QuickJsRuntime::loadSource(const JsSourceMeta& source) {
     auto* rt = JS_NewRuntime();
     if (!rt) return false;
     JS_SetMemoryLimit(rt, 64 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 2 * 1024 * 1024);
+    JS_SetMaxStackSize(rt, 256 * 1024);
+    JS_UpdateStackTop(rt);
     auto* ctx = JS_NewContext(rt);
     if (!ctx) {
         JS_FreeRuntime(rt);
@@ -371,7 +373,8 @@ void QuickJsRuntime::setAccountCookie(bool active, const std::string& cookieHead
     pendingCookieActive_ = active;
     pendingCookie_ = active ? cookieHeader : "";
 #ifdef THL_HAVE_QUICKJS
-    if (!ctx_) return;
+    if (!ctx_ || !rt_) return;
+    JS_UpdateStackTop(static_cast<JSRuntime*>(rt_));
     auto* ctx = static_cast<JSContext*>(ctx_);
     JSValue g = JS_GetGlobalObject(ctx);
     JSValue fn = JS_GetPropertyStr(ctx, g, "__thlBridgeSetAccountCookie");
@@ -392,6 +395,7 @@ std::string QuickJsRuntime::callBridgeLocked(const std::string& action, const st
     if (!ctx_ || !rt_) return R"({"__error":"NOT_READY"})";
     auto* ctx = static_cast<JSContext*>(ctx_);
     auto* rt = static_cast<JSRuntime*>(rt_);
+    JS_UpdateStackTop(rt);
     JSValue global = JS_GetGlobalObject(ctx);
     JSValue fn = JS_GetPropertyStr(ctx, global, "__thlBridgeCall");
     if (!JS_IsFunction(ctx, fn)) {

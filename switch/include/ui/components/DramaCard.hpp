@@ -22,6 +22,7 @@ private:
     std::function<void(const DramaItem&)> onSelect_;
     brls::Box* posterBox_ = nullptr;
     brls::Image* coverImage_ = nullptr;
+    brls::Label* posterFallbackTitle_ = nullptr;
     brls::Label* epBadgeLabel_ = nullptr;
     brls::Box* epBadgeBox_ = nullptr;
     brls::Box* typeBadgeBox_ = nullptr;

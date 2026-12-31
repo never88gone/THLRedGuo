@@ -1,5 +1,6 @@
 #include "core/image/ImageCacheService.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -38,6 +39,10 @@ std::string ImageCacheService::resolveLocalPath(const std::string& coverUrl) {
 
 std::vector<uint8_t> ImageCacheService::fetchBytes(const std::string& coverUrl) {
     if (coverUrl.empty()) return {};
+    const char* disableEnv = std::getenv("THL_DISABLE_REMOTE_IMAGES");
+    if (disableEnv && disableEnv[0] == '1') {
+        return {};
+    }
     if (QuickJsRuntime::instance().hasCoverFeature()) {
         std::string resJson = QuickJsRuntime::instance().resolveCoverJson(coverUrl);
         json j = json::parse(resJson, nullptr, false);

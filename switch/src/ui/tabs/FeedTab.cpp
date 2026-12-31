@@ -59,12 +59,12 @@ void FeedTab::loadFeed(bool reset) {
         auto items = CoreEngine::instance().getFeedDramas(pg, sess);
         brls::sync([this, items, reset]() {
             if (reset) listBox_->clearViews();
-            const int cols = 5;
+            const int cols = 6;
             brls::Box* row = nullptr;
             for (size_t i = 0; i < items.size(); ++i) {
                 if (i % cols == 0) {
                     row = new brls::Box(brls::Axis::ROW);
-                    row->setMarginBottom(14);
+                    row->setMarginBottom(16);
                     listBox_->addView(row);
                 }
                 auto* card = new DramaCard(items[i], [](const DramaItem& d) {
@@ -73,7 +73,7 @@ void FeedTab::loadFeed(bool reset) {
                 card->setMarginRight(12);
                 row->addView(card);
             }
-            statusLabel_->setText(items.empty() ? "暂无推荐内容" : "点击卡片进入详情或播放");
+            statusLabel_->setText(items.empty() ? "暂无推荐内容" : "");
         });
     }).detach();
 }

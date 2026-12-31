@@ -1,5 +1,8 @@
 #include "ui/activities/MainActivity.hpp"
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "app/AppTheme.hpp"
 #include "core/engine/CoreEngine.hpp"
 #include "ui/activities/DownloadsActivity.hpp"
@@ -207,7 +210,9 @@ brls::View* MainActivity::createContentView() {
         return true;
     }, true);
 
-    switchTab(0);
+    const char* initTabEnv = std::getenv("THL_INITIAL_TAB");
+    int startTab = initTabEnv ? std::max(0, std::min(6, std::atoi(initTabEnv))) : 0;
+    switchTab(startTab);
     return root;
 }
 

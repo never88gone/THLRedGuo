@@ -46,10 +46,29 @@ DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)
     posterBox_->setClipsToBounds(true);
     posterBox_->setBackgroundColor(fallbackPosterColor(item.id.empty() ? item.title : item.id));
 
+    auto* posterOverlay = new brls::Box(brls::Axis::COLUMN);
+    posterOverlay->setPositionType(brls::PositionType::ABSOLUTE);
+    posterOverlay->setPositionTop(0);
+    posterOverlay->setPositionBottom(0);
+    posterOverlay->setPositionLeft(0);
+    posterOverlay->setPositionRight(0);
+    posterOverlay->setPadding(12);
+    posterOverlay->setJustifyContent(brls::JustifyContent::CENTER);
+    posterOverlay->setAlignItems(brls::AlignItems::CENTER);
+
+    posterFallbackTitle_ = new brls::Label();
+    posterFallbackTitle_->setText(item.title);
+    posterFallbackTitle_->setFontSize(14);
+    posterFallbackTitle_->setHorizontalAlign(brls::HorizontalAlign::CENTER);
+    posterFallbackTitle_->setTextColor(nvgRGBA(255, 255, 255, 210));
+    posterOverlay->addView(posterFallbackTitle_);
+    posterBox_->addView(posterOverlay);
+
     coverImage_ = new brls::Image();
     coverImage_->setWidth(182);
     coverImage_->setHeight(242);
     coverImage_->setScalingType(brls::ImageScalingType::FILL);
+    coverImage_->setVisibility(brls::Visibility::GONE);
     posterBox_->addView(coverImage_);
 
     typeBadgeBox_ = new brls::Box(brls::Axis::ROW);
@@ -107,6 +126,7 @@ DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)
 void DramaCard::setDrama(const DramaItem& item) {
     item_ = item;
     posterBox_->setBackgroundColor(fallbackPosterColor(item.id.empty() ? item.title : item.id));
+    if (posterFallbackTitle_) posterFallbackTitle_->setText(item.title);
     titleLabel_->setText(item.title);
 
     std::string epText = item.remarks;
@@ -138,12 +158,16 @@ void DramaCard::setDrama(const DramaItem& item) {
         std::string url = item.coverUrl;
         if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
             coverImage_->setImageFromFile(url);
+            coverImage_->setVisibility(brls::Visibility::VISIBLE);
         } else {
             std::thread([this, url]() {
                 std::string local = ImageCacheService::instance().resolveLocalPath(url);
                 if (!local.empty()) {
                     brls::sync([this, local]() {
-                        if (coverImage_) coverImage_->setImageFromFile(local);
+                        if (coverImage_) {
+                            coverImage_->setImageFromFile(local);
+                            coverImage_->setVisibility(brls::Visibility::VISIBLE);
+                        }
                     });
                 }
             }).detach();

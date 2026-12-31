@@ -13,9 +13,12 @@ RankingsTab::RankingsTab() : brls::Box(brls::Axis::COLUMN) {
     setGrow(1.0f);
     setPadding(16);
 
+    auto* boardScroll = new brls::HScrollingFrame();
+    boardScroll->setHeight(52);
     boardBar_ = new brls::Box(brls::Axis::ROW);
-    boardBar_->setHeight(48);
-    addView(boardBar_);
+    boardBar_->setAlignItems(brls::AlignItems::CENTER);
+    boardScroll->setContentView(boardBar_);
+    addView(boardScroll);
 
     auto* scroll = new brls::ScrollingFrame();
     scroll->setGrow(1.0f);
