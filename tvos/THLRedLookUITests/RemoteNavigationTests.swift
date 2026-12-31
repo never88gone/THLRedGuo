@@ -5863,4 +5863,75 @@ extension RemoteNavigationTests {
         XCTAssertTrue(app.buttons["search.result.0"].exists)
     }
 
+    func testRankingSwitchClearsItemsAndShowsGenericTanghuluLoading() throws {
+        continueAfterFailure = false
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launchArguments = ["-testPage", "rankings"]
+        app.launch()
+        defer { app.terminate() }
+
+        func attachScreenshot(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        wait("ranking navigation focused", seconds: 45) {
+            self.app.buttons["nav.rankings"].hasFocus || self.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'ranking.board.'")).firstMatch.exists
+        }
+        if app.buttons["nav.rankings"].hasFocus {
+            press(.right)
+        }
+
+        let firstBoardPredicate = NSPredicate(format: "identifier BEGINSWITH 'ranking.board.'")
+        let boards = app.buttons.matching(firstBoardPredicate)
+        wait("ranking boards loaded", seconds: 45) { boards.count >= 2 }
+
+        wait("first board items loaded", seconds: 45) { self.app.buttons["ranking.result.0"].exists }
+        let firstBoardCardLabel = app.buttons["ranking.result.0"].label
+        attachScreenshot("rankings_before_switch")
+
+        var focusedBoardCount = 0
+        for _ in 0..<10 {
+            if self.yaoSnapshots().contains(where: { $0.hasFocus && $0.identifier.hasPrefix("ranking.board.") }) {
+                focusedBoardCount = 1
+                break
+            }
+            press(.up)
+        }
+        XCTAssertEqual(focusedBoardCount, 1)
+
+        let beforeBoardId = self.yaoSnapshots().first { $0.hasFocus && $0.identifier.hasPrefix("ranking.board.") }?.identifier
+        press(.right)
+        press(.select)
+
+        let loadingElement = app.descendants(matching: .any)["ranking.loading"]
+        var sawLoading = false
+        let loadingDeadline = Date().addingTimeInterval(3.0)
+        while Date() < loadingDeadline {
+            if loadingElement.exists {
+                sawLoading = true
+                XCTAssertFalse(app.buttons["ranking.result.0"].exists)
+                attachScreenshot("rankings_switching_loading")
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(sawLoading, "切换榜单后加载期间应先清空结果并显示通用 loading")
+
+        let afterBoardId = self.yaoSnapshots().first { $0.hasFocus && $0.identifier.hasPrefix("ranking.board.") }?.identifier
+        XCTAssertNotEqual(beforeBoardId, afterBoardId)
+
+        wait("second board items loaded", seconds: 45) {
+            self.app.buttons["ranking.result.0"].exists && !loadingElement.exists
+        }
+        let secondBoardCardLabel = app.buttons["ranking.result.0"].label
+        attachScreenshot("rankings_after_switch")
+
+        press(.down)
+        wait("second board first card focused", seconds: 10) { self.app.buttons["ranking.result.0"].hasFocus }
+        print("THL_RANKING_SWITCH_VERIFIED sawLoading=\(sawLoading) first=\(firstBoardCardLabel) second=\(secondBoardCardLabel)")
+    }
+
 }
