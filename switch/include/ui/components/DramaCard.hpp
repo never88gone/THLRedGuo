@@ -23,6 +23,7 @@ private:
     brls::Image* coverImage_ = nullptr;
     brls::Label* titleLabel_ = nullptr;
     brls::Label* metaLabel_ = nullptr;
+    brls::Box* badgeBox_ = nullptr;
     brls::Label* badgeLabel_ = nullptr;
 };
 #else

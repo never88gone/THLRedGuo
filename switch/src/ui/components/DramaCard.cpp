@@ -31,16 +31,19 @@ DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)
     coverImage_->setScalingType(brls::ImageScalingType::FILL);
     posterBox->addView(coverImage_);
 
+    badgeBox_ = new brls::Box(brls::Axis::ROW);
+    badgeBox_->setBackgroundColor(nvgRGBA(pal.accentRed.r, pal.accentRed.g, pal.accentRed.b, 225));
+    badgeBox_->setCornerRadius(6);
+    badgeBox_->setPadding(2, 6, 2, 6);
+    badgeBox_->setPositionType(brls::PositionType::ABSOLUTE);
+    badgeBox_->setPositionTop(6);
+    badgeBox_->setPositionRight(6);
+
     badgeLabel_ = new brls::Label();
     badgeLabel_->setFontSize(11);
     badgeLabel_->setTextColor(nvgRGBA(255, 255, 255, 255));
-    badgeLabel_->setBackgroundColor(nvgRGBA(pal.accentRed.r, pal.accentRed.g, pal.accentRed.b, 225));
-    badgeLabel_->setCornerRadius(6);
-    badgeLabel_->setPadding(2, 6, 2, 6);
-    badgeLabel_->setPositionType(brls::PositionType::ABSOLUTE);
-    badgeLabel_->setPositionTop(6);
-    badgeLabel_->setPositionRight(6);
-    posterBox->addView(badgeLabel_);
+    badgeBox_->addView(badgeLabel_);
+    posterBox->addView(badgeBox_);
 
     addView(posterBox);
 
@@ -77,9 +80,9 @@ void DramaCard::setDrama(const DramaItem& item) {
     std::string badge = item.contentTypeLabel();
     if (!badge.empty()) {
         badgeLabel_->setText(badge);
-        badgeLabel_->setVisibility(brls::Visibility::VISIBLE);
+        badgeBox_->setVisibility(brls::Visibility::VISIBLE);
     } else {
-        badgeLabel_->setVisibility(brls::Visibility::GONE);
+        badgeBox_->setVisibility(brls::Visibility::GONE);
     }
 
     if (!item.coverUrl.empty()) {

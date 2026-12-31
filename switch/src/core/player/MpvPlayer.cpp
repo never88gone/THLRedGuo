@@ -201,13 +201,13 @@ void MpvPlayer::pollEvents() {
         } else if (ev->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             auto* prop = static_cast<mpv_event_property*>(ev->data);
             if (!prop || !prop->data) continue;
-            if (prop->reply_userdata == 1 && prop->format == MPV_FORMAT_DOUBLE) {
+            if (ev->reply_userdata == 1 && prop->format == MPV_FORMAT_DOUBLE) {
                 positionMs_ = static_cast<int64_t>(*static_cast<double*>(prop->data) * 1000.0);
-            } else if (prop->reply_userdata == 2 && prop->format == MPV_FORMAT_DOUBLE) {
+            } else if (ev->reply_userdata == 2 && prop->format == MPV_FORMAT_DOUBLE) {
                 durationMs_ = static_cast<int64_t>(*static_cast<double*>(prop->data) * 1000.0);
-            } else if (prop->reply_userdata == 3 && prop->format == MPV_FORMAT_FLAG) {
+            } else if (ev->reply_userdata == 3 && prop->format == MPV_FORMAT_FLAG) {
                 paused_ = (*static_cast<int*>(prop->data) != 0);
-            } else if (prop->reply_userdata == 4 && prop->format == MPV_FORMAT_FLAG) {
+            } else if (ev->reply_userdata == 4 && prop->format == MPV_FORMAT_FLAG) {
                 buffering_ = (*static_cast<int*>(prop->data) != 0);
             }
         }

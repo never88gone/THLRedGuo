@@ -12,24 +12,29 @@ namespace thl {
 
 #ifdef THL_HAVE_BOREALIS
 brls::View* MainActivity::createContentView() {
-    auto* tabFrame = new brls::TabFrame();
-    tabFrame->setTitle("糖葫芦Haw");
+    auto* frame = new brls::AppletFrame(new brls::TabFrame());
+    frame->setTitle("糖葫芦Haw");
 
+    auto* tabFrame = dynamic_cast<brls::TabFrame*>(frame->getContentView());
     tabFrame->addTab("首页", []() { return new HomeTab(); });
     tabFrame->addTab("推荐", []() { return new FeedTab(); });
     tabFrame->addTab("榜单", []() { return new RankingsTab(); });
     tabFrame->addTab("片库", []() { return new LibraryTab(); });
     tabFrame->addTab("设置", []() { return new SettingsTab(); });
 
-    tabFrame->registerAction("搜索", brls::ControllerButton::BUTTON_X, [](brls::View*) {
+    frame->registerAction("搜索", brls::ControllerButton::BUTTON_X, [](brls::View*) {
         brls::Application::pushActivity(new SearchActivity());
         return true;
     });
-    tabFrame->registerAction("切换源", brls::ControllerButton::BUTTON_BACK, [](brls::View*) {
+    frame->registerAction("切换源", brls::ControllerButton::BUTTON_BACK, [](brls::View*) {
         brls::Application::pushActivity(new SourcesActivity());
         return true;
     });
-    return tabFrame;
+    frame->registerAction("退出", brls::ControllerButton::BUTTON_START, [](brls::View*) {
+        brls::Application::quit();
+        return true;
+    });
+    return frame;
 }
 #endif
 

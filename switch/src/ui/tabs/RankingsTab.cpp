@@ -37,15 +37,17 @@ void RankingsTab::loadBoards() {
         auto boards = CoreEngine::instance().getRankingBoards();
         brls::sync([this, boards]() {
             boards_ = boards;
+            if (activeBoardId_.empty() && !boards_.empty()) {
+                activeBoardId_ = boards_.front().boardId;
+            }
             boardBar_->clearViews();
-            const auto& pal = AppTheme::instance().palette();
             for (const auto& b : boards_) {
                 auto* btn = new brls::Button();
+                btn->setStyle(b.boardId == activeBoardId_ ? &brls::BUTTONSTYLE_PRIMARY : &brls::BUTTONSTYLE_DEFAULT);
                 btn->setText(b.title);
                 btn->setMarginRight(10);
-                if (b.boardId == activeBoardId_) {
-                    btn->setBackgroundColor(nvgRGBA(pal.accentRed.r, pal.accentRed.g, pal.accentRed.b, 255));
-                }
+                btn->setPadding(6, 20, 6, 20);
+                btn->setCornerRadius(18);
                 std::string bid = b.boardId;
                 btn->registerClickAction([this, bid](brls::View*) {
                     selectBoard(bid);

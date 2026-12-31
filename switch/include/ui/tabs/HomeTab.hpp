@@ -27,6 +27,8 @@ private:
     brls::Box* categoryBar_ = nullptr;
     brls::Box* gridBox_ = nullptr;
     brls::Label* statusLabel_ = nullptr;
+    brls::Button* moreBtn_ = nullptr;
+    brls::Button* importBtn_ = nullptr;
     std::vector<CategoryItem> categories_;
     std::string activeTypeId_;
     int currentPage_ = 1;

@@ -32,7 +32,7 @@ jobs:
           dkp-pacman -Sy --noconfirm --needed \
             switch-curl switch-mbedtls switch-libmpv switch-libjpeg-turbo \
             switch-libpng switch-freetype switch-glad switch-glfw switch-glm \
-            switch-deko3d switch-zlib cmake ninja python3 git
+            deko3d switch-zlib cmake ninja python3 git
           mkdir -p switch/third_party/nlohmann/nlohmann
           curl -fsSL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
             -o switch/third_party/nlohmann/nlohmann/json.hpp

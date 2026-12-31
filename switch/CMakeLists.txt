@@ -80,7 +80,6 @@ add_library(thl_core STATIC ${THL_CORE_SOURCES})
 target_include_directories(thl_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs
 )
 
 target_compile_definitions(thl_core PUBLIC
@@ -105,10 +104,14 @@ if(USE_SYSTEM_CURL)
 endif()
 
 if(USE_MBEDTLS)
-    find_path(MBEDTLS_INCLUDE_DIR mbedtls/aes.h)
-    find_library(MBEDCRYPTO_LIBRARY NAMES mbedcrypto)
-    find_library(MBEDTLS_LIBRARY NAMES mbedtls)
-    find_library(MBEDX509_LIBRARY NAMES mbedx509)
+    find_path(MBEDTLS_INCLUDE_DIR mbedtls/aes.h
+        HINTS /opt/homebrew/opt/mbedtls@3/include /usr/local/opt/mbedtls@3/include)
+    find_library(MBEDCRYPTO_LIBRARY NAMES mbedcrypto
+        HINTS /opt/homebrew/opt/mbedtls@3/lib /usr/local/opt/mbedtls@3/lib)
+    find_library(MBEDTLS_LIBRARY NAMES mbedtls
+        HINTS /opt/homebrew/opt/mbedtls@3/lib /usr/local/opt/mbedtls@3/lib)
+    find_library(MBEDX509_LIBRARY NAMES mbedx509
+        HINTS /opt/homebrew/opt/mbedtls@3/lib /usr/local/opt/mbedtls@3/lib)
     if(MBEDTLS_INCLUDE_DIR AND MBEDCRYPTO_LIBRARY)
         target_include_directories(thl_core PUBLIC ${MBEDTLS_INCLUDE_DIR})
         target_link_libraries(thl_core PUBLIC ${MBEDTLS_LIBRARY} ${MBEDX509_LIBRARY} ${MBEDCRYPTO_LIBRARY})
@@ -117,25 +120,46 @@ if(USE_MBEDTLS)
 endif()
 
 if(USE_SYSTEM_MPV)
-    find_path(MPV_INCLUDE_DIR mpv/client.h)
-    find_library(MPV_LIBRARY NAMES mpv)
-    if(MPV_INCLUDE_DIR AND MPV_LIBRARY)
-        target_include_directories(thl_core PUBLIC ${MPV_INCLUDE_DIR})
-        target_link_libraries(thl_core PUBLIC ${MPV_LIBRARY})
+    if(PLATFORM_SWITCH)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(MPV REQUIRED mpv)
+        target_include_directories(thl_core PUBLIC ${MPV_INCLUDE_DIRS})
+        target_link_libraries(thl_core PUBLIC ${MPV_STATIC_LDFLAGS})
         target_compile_definitions(thl_core PUBLIC THL_HAVE_MPV=1)
+    else()
+        find_path(MPV_INCLUDE_DIR mpv/client.h
+            HINTS /opt/homebrew/opt/mpv/include /opt/homebrew/include /usr/local/include)
+        find_library(MPV_LIBRARY NAMES mpv
+            HINTS /opt/homebrew/opt/mpv/lib /opt/homebrew/lib /usr/local/lib)
+        if(MPV_INCLUDE_DIR AND MPV_LIBRARY)
+            target_include_directories(thl_core PUBLIC ${MPV_INCLUDE_DIR})
+            target_link_libraries(thl_core PUBLIC ${MPV_LIBRARY})
+            target_compile_definitions(thl_core PUBLIC THL_HAVE_MPV=1)
+        endif()
     endif()
 endif()
 
 if(USE_QUICKJS)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs/quickjs.c")
-        add_library(quickjs STATIC
+        if(PLATFORM_SWITCH AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_quickjs_switch.py")
+            execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_quickjs_switch.py" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs/quickjs.c")
+        endif()
+        set(QJS_SOURCES
             third_party/quickjs/quickjs.c
             third_party/quickjs/libregexp.c
             third_party/quickjs/libunicode.c
             third_party/quickjs/cutils.c
         )
-        target_include_directories(quickjs PUBLIC third_party/quickjs)
-        target_compile_definitions(quickjs PUBLIC CONFIG_VERSION="2024-01-13" _GNU_SOURCE)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs/dtoa.c")
+            list(APPEND QJS_SOURCES third_party/quickjs/dtoa.c)
+        endif()
+        add_library(quickjs STATIC ${QJS_SOURCES})
+        target_include_directories(quickjs PRIVATE third_party/quickjs)
+        set(QJS_PUBLIC_INC "${CMAKE_CURRENT_BINARY_DIR}/qjs_include")
+        file(MAKE_DIRECTORY "${QJS_PUBLIC_INC}")
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs/quickjs.h" DESTINATION "${QJS_PUBLIC_INC}")
+        target_include_directories(quickjs PUBLIC "${QJS_PUBLIC_INC}")
+        target_compile_definitions(quickjs PUBLIC CONFIG_VERSION="2026-06-04" _GNU_SOURCE)
         target_link_libraries(thl_core PUBLIC quickjs)
         target_compile_definitions(thl_core PUBLIC THL_HAVE_QUICKJS=1)
     else()
@@ -152,10 +176,31 @@ endif()
 set(THL_APP_TARGET THLRedLookSwitch)
 
 if(USE_BOREALIS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/library/CMakeLists.txt")
-    set(BRLS_RESOURCES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/romfs" CACHE STRING "" FORCE)
+    set(THL_RESOURCES_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
+    set(THL_RESOURCES_OUT "${THL_RESOURCES_ROOT}/resources")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/resources/" DESTINATION "${THL_RESOURCES_OUT}")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/romfs/js" DESTINATION "${THL_RESOURCES_OUT}")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/romfs/i18n")
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/romfs/i18n/" DESTINATION "${THL_RESOURCES_OUT}/i18n")
+    endif()
+    set(BRLS_RESOURCES_DIR "${THL_RESOURCES_ROOT}" CACHE STRING "" FORCE)
+    set(BRLS_UNITY_BUILD OFF CACHE BOOL "" FORCE)
+    if(PLATFORM_SWITCH)
+        set(PLATFORM_DESKTOP OFF CACHE BOOL "" FORCE)
+        set(USE_SYSTEM_GLFW ON CACHE BOOL "" FORCE)
+    else()
+        set(USE_SYSTEM_GLFW OFF CACHE BOOL "" FORCE)
+    endif()
     add_subdirectory(third_party/borealis/library borealis)
+    if(PLATFORM_SWITCH AND DEFINED ENV{DEVKITPRO})
+        target_include_directories(borealis BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/library/include/borealis/extern/tinyxml2")
+        target_include_directories(borealis SYSTEM PRIVATE "$ENV{DEVKITPRO}/portlibs/switch/include")
+    endif()
     add_executable(${THL_APP_TARGET} src/main.cpp ${THL_UI_SOURCES})
     target_link_libraries(${THL_APP_TARGET} PRIVATE thl_core borealis)
+    if(APPLE AND PLATFORM_DESKTOP)
+        target_link_libraries(${THL_APP_TARGET} PRIVATE "-framework CoreWLAN")
+    endif()
     target_compile_definitions(${THL_APP_TARGET} PRIVATE THL_HAVE_BOREALIS=1)
 else()
     add_executable(${THL_APP_TARGET} src/main.cpp ${THL_UI_SOURCES})
@@ -172,11 +217,15 @@ if(PLATFORM_SWITCH)
         )
     endif()
     if(COMMAND nx_create_nro)
+        set(THL_NRO_ROMFS "${CMAKE_CURRENT_SOURCE_DIR}/romfs")
+        if(DEFINED THL_RESOURCES_OUT)
+            set(THL_NRO_ROMFS "${THL_RESOURCES_OUT}")
+        endif()
         nx_create_nro(${THL_APP_TARGET}
             OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${THL_APP_TARGET}.nro
             NACP ${CMAKE_CURRENT_BINARY_DIR}/${THL_APP_TARGET}.nacp
             ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg
-            ROMFS ${CMAKE_CURRENT_SOURCE_DIR}/romfs
+            ROMFS ${THL_NRO_ROMFS}
         )
     endif()
 endif()
