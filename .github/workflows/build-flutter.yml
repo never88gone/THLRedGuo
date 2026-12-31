@@ -805,6 +805,16 @@ jobs:
               printf -- '- [THLRedLook-1.0.0-harmonyos-signed.hap](%s/THLRedLook-1.0.0-harmonyos-signed.hap)（HarmonyOS NEXT 原生 HAP 安装包）\n' "$base_url"
             fi
 
+            # 保持 Nintendo Switch 链接说明
+            printf '\n%s\n' "#### 🎮 Nintendo Switch (掌机/主机原生)"
+            latest_nro=$(gh release view "$tag" --json assets --jq '.assets | map(select(.name | endswith(".nro"))) | sort_by(.updatedAt) | reverse | .[0].name // ""' || true)
+            if [ -n "$latest_nro" ]; then
+              encoded_nro=$(echo "$latest_nro" | sed 's/+/%2B/g')
+              printf -- '- [%s](%s/%s)（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）\n' "$latest_nro" "$base_url" "$encoded_nro"
+            else
+              printf -- '- [THLRedLook-%s-switch.nro](%s/THLRedLook-%s-switch.nro)（Nintendo Switch Homebrew 原生 `.nro` 安装包）\n' "$base_version" "$base_url" "$base_version"
+            fi
+
             printf '\n%s\n' "---"
             printf '%s\n' "### 🔒 安全校验与哈希"
             printf '本次发布产物的完整性哈希已记录于 [SHA256SUMS.txt](%s/SHA256SUMS.txt)。\n' "$base_url"

@@ -12,6 +12,12 @@ on:
       - '.github/ci/fetch_official_source.py'
       - '.github/ci/configure_native_signing.py'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '允许在 main 或标签上公开安装包并发布 GitHub Release'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +25,9 @@ permissions:
 concurrency:
   group: switch-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  TZ: 'Asia/Shanghai'
 
 jobs:
   switch:
@@ -53,6 +62,8 @@ jobs:
         run: |
           python3 .github/ci/fetch_official_source.py fetch
           python3 .github/ci/build_switch.py --target switch --require-signing
+          cd dist/switch
+          sha256sum THLRedLook-*.nro > SHA256SUMS.txt
 
       - name: 校验签名配置模板已还原且未泄漏 JS
         if: always()
@@ -65,4 +76,116 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: THLRedLook-switch-nro
-          path: dist/switch/THLRedLook-1.0.0-switch.nro
+          path: |
+            dist/switch/THLRedLook-*.nro
+            dist/switch/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release-switch:
+    name: Switch NRO 产物自动发布至 GitHub Release
+    needs: switch
+    if: always() && !failure() && !cancelled() && (github.event_name == 'push' || inputs.publish_release) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref_type == 'tag') && needs.switch.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: THLRedLook-switch-nro
+          path: release
+      - name: 自动上传 Switch 安装包至 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+            base_version="${tag#v}"
+          else
+            version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n1)
+            base_version="${version%%+*}"
+            tag="v${base_version}"
+          fi
+
+          latest_nro=$(basename "$(ls release/THLRedLook-*.nro | head -n1)")
+          repo="${{ github.repository }}"
+          base_url="https://github.com/${repo}/releases/download/${tag}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            existing_nros=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name | endswith(".nro")) | .name' || true)
+            for old_nro in $existing_nros; do
+              if [ "$old_nro" != "$latest_nro" ]; then
+                gh release delete-asset "$tag" "$old_nro" -y || true
+              fi
+            done
+            gh release upload "$tag" "release/${latest_nro}" --clobber
+
+            gh release download "$tag" -p SHA256SUMS.txt -O old_sha256sums.txt --clobber 2>/dev/null || true
+            gh release view "$tag" --json assets --jq '.assets[].name' > remote_assets.txt 2>/dev/null || true
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          pat = re.compile(r'^([0-9a-fA-F]{64})\s+\*?(.+)$')
+          entries = {}
+          remote = {line.strip() for line in Path('remote_assets.txt').read_text(encoding='utf-8').splitlines() if line.strip()} if Path('remote_assets.txt').exists() else set()
+          for path_str in ('old_sha256sums.txt', 'release/SHA256SUMS.txt'):
+              p = Path(path_str)
+              if not p.exists():
+                  continue
+              for raw in p.read_text(encoding='utf-8', errors='replace').splitlines():
+                  m = pat.match(raw.strip())
+                  if not m:
+                      continue
+                  digest, name = m.group(1).lower(), m.group(2).strip()
+                  if path_str == 'old_sha256sums.txt' and name not in remote:
+                      continue
+                  entries[name] = digest
+          if entries:
+              Path('SHA256SUMS.txt').write_text(
+                  ''.join(f'{digest}  {name}\n' for name, digest in sorted(entries.items())),
+                  encoding='utf-8',
+              )
+          PY
+            if [ -f SHA256SUMS.txt ]; then
+              gh release upload "$tag" SHA256SUMS.txt --clobber
+            fi
+
+            gh release view "$tag" --json body --jq '.body' > old_body.md || true
+            if [ -s old_body.md ]; then
+              REPO="$repo" NRO_NAME="$latest_nro" TAG="$tag" python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          p = Path('old_body.md')
+          body = p.read_text(encoding='utf-8')
+          name = os.environ['NRO_NAME']
+          url = f"https://github.com/{os.environ['REPO']}/releases/download/{os.environ['TAG']}/{name}"
+          line = f"- [{name}]({url})（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）"
+          section = f"\n#### 🎮 Nintendo Switch (掌机/主机原生)\n{line}\n"
+          if re.search(r'\[THLRedLook-[^\]]*switch[^\]]*\.nro\]\([^\)]*\)', body):
+              new_body = re.sub(r'\[THLRedLook-[^\]]*switch[^\]]*\.nro\]\([^\)]*\)', f'[{name}]({url})', body)
+          elif '### 🔒 安全校验与哈希' in body:
+              new_body = body.replace('\n---\n### 🔒 安全校验与哈希', f'{section}\n---\n### 🔒 安全校验与哈希', 1)
+              if new_body == body:
+                  new_body = body.replace('### 🔒 安全校验与哈希', f'{section}\n### 🔒 安全校验与哈希', 1)
+          else:
+              new_body = body.rstrip() + '\n' + section
+          Path('updated_body.md').write_text(new_body, encoding='utf-8')
+          PY
+              gh release edit "$tag" --notes-file updated_body.md || true
+            fi
+          else
+            {
+              printf '## 糖葫芦Haw (THLRedLook) v%s Nintendo Switch 原生发布\n\n' "$base_version"
+              printf '#### 🎮 Nintendo Switch (掌机/主机原生)\n'
+              printf -- '- [%s](%s/%s)（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）\n' "$latest_nro" "$base_url" "$latest_nro"
+            } > release_note.md
+            gh release create "$tag" "release/${latest_nro}" release/SHA256SUMS.txt \
+              --title "糖葫芦Haw v${base_version}" \
+              --notes-file release_note.md \
+              --target "${{ github.sha }}"
+          fi

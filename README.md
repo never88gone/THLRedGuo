@@ -8,7 +8,7 @@
   <p>
     <a href="https://github.com/never88gone/THLRedGuo/stargazers"><img src="https://img.shields.io/github/stars/never88gone/THLRedGuo?style=flat-square&logo=github&color=e02424" alt="GitHub Stars" /></a>
     <a href="https://github.com/never88gone/THLRedGuo/network/members"><img src="https://img.shields.io/github/forks/never88gone/THLRedGuo?style=flat-square&logo=github" alt="GitHub Forks" /></a>
-    <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20CarPlay%20%7C%20tvOS%20%7C%20HarmonyOS%20%7C%20Windows%20%7C%20macOS-blue?style=flat-square" alt="Supported Platforms" />
+    <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20CarPlay%20%7C%20tvOS%20%7C%20HarmonyOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch-blue?style=flat-square" alt="Supported Platforms" />
     <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-3.44+-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter SDK" /></a>
     <a href="https://testflight.apple.com/join/rkvvdp7J"><img src="https://img.shields.io/badge/TestFlight-Public%20Beta-black?style=flat-square&logo=apple" alt="Apple TestFlight" /></a>
     <a href="https://t.me/tanghulutvos"><img src="https://img.shields.io/badge/Telegram-Group-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Group" /></a>
@@ -35,7 +35,7 @@
 
 ## 这是什么
 
-**糖葫芦Haw**（`THLRedLook`）是一款全平台独立短剧聚合播放器，覆盖 **Flutter（Android / iOS / Windows / macOS）**、**Apple tvOS 原生**与 **HarmonyOS NEXT 原生**。
+**糖葫芦Haw**（`THLRedLook`）是一款全平台独立短剧聚合播放器，覆盖 **Flutter（Android / iOS / Windows / macOS）**、**Apple tvOS 原生**、**HarmonyOS NEXT 原生**与 **Nintendo Switch 原生**。
 
 你只需装好对应平台的安装包即可直接浏览、搜索、追剧、下载和播放。无需注册账号，不经中转服务器，规则解析与音视频硬件解码都在你自己的设备上完成。
 
@@ -50,7 +50,7 @@
 | 渠道 | 适用平台 | 说明 |
 | :--- | :--- | :--- |
 | **[Apple TestFlight 公测](https://testflight.apple.com/join/rkvvdp7J)** | iOS / iPadOS / Apple tvOS | 点开链接直接加入公测，更新跟随 TestFlight 推送 |
-| **[GitHub Releases](https://github.com/never88gone/THLRedGuo/releases)** | Android / Android TV / Windows / macOS / HarmonyOS NEXT | 下载对应平台的安装包，Windows 为免安装绿色便携版 |
+| **[GitHub Releases](https://github.com/never88gone/THLRedGuo/releases)** | Android / Android TV / Windows / macOS / HarmonyOS NEXT / Nintendo Switch | 下载对应平台的安装包，Windows 为免安装绿色便携版，Switch 为原生 `.nro` 包 |
 | **[Telegram 官方群组](https://t.me/tanghulutvos)** | 交流与反馈（`@tanghulutvos`） | 问题反馈、版本动态与多端使用交流 |
 
 ---
@@ -128,7 +128,7 @@
 | **HarmonyOS NEXT** | 独立原生工程（`harmonyos/`），ArkTS + ArkUI 架构，集成 OpenSSL CENC 流式解密与 AVPlayer 硬解 | 签名 HAP 安装包 |
 | **Apple tvOS** | 独立原生工程（`tvos/`），SwiftUI + Siri Remote 焦点引擎 + AVKit 渲染、Top Shelf 桌面货架与 17 套主题图标 | tvOS IPA（Xcode 工程） |
 | **Windows / macOS** | 桌面端自适应分栏视窗、libmpv 硬件解码、无边框可缩放画中画、HEVC 防绿边优化与 Windows 纯绿色便携存储 | 免安装绿色便携包 / PKG |
-| **Nintendo Switch** | 独立原生工程（`switch/`），C++17 + Borealis + libmpv + QuickJS + mbedTLS，支持手柄焦点导航、CENC 解密、离线下载与 WebDAV 加密同步 | NRO（devkitA64） |
+| **Nintendo Switch** | 独立原生工程（`switch/`），C++17 + Borealis + libmpv + QuickJS + mbedTLS，支持手柄焦点导航、沉浸式推荐视频流、CENC 解密、离线下载、扫码/短信/加密局域网配对登录与 WebDAV 跨端同步 | NRO（GitHub Releases） |
 
 ---
 
@@ -177,6 +177,8 @@ open THLRedLook.xcodeproj
 ```
 
 ### Nintendo Switch 原生端
+
+从 GitHub Releases 下载的 `THLRedLook-1.0.0-switch.nro` 可直接放入 SD 卡 `/switch/` 目录，通过 Homebrew Menu 启动使用；主分支（`main`）在改动涉及 Switch 目录或相关构建脚本时，会自动打包 `.nro` 并滚动更新至同一个 GitHub Release 安装包集合中。
 
 ```bash
 cd switch
