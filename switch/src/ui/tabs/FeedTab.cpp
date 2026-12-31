@@ -48,37 +48,35 @@ FeedTab::FeedTab() : brls::Box(brls::Axis::COLUMN) {
     danmakuOverlay_->setPositionRight(0);
     stage->addView(danmakuOverlay_);
 
-    auto* overlay = new brls::Box(brls::Axis::ROW);
+    auto* overlay = new brls::Box(brls::Axis::COLUMN);
     overlay->setPositionType(brls::PositionType::ABSOLUTE);
     overlay->setPositionTop(0);
     overlay->setPositionBottom(0);
     overlay->setPositionLeft(0);
     overlay->setPositionRight(0);
-    overlay->setPadding(22);
-
-    auto* leftCol = new brls::Box(brls::Axis::COLUMN);
-    leftCol->setGrow(1.0f);
 
     auto* badge = new brls::Box(brls::Axis::ROW);
+    badge->setPositionType(brls::PositionType::ABSOLUTE);
+    badge->setPositionTop(20);
+    badge->setPositionLeft(22);
     badge->setBackgroundColor(nvgRGBA(255, 31, 56, 220));
     badge->setCornerRadius(10);
-    badge->setPadding(3, 10, 3, 10);
-    badge->setWidth(116);
+    badge->setPadding(4, 12, 4, 12);
     auto* badgeLbl = new brls::Label();
     badgeLbl->setText("推荐视频流");
     badgeLbl->setFontSize(12);
     badgeLbl->setTextColor(nvgRGB(255, 255, 255));
     badge->addView(badgeLbl);
-    leftCol->addView(badge);
-
-    auto* spacer = new brls::Box(brls::Axis::COLUMN);
-    spacer->setGrow(1.0f);
-    leftCol->addView(spacer);
+    overlay->addView(badge);
 
     auto* titleShade = new brls::Box(brls::Axis::COLUMN);
+    titleShade->setPositionType(brls::PositionType::ABSOLUTE);
+    titleShade->setPositionBottom(22);
+    titleShade->setPositionLeft(22);
+    titleShade->setPositionRight(166);
     titleShade->setPadding(12, 16, 12, 14);
     titleShade->setCornerRadius(12);
-    titleShade->setBackgroundColor(nvgRGBA(10, 10, 16, 155));
+    titleShade->setBackgroundColor(nvgRGBA(10, 10, 16, 165));
 
     statusLabel_ = new brls::Label();
     statusLabel_->setFontSize(13);
@@ -113,11 +111,12 @@ FeedTab::FeedTab() : brls::Box(brls::Axis::COLUMN) {
     timeLabel_->setText("0:00 / 0:00");
     titleShade->addView(timeLabel_);
 
-    leftCol->addView(titleShade);
-
-    overlay->addView(leftCol);
+    overlay->addView(titleShade);
 
     auto* actionCol = new brls::Box(brls::Axis::COLUMN);
+    actionCol->setPositionType(brls::PositionType::ABSOLUTE);
+    actionCol->setPositionBottom(22);
+    actionCol->setPositionRight(22);
     actionCol->setWidth(124);
     actionCol->setAlignItems(brls::AlignItems::STRETCH);
     actionCol->setJustifyContent(brls::JustifyContent::FLEX_END);
@@ -200,9 +199,13 @@ void FeedTab::onTick() {
     danmakuOverlay_->updateItems(danmaku_.activeAt(pos));
     if (MpvPlayer::instance().hasVideoFrame() && MpvPlayer::instance().videoWidth() > 0) {
         statusLabel_->setText("");
+        statusLabel_->setVisibility(brls::Visibility::GONE);
     }
     std::string err = MpvPlayer::instance().lastError();
-    if (!err.empty()) statusLabel_->setText(err);
+    if (!err.empty()) {
+        statusLabel_->setText(err);
+        statusLabel_->setVisibility(brls::Visibility::VISIBLE);
+    }
     if (playBtn_) playBtn_->setText(MpvPlayer::instance().isPaused() ? "播放" : "暂停");
 }
 
@@ -220,6 +223,7 @@ void FeedTab::loadFeed(bool reset) {
     auto reqGen = requestGen_;
     int myGen = reqGen->fetch_add(1) + 1;
     statusLabel_->setText("正在获取推荐视频...");
+    statusLabel_->setVisibility(brls::Visibility::VISIBLE);
     std::thread([this, alive, reqGen, myGen, pg, reset, sess]() {
         auto list = CoreEngine::instance().getFeedDramas(pg, sess);
         brls::sync([this, alive, reqGen, myGen, list, reset]() {
@@ -228,6 +232,7 @@ void FeedTab::loadFeed(bool reset) {
             else items_.insert(items_.end(), list.begin(), list.end());
             if (items_.empty()) {
                 statusLabel_->setText("暂无推荐视频，点击“换一批”重试");
+                statusLabel_->setVisibility(brls::Visibility::VISIBLE);
                 return;
             }
             playCurrentItem();
@@ -259,6 +264,7 @@ void FeedTab::playCurrentItem() {
     introLabel_->setText(item.intro.empty() ? "正在自动播放第 1 集，点击「看正片」打开完整选集" : item.intro);
     favBtn_->setText(LocalStore::instance().isFollowed(item.id) ? "已收藏" : "收藏");
     statusLabel_->setText("正在解析《" + item.title + "》第 1 集...");
+    statusLabel_->setVisibility(brls::Visibility::VISIBLE);
 
     size_t targetIdx = currentIndex_;
     auto alive = alive_;

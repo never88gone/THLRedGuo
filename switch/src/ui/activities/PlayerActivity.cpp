@@ -140,6 +140,8 @@ brls::View* PlayerActivity::createContentView() {
     hudTop->setAlignItems(brls::AlignItems::CENTER);
     overlayTitle_ = new brls::Label();
     overlayTitle_->setFontSize(15);
+    overlayTitle_->setGrow(1.0f);
+    overlayTitle_->setSingleLine(true);
     overlayTitle_->setTextColor(nvgRGBA(255, 255, 255, 240));
     hudTop->addView(overlayTitle_);
     hudBox_->addView(hudTop);

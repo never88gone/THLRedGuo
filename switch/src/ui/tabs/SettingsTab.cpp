@@ -86,7 +86,14 @@ SettingsTab::SettingsTab() : brls::Box(brls::Axis::COLUMN) {
                 ImageCacheService::instance().clearCache();
                 brls::Application::notify("已清理海报缓存");
             });
-    addCell("关于与检查更新", "版本 " THL_APP_VERSION, []() {
+    std::string verDetail = "版本 " THL_APP_VERSION;
+#ifdef THL_APP_BUILD_NUMBER
+    std::string buildStr = THL_APP_BUILD_NUMBER;
+    if (!buildStr.empty() && buildStr != "0") {
+        verDetail += " (Build " + buildStr + ")";
+    }
+#endif
+    addCell("关于与检查更新", verDetail, []() {
         brls::Application::pushActivity(new AboutActivity());
     });
 

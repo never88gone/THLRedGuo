@@ -123,10 +123,20 @@ DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)
     setDrama(item);
 }
 
+DramaCard::~DramaCard() {
+    alive_->store(false);
+    imgGen_->fetch_add(1);
+}
+
 void DramaCard::setDrama(const DramaItem& item) {
+    int myGen = imgGen_->fetch_add(1) + 1;
     item_ = item;
     posterBox_->setBackgroundColor(fallbackPosterColor(item.id.empty() ? item.title : item.id));
-    if (posterFallbackTitle_) posterFallbackTitle_->setText(item.title);
+    if (posterFallbackTitle_) {
+        posterFallbackTitle_->setText(item.title);
+        posterFallbackTitle_->setVisibility(brls::Visibility::VISIBLE);
+    }
+    coverImage_->setVisibility(brls::Visibility::GONE);
     titleLabel_->setText(item.title);
 
     std::string epText = item.remarks;
@@ -161,12 +171,15 @@ void DramaCard::setDrama(const DramaItem& item) {
             coverImage_->setVisibility(brls::Visibility::VISIBLE);
             if (posterFallbackTitle_) posterFallbackTitle_->setVisibility(brls::Visibility::GONE);
         } else {
-            std::thread([this, url]() {
+            auto alive = alive_;
+            auto imgGen = imgGen_;
+            std::thread([this, alive, imgGen, myGen, url]() {
+                if (!alive->load() || imgGen->load() != myGen) return;
                 std::string local = ImageCacheService::instance().resolveLocalPath(url);
-                if (local.empty()) return;
+                if (local.empty() || !alive->load() || imgGen->load() != myGen) return;
                 DecodedImage webp = ImageCacheService::instance().resolveDecodedRgba(url);
-                brls::sync([this, local, webp]() {
-                    if (!coverImage_) return;
+                brls::sync([this, alive, imgGen, myGen, local, webp]() {
+                    if (!alive->load() || imgGen->load() != myGen || !coverImage_) return;
                     if (webp.valid()) {
                         NVGcontext* vg = brls::Application::getNVGContext();
                         if (vg) {

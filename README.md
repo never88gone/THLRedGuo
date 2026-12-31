@@ -109,6 +109,10 @@
 | :---: | :---: |
 | <img src="assets/screenshots/switch_rankings.png" width="380" alt="Switch排行榜" /> | <img src="assets/screenshots/switch_settings.png" width="380" alt="Switch设置" /> |
 
+| Switch 沉浸式推荐视频流 |
+| :---: |
+| <img src="assets/screenshots/switch_feed.png" width="560" alt="Switch推荐视频流" /> |
+
 ---
 
 ## 核心能力
