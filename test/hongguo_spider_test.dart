@@ -906,6 +906,9 @@ void main() {
           'reading.snssdk.com/novel/player/multi_video_detail/v1/',
           'reading.snssdk.com/novel/player/multi_video_detail/v1/',
           'reading.snssdk.com/reading/bookapi/directory/all_items/v',
+          'reading.snssdk.com/novel/player/album_detail/v1/',
+          'api5-normal-sinfonlineb.fqnovel.com/novel/player/album_detail/v1/',
+          'api5-normal-sinfonlinea.fqnovel.com/novel/player/album_detail/v1/',
           'reading.snssdk.com/novel/player/multi_video_detail/v1/',
         ]);
       },
@@ -1460,6 +1463,89 @@ void main() {
       await runtime.init(hongguoScript);
       final res = await runtime.detail(albumId, contentType: 1003);
       expect(requestedPaths, ['/novel/player/album_detail/v1/']);
+      expect(res.vod['vod_name'], '《反相之地》续集');
+      expect(res.vod['vod_release_status'], isNot('upcoming'));
+      expect(res.vod['vod_episodes'], 1);
+      runtime.dispose();
+    });
+
+    test('10. directoryApi 返回空分集时仍回退 album_detail 避免合集被误判为待上线', () async {
+      const albumId = '7699818221737610265';
+      final requestedPaths = <String>[];
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/service/2/device_register/') {
+          return http.Response(
+            jsonEncode({
+              'install_id_str': '7123456789012345678',
+              'device_id_str': '7234567890123456789',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        requestedPaths.add(request.url.path);
+        if (request.url.path == '/novel/player/multi_video_detail/v1/') {
+          return http.Response(
+            jsonEncode({'code': 101000, 'message': 'not found'}),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (request.url.path == '/reading/bookapi/directory/all_items/v') {
+          return http.Response(
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'book_info': {
+                  'book_id': albumId,
+                  'book_name': '《反相之地》续集',
+                  'serial_count': '0',
+                },
+                'item_data_list': [],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (request.url.path == '/novel/player/album_detail/v1/') {
+          return http.Response(
+            jsonEncode({
+              'code': 0,
+              'data': {
+                'album_data': {
+                  'album_id_str': albumId,
+                  'title': '《反相之地》续集',
+                  'cover': 'https://p3-novel.byteimg.com/novel-pic/test.image',
+                  'intro': '合集救回测试',
+                  'episode_cnt': 1,
+                  'video_detail_list': [
+                    {
+                      'series_id_str': '7699812380099742744',
+                      'series_title': '反相之地7-1',
+                      'content_type': 1001,
+                    },
+                  ],
+                },
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('unexpected', 500);
+      });
+      final runtime = CatPawJsRuntime.configured(
+        client: mockClient,
+        trustOfficialScriptForTesting: true,
+      );
+      await runtime.init(hongguoScript);
+      final res = await runtime.detail(albumId);
+      expect(requestedPaths, [
+        '/novel/player/multi_video_detail/v1/',
+        '/reading/bookapi/directory/all_items/v',
+        '/novel/player/album_detail/v1/',
+      ]);
       expect(res.vod['vod_name'], '《反相之地》续集');
       expect(res.vod['vod_release_status'], isNot('upcoming'));
       expect(res.vod['vod_episodes'], 1);
