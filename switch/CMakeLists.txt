@@ -58,6 +58,7 @@ set(THL_CORE_SOURCES
 set(THL_UI_SOURCES
     src/ui/components/DramaCard.cpp
     src/ui/components/DanmakuOverlay.cpp
+    src/ui/components/VideoSurface.cpp
     src/ui/tabs/HomeTab.cpp
     src/ui/tabs/FeedTab.cpp
     src/ui/tabs/RankingsTab.cpp
@@ -176,6 +177,8 @@ endif()
 set(THL_APP_TARGET THLRedLookSwitch)
 
 if(USE_BOREALIS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/library/CMakeLists.txt")
+    target_include_directories(thl_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/library/include/borealis/extern")
+    target_compile_definitions(thl_core PRIVATE THL_HAVE_GL_RENDER=1)
     set(THL_RESOURCES_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
     set(THL_RESOURCES_OUT "${THL_RESOURCES_ROOT}/resources")
     file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/borealis/resources/" DESTINATION "${THL_RESOURCES_OUT}")

@@ -8,57 +8,92 @@
 namespace thl {
 
 #ifdef THL_HAVE_BOREALIS
+namespace {
+
+NVGcolor fallbackPosterColor(const std::string& seed) {
+    unsigned int h = 2166136261u;
+    for (unsigned char c : seed) {
+        h ^= c;
+        h *= 16777619u;
+    }
+    static const NVGcolor kPalette[] = {
+        nvgRGB(48, 30, 44),
+        nvgRGB(30, 38, 56),
+        nvgRGB(54, 38, 28),
+        nvgRGB(28, 48, 46),
+        nvgRGB(44, 34, 60),
+        nvgRGB(58, 30, 36)
+    };
+    return kPalette[h % 6];
+}
+
+}
+
 DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)> onSelect)
     : brls::Box(brls::Axis::COLUMN), item_(item), onSelect_(std::move(onSelect)) {
-    const auto& pal = AppTheme::instance().palette();
-    setWidth(210);
-    setHeight(330);
-    setPadding(8);
-    setCornerRadius(14);
-    setBackgroundColor(nvgRGBA(pal.bgCard.r, pal.bgCard.g, pal.bgCard.b, pal.bgCard.a));
+    setWidth(182);
+    setHeight(304);
+    setPadding(0);
+    setCornerRadius(12);
     setFocusable(true);
+    setHighlightCornerRadius(14);
     setAlignItems(brls::AlignItems::STRETCH);
 
-    auto* posterBox = new brls::Box(brls::Axis::COLUMN);
-    posterBox->setWidth(194);
-    posterBox->setHeight(252);
-    posterBox->setCornerRadius(10);
-    posterBox->setClipsToBounds(true);
+    posterBox_ = new brls::Box(brls::Axis::COLUMN);
+    posterBox_->setWidth(182);
+    posterBox_->setHeight(242);
+    posterBox_->setCornerRadius(12);
+    posterBox_->setClipsToBounds(true);
+    posterBox_->setBackgroundColor(fallbackPosterColor(item.id.empty() ? item.title : item.id));
 
     coverImage_ = new brls::Image();
-    coverImage_->setWidth(194);
-    coverImage_->setHeight(252);
+    coverImage_->setWidth(182);
+    coverImage_->setHeight(242);
     coverImage_->setScalingType(brls::ImageScalingType::FILL);
-    posterBox->addView(coverImage_);
+    posterBox_->addView(coverImage_);
 
-    badgeBox_ = new brls::Box(brls::Axis::ROW);
-    badgeBox_->setBackgroundColor(nvgRGBA(pal.accentRed.r, pal.accentRed.g, pal.accentRed.b, 225));
-    badgeBox_->setCornerRadius(6);
-    badgeBox_->setPadding(2, 6, 2, 6);
-    badgeBox_->setPositionType(brls::PositionType::ABSOLUTE);
-    badgeBox_->setPositionTop(6);
-    badgeBox_->setPositionRight(6);
+    typeBadgeBox_ = new brls::Box(brls::Axis::ROW);
+    typeBadgeBox_->setBackgroundColor(nvgRGBA(255, 31, 56, 230));
+    typeBadgeBox_->setCornerRadius(6);
+    typeBadgeBox_->setPadding(2, 6, 2, 6);
+    typeBadgeBox_->setPositionType(brls::PositionType::ABSOLUTE);
+    typeBadgeBox_->setPositionTop(8);
+    typeBadgeBox_->setPositionRight(8);
 
-    badgeLabel_ = new brls::Label();
-    badgeLabel_->setFontSize(11);
-    badgeLabel_->setTextColor(nvgRGBA(255, 255, 255, 255));
-    badgeBox_->addView(badgeLabel_);
-    posterBox->addView(badgeBox_);
+    typeBadgeLabel_ = new brls::Label();
+    typeBadgeLabel_->setFontSize(11);
+    typeBadgeLabel_->setTextColor(nvgRGBA(255, 255, 255, 255));
+    typeBadgeBox_->addView(typeBadgeLabel_);
+    posterBox_->addView(typeBadgeBox_);
 
-    addView(posterBox);
+    epBadgeBox_ = new brls::Box(brls::Axis::ROW);
+    epBadgeBox_->setBackgroundColor(nvgRGBA(0, 0, 0, 175));
+    epBadgeBox_->setCornerRadius(6);
+    epBadgeBox_->setPadding(2, 7, 2, 7);
+    epBadgeBox_->setPositionType(brls::PositionType::ABSOLUTE);
+    epBadgeBox_->setPositionBottom(8);
+    epBadgeBox_->setPositionLeft(8);
+
+    epBadgeLabel_ = new brls::Label();
+    epBadgeLabel_->setFontSize(11);
+    epBadgeLabel_->setTextColor(nvgRGBA(255, 255, 255, 240));
+    epBadgeBox_->addView(epBadgeLabel_);
+    posterBox_->addView(epBadgeBox_);
+
+    addView(posterBox_);
 
     titleLabel_ = new brls::Label();
-    titleLabel_->setFontSize(15);
+    titleLabel_->setFontSize(14);
     titleLabel_->setSingleLine(true);
     titleLabel_->setMarginTop(8);
-    titleLabel_->setTextColor(nvgRGBA(pal.textPrimary.r, pal.textPrimary.g, pal.textPrimary.b, 255));
+    titleLabel_->setTextColor(nvgRGBA(244, 244, 247, 255));
     addView(titleLabel_);
 
     metaLabel_ = new brls::Label();
     metaLabel_->setFontSize(12);
     metaLabel_->setSingleLine(true);
-    metaLabel_->setMarginTop(4);
-    metaLabel_->setTextColor(nvgRGBA(pal.textSecondary.r, pal.textSecondary.g, pal.textSecondary.b, 255));
+    metaLabel_->setMarginTop(3);
+    metaLabel_->setTextColor(nvgRGBA(142, 144, 158, 255));
     addView(metaLabel_);
 
     registerClickAction([this](brls::View*) {
@@ -71,30 +106,48 @@ DramaCard::DramaCard(const DramaItem& item, std::function<void(const DramaItem&)
 
 void DramaCard::setDrama(const DramaItem& item) {
     item_ = item;
+    posterBox_->setBackgroundColor(fallbackPosterColor(item.id.empty() ? item.title : item.id));
     titleLabel_->setText(item.title);
-    std::string meta = item.remarks;
-    if (meta.empty() && item.episodeCount > 0) meta = "全" + std::to_string(item.episodeCount) + "集";
-    if (!item.heat.empty()) meta += (meta.empty() ? "" : " · ") + item.heat;
-    metaLabel_->setText(meta.empty() ? item.displayCategory() : meta);
+
+    std::string epText = item.remarks;
+    if (epText.empty() && item.episodeCount > 0) {
+        epText = "共 " + std::to_string(item.episodeCount) + " 集";
+    }
+    if (!epText.empty()) {
+        epBadgeLabel_->setText(epText);
+        epBadgeBox_->setVisibility(brls::Visibility::VISIBLE);
+    } else {
+        epBadgeBox_->setVisibility(brls::Visibility::GONE);
+    }
+
+    std::string meta = item.displayCategory();
+    if (!item.heat.empty()) {
+        meta += " · " + item.heat;
+    }
+    metaLabel_->setText(meta);
 
     std::string badge = item.contentTypeLabel();
     if (!badge.empty()) {
-        badgeLabel_->setText(badge);
-        badgeBox_->setVisibility(brls::Visibility::VISIBLE);
+        typeBadgeLabel_->setText(badge);
+        typeBadgeBox_->setVisibility(brls::Visibility::VISIBLE);
     } else {
-        badgeBox_->setVisibility(brls::Visibility::GONE);
+        typeBadgeBox_->setVisibility(brls::Visibility::GONE);
     }
 
     if (!item.coverUrl.empty()) {
         std::string url = item.coverUrl;
-        std::thread([this, url]() {
-            std::string local = ImageCacheService::instance().resolveLocalPath(url);
-            if (!local.empty()) {
-                brls::sync([this, local]() {
-                    if (coverImage_) coverImage_->setImageFromFile(local);
-                });
-            }
-        }).detach();
+        if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+            coverImage_->setImageFromFile(url);
+        } else {
+            std::thread([this, url]() {
+                std::string local = ImageCacheService::instance().resolveLocalPath(url);
+                if (!local.empty()) {
+                    brls::sync([this, local]() {
+                        if (coverImage_) coverImage_->setImageFromFile(local);
+                    });
+                }
+            }).detach();
+        }
     }
 }
 #endif

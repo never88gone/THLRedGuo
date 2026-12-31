@@ -168,12 +168,12 @@ void HomeTab::loadNextPage() {
 
 void HomeTab::appendDramaCards(const std::vector<DramaItem>& items, bool clearFirst) {
     if (clearFirst) gridBox_->clearViews();
-    const int cols = 5;
+    const int cols = 6;
     brls::Box* row = nullptr;
     for (size_t i = 0; i < items.size(); ++i) {
         if (i % cols == 0) {
             row = new brls::Box(brls::Axis::ROW);
-            row->setMarginBottom(14);
+            row->setMarginBottom(16);
             gridBox_->addView(row);
         }
         auto* card = new DramaCard(items[i], [](const DramaItem& d) {
