@@ -41,6 +41,7 @@ std::string StoragePaths::romfsJsDir() const {
 #ifdef __SWITCH__
     return "romfs:/js";
 #else
+    if (fileExists("resources/js/env.js")) return "resources/js";
     return "romfs/js";
 #endif
 }

@@ -42,40 +42,19 @@ jobs:
           ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256 switch/assets/icon.jpg 2>/dev/null \
             || cp assets/branding/app_icon.png switch/assets/icon.jpg
 
-      - name: 获取官方数据源模板并临时注入签名配置
+      - name: 获取官方数据源模板并临时注入签名构建 NRO
         env:
           HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
           HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
         run: |
-          python3 .github/ci/fetch_official_source.py fetch || true
-          if [ -f assets/sources/hongguo.js ]; then
-            mkdir -p switch/romfs/js/sources
-            cp assets/sources/hongguo.js switch/romfs/js/sources/hongguo.js
-          fi
-          python3 .github/ci/configure_native_signing.py inject --target switch
+          python3 .github/ci/fetch_official_source.py fetch
+          python3 .github/ci/build_switch.py --target switch --require-signing
 
-      - name: 编译 THLRedLookSwitch.nro
-        run: |
-          cd switch
-          cmake -B build-switch -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
-            -DPLATFORM_SWITCH=ON \
-            -DPLATFORM_DESKTOP=OFF \
-            -DUSE_BOREALIS=ON \
-            -DUSE_QUICKJS=ON \
-            -DUSE_SYSTEM_CURL=ON \
-            -DUSE_SYSTEM_MPV=ON \
-            -DUSE_MBEDTLS=ON \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-switch -j$(nproc)
-          mkdir -p ../dist/switch
-          cp build-switch/THLRedLookSwitch.nro ../dist/switch/THLRedLook-1.0.0-switch.nro
-
-      - name: 还原签名配置模板并清理数据源
+      - name: 校验签名配置模板已还原且未泄漏 JS
         if: always()
         run: |
-          python3 .github/ci/configure_native_signing.py restore --target switch
           python3 .github/ci/configure_native_signing.py verify-clean --target switch
+          python3 .github/ci/fetch_official_source.py clean || true
           rm -rf switch/romfs/js/sources
 
       - name: 上传 Switch NRO 产物
