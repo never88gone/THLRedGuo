@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(APP_NAME "糖葫芦Haw")
 set(APP_AUTHOR "never88gone")
 set(APP_VERSION "1.0.0")
+set(APP_BUILD_NUMBER "0" CACHE STRING "Beijing build number (YYDDDHHmm)")
 set(APP_TITLE_ID "010074484C520000")
 
 option(PLATFORM_SWITCH "Build for Nintendo Switch (devkitA64/libnx)" OFF)
@@ -86,6 +87,7 @@ target_include_directories(thl_core PUBLIC
 target_compile_definitions(thl_core PUBLIC
     THL_APP_NAME="${APP_NAME}"
     THL_APP_VERSION="${APP_VERSION}"
+    THL_APP_BUILD_NUMBER="${APP_BUILD_NUMBER}"
     THL_APP_AUTHOR="${APP_AUTHOR}"
 )
 
@@ -229,11 +231,15 @@ endif()
 
 if(PLATFORM_SWITCH)
     if(COMMAND nx_generate_nacp)
+        set(THL_NACP_VERSION "${APP_VERSION}")
+        if(NOT APP_BUILD_NUMBER STREQUAL "" AND NOT APP_BUILD_NUMBER STREQUAL "0")
+            set(THL_NACP_VERSION "${APP_VERSION}+${APP_BUILD_NUMBER}")
+        endif()
         nx_generate_nacp(
             OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${THL_APP_TARGET}.nacp
             NAME "${APP_NAME}"
             AUTHOR "${APP_AUTHOR}"
-            VERSION "${APP_VERSION}"
+            VERSION "${THL_NACP_VERSION}"
         )
     endif()
     if(COMMAND nx_create_nro)

@@ -35,7 +35,15 @@ brls::View* AboutActivity::createContentView() {
     titleCol->addView(title);
 
     auto* ver = new brls::Label();
-    ver->setText("版本：" THL_APP_VERSION " | 作者：" THL_APP_AUTHOR);
+    std::string verText = "版本：" THL_APP_VERSION;
+#ifdef THL_APP_BUILD_NUMBER
+    std::string buildStr = THL_APP_BUILD_NUMBER;
+    if (!buildStr.empty() && buildStr != "0") {
+        verText += " (Build " + buildStr + ")";
+    }
+#endif
+    verText += " | 作者：" THL_APP_AUTHOR;
+    ver->setText(verText);
     ver->setMarginTop(6);
     titleCol->addView(ver);
     headerRow->addView(titleCol);

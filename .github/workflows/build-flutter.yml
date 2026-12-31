@@ -708,6 +708,7 @@ jobs:
           windows_build=$(extract_build "THLRedLook-*-windows-x64.zip")
           macos_build=$(extract_build "THLRedLook-*-macos.dmg")
           ios_build=$(extract_build "THLRedLook-*-ios*.ipa")
+          switch_build=$(gh release view "$tag" --json assets --jq '.assets | map(select(.name | endswith(".nro"))) | sort_by(.updatedAt) | reverse | .[0].name // ""' 2>/dev/null | sed -nE 's/.*\+([0-9]+)-switch\.nro/\1/p' || true)
           changelog_lines=$(git log --no-merges -n 10 --pretty=format:'- %s' | grep -vE '\[skip ci\]|secret|token|signing|key' | head -n 8 || true)
           if [ -z "$changelog_lines" ]; then
             changelog_lines="- 体验优化与问题修复"
@@ -727,6 +728,7 @@ jobs:
             if [ -n "$windows_build" ]; then printf '| Windows | `Build %s` |\n' "$windows_build"; fi
             if [ -n "$macos_build" ]; then printf '| macOS | `Build %s` |\n' "$macos_build"; fi
             if [ -n "$ios_build" ]; then printf '| iOS | `Build %s` |\n' "$ios_build"; fi
+            if [ -n "$switch_build" ]; then printf '| Switch | `Build %s` |\n' "$switch_build"; fi
             printf '\n'
             
             # 列出 Android 安装包直链

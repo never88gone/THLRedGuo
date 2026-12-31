@@ -2,15 +2,12 @@ name: Build Nintendo Switch (NRO)
 
 on:
   push:
-    branches:
-      - main
+    branches: [main, dev]
     paths:
       - 'switch/**'
       - 'assets/branding/app_icon.png'
+      - '.github/ci/**'
       - '.github/workflows/build-switch.yml'
-      - '.github/ci/build_switch.py'
-      - '.github/ci/fetch_official_source.py'
-      - '.github/ci/configure_native_signing.py'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -31,7 +28,7 @@ env:
 
 jobs:
   switch:
-    name: Nintendo Switch 原生 NRO 打包
+    name: Nintendo Switch 原生 NRO 自动化打包
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest
     timeout-minutes: 40
@@ -55,13 +52,15 @@ jobs:
           ffmpeg -y -i assets/branding/app_icon.png -vf scale=256:256:flags=lanczos -pix_fmt yuvj420p -q:v 2 switch/assets/icon.jpg
           ffmpeg -y -i assets/branding/app_icon.png -vf scale=128:128:flags=lanczos switch/romfs/img/app_icon.png
 
-      - name: 获取官方数据源模板并临时注入签名构建 NRO
+      - name: 获取官方数据源模板并临时注入签名与北京时间构建号打包 NRO
         env:
           HONGGUO_SOURCE_URL: ${{ secrets.HONGGUO_SOURCE_URL }}
           HONGGUO_SIGNING_CONFIG: ${{ secrets.HONGGUO_SIGNING_CONFIG }}
         run: |
+          BUILD_NUMBER=$(TZ='Asia/Shanghai' date '+%y%j%H%M')
+          echo "switch_build_number=${BUILD_NUMBER}" >> "$GITHUB_ENV"
           python3 .github/ci/fetch_official_source.py fetch
-          python3 .github/ci/build_switch.py --target switch --require-signing
+          python3 .github/ci/build_switch.py --target switch --require-signing --build-number "${BUILD_NUMBER}"
           cd dist/switch
           sha256sum THLRedLook-*.nro > SHA256SUMS.txt
 
@@ -72,7 +71,7 @@ jobs:
           python3 .github/ci/fetch_official_source.py clean || true
           rm -rf switch/romfs/js/sources
 
-      - name: 上传 Switch NRO 产物
+      - name: 上传 Switch NRO 构建产物
         uses: actions/upload-artifact@v4
         with:
           name: THLRedLook-switch-nro
@@ -111,6 +110,8 @@ jobs:
           fi
 
           latest_nro=$(basename "$(ls release/THLRedLook-*.nro | head -n1)")
+          switch_build=$(echo "$latest_nro" | sed -nE 's/.*\+([0-9]+)-switch\.nro/\1/p')
+          encoded_nro=$(echo "$latest_nro" | sed 's/+/%2B/g')
           repo="${{ github.repository }}"
           base_url="https://github.com/${repo}/releases/download/${tag}"
 
@@ -118,6 +119,7 @@ jobs:
             existing_nros=$(gh release view "$tag" --json assets --jq '.assets[] | select(.name | endswith(".nro")) | .name' || true)
             for old_nro in $existing_nros; do
               if [ "$old_nro" != "$latest_nro" ]; then
+                echo "清理旧 Switch 包: $old_nro"
                 gh release delete-asset "$tag" "$old_nro" -y || true
               fi
             done
@@ -156,14 +158,15 @@ jobs:
 
             gh release view "$tag" --json body --jq '.body' > old_body.md || true
             if [ -s old_body.md ]; then
-              REPO="$repo" NRO_NAME="$latest_nro" TAG="$tag" python3 - <<'PY'
+              REPO="$repo" NRO_NAME="$latest_nro" ENC_NAME="$encoded_nro" TAG="$tag" BUILD_NUM="$switch_build" python3 - <<'PY'
           import os, re
           from pathlib import Path
 
-          p = Path('old_body.md')
-          body = p.read_text(encoding='utf-8')
+          body = Path('old_body.md').read_text(encoding='utf-8')
           name = os.environ['NRO_NAME']
-          url = f"https://github.com/{os.environ['REPO']}/releases/download/{os.environ['TAG']}/{name}"
+          enc = os.environ['ENC_NAME']
+          build_num = os.environ.get('BUILD_NUM', '').strip()
+          url = f"https://github.com/{os.environ['REPO']}/releases/download/{os.environ['TAG']}/{enc}"
           line = f"- [{name}]({url})（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）"
           section = f"\n#### 🎮 Nintendo Switch (掌机/主机原生)\n{line}\n"
           if re.search(r'\[THLRedLook-[^\]]*switch[^\]]*\.nro\]\([^\)]*\)', body):
@@ -174,6 +177,13 @@ jobs:
                   new_body = body.replace('### 🔒 安全校验与哈希', f'{section}\n### 🔒 安全校验与哈希', 1)
           else:
               new_body = body.rstrip() + '\n' + section
+
+          if build_num:
+              row = f"| Switch | `Build {build_num}` |"
+              if re.search(r'^\| Switch \| `Build [0-9]+` \|$', new_body, flags=re.M):
+                  new_body = re.sub(r'^\| Switch \| `Build [0-9]+` \|$', row, new_body, flags=re.M)
+              elif re.search(r'^\| iOS \| `Build [0-9]+` \|$', new_body, flags=re.M):
+                  new_body = re.sub(r'^(\| iOS \| `Build [0-9]+` \|)$', rf'\1\n{row}', new_body, flags=re.M)
           Path('updated_body.md').write_text(new_body, encoding='utf-8')
           PY
               gh release edit "$tag" --notes-file updated_body.md || true
@@ -181,8 +191,11 @@ jobs:
           else
             {
               printf '## 糖葫芦Haw (THLRedLook) v%s Nintendo Switch 原生发布\n\n' "$base_version"
+              if [ -n "$switch_build" ]; then
+                printf '| 平台 | 构建号 |\n| --- | --- |\n| Switch | `Build %s` |\n\n' "$switch_build"
+              fi
               printf '#### 🎮 Nintendo Switch (掌机/主机原生)\n'
-              printf -- '- [%s](%s/%s)（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）\n' "$latest_nro" "$base_url" "$latest_nro"
+              printf -- '- [%s](%s/%s)（Nintendo Switch Homebrew 原生 `.nro`，放入 SD 卡 `/switch/` 目录经 Homebrew Menu 启动）\n' "$latest_nro" "$base_url" "$encoded_nro"
             } > release_note.md
             gh release create "$tag" "release/${latest_nro}" release/SHA256SUMS.txt \
               --title "糖葫芦Haw v${base_version}" \
