@@ -467,16 +467,18 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       _loading = false;
     }
-    if (AppUpdateService.isSupportedPlatform && widget.store.autoCheckUpdate) {
+    if (AppUpdateService.isSupportedPlatform &&
+        !widget.store.locked &&
+        widget.store.autoCheckUpdate) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || widget.store.locked) return;
         unawaited(
           triggerCheckUpdate(
             context,
             silentIfNoUpdate: true,
             force: false,
             store: widget.store,
-          ),
+          ).catchError((Object _) {}),
         );
       });
     }

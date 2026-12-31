@@ -45,17 +45,23 @@ Future<void> triggerCheckUpdate(
     final info = await AppUpdateService.instance.checkUpdate();
     if (store != null) {
       unawaited(
-        store.setLastUpdateCheckAtMs(DateTime.now().millisecondsSinceEpoch),
+        store
+            .setLastUpdateCheckAtMs(DateTime.now().millisecondsSinceEpoch)
+            .catchError((Object _) {}),
       );
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    if (!silentIfNoUpdate) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    }
 
     if (info.hasUpdate) {
       if (!force &&
           store != null &&
-          store.ignoredUpdateKey.isNotEmpty &&
-          store.ignoredUpdateKey == info.updateKey) {
+          (store.locked ||
+              (ModalRoute.of(context)?.isCurrent == false) ||
+              (store.ignoredUpdateKey.isNotEmpty &&
+                  store.ignoredUpdateKey == info.updateKey))) {
         return;
       }
       await showAppUpdateDialog(context, info, store: store);
@@ -64,14 +70,14 @@ Future<void> triggerCheckUpdate(
     }
   } on AppUpdateException catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (!silentIfNoUpdate) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       AppToast.error(context, e.message);
     }
   } catch (_) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (!silentIfNoUpdate) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       AppToast.error(context, '检查更新失败，请检查网络或稍后重试');
     }
   }
@@ -377,6 +383,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                 context,
                                 info.htmlUrl,
                                 fallbackLabel: 'Release 页面',
+                                messenger: ScaffoldMessenger.maybeOf(context),
                               ),
                               icon: const Icon(
                                 Icons.open_in_new_rounded,

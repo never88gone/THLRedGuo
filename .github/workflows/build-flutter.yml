@@ -723,10 +723,10 @@ jobs:
             printf '%s\n\n' "### 📦 最新跨平台安装包直接下载"
             printf '%s\n' "| 平台 | 构建号 |"
             printf '%s\n' "| --- | --- |"
-            [ -n "$android_build" ] && printf '| Android | `Build %s` |\n' "$android_build"
-            [ -n "$windows_build" ] && printf '| Windows | `Build %s` |\n' "$windows_build"
-            [ -n "$macos_build" ] && printf '| macOS | `Build %s` |\n' "$macos_build"
-            [ -n "$ios_build" ] && printf '| iOS | `Build %s` |\n' "$ios_build"
+            if [ -n "$android_build" ]; then printf '| Android | `Build %s` |\n' "$android_build"; fi
+            if [ -n "$windows_build" ]; then printf '| Windows | `Build %s` |\n' "$windows_build"; fi
+            if [ -n "$macos_build" ]; then printf '| macOS | `Build %s` |\n' "$macos_build"; fi
+            if [ -n "$ios_build" ]; then printf '| iOS | `Build %s` |\n' "$ios_build"; fi
             printf '\n'
             
             # 列出 Android 安装包直链
@@ -809,6 +809,37 @@ jobs:
             printf '%s\n' "### 🔒 安全校验与哈希"
             printf '本次发布产物的完整性哈希已记录于 [SHA256SUMS.txt](%s/SHA256SUMS.txt)。\n' "$base_url"
           } > notes.md
+
+          # 合并既有 Release 中的 SHA256SUMS.txt（保留 tvOS/HarmonyOS 等其他流水线写入且仍存在的产物哈希）
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p SHA256SUMS.txt -O old_sha256sums.txt --clobber 2>/dev/null || true
+            gh release view "$tag" --json assets --jq '.assets[].name' > remote_assets.txt 2>/dev/null || true
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          pat = re.compile(r'^([0-9a-fA-F]{64})\s+\*?(.+)$')
+          entries = {}
+          remote = {line.strip() for line in Path('remote_assets.txt').read_text(encoding='utf-8').splitlines() if line.strip()} if Path('remote_assets.txt').exists() else set()
+          for path_str in ('old_sha256sums.txt', 'release/SHA256SUMS.txt'):
+              p = Path(path_str)
+              if not p.exists():
+                  continue
+              for raw in p.read_text(encoding='utf-8', errors='replace').splitlines():
+                  m = pat.match(raw.strip())
+                  if not m:
+                      continue
+                  digest, name = m.group(1).lower(), m.group(2).strip()
+                  if path_str == 'old_sha256sums.txt' and name not in remote:
+                      continue
+                  entries[name] = digest
+          if entries:
+              Path('release/SHA256SUMS.txt').write_text(
+                  ''.join(f'{digest}  {name}\n' for name, digest in sorted(entries.items())),
+                  encoding='utf-8',
+              )
+          PY
+          fi
 
           # 上传与更新单一固定 Release，覆盖更新安装包与构建记录说明，不抢占正式版标记
           if gh release view "$tag" >/dev/null 2>&1; then

@@ -53,7 +53,9 @@ class SettingsAboutGroupCard extends StatelessWidget {
             title: const Text('启动时自动检查更新'),
             subtitle: const Text('每天最多静默检查一次'),
             value: store.autoCheckUpdate,
-            onChanged: (value) => unawaited(store.setAutoCheckUpdate(value)),
+            onChanged: (value) => unawaited(
+              store.setAutoCheckUpdate(value).catchError((Object _) {}),
+            ),
           ),
         ],
         SettingsTile(

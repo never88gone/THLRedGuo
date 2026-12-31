@@ -412,21 +412,28 @@ class AppUpdateService {
       }
     }
 
+    final sortedAssets = List<UpdateAsset>.of(platformAssets)
+      ..sort((a, b) {
+        final ba = int.tryParse(a.buildNumber) ?? 0;
+        final bb = int.tryParse(b.buildNumber) ?? 0;
+        return bb.compareTo(ba);
+      });
+
     UpdateAsset? primaryAsset;
     var recommendedAbi = '';
-    if (platformAssets.isNotEmpty) {
+    if (sortedAssets.isNotEmpty) {
       if (platform == TargetPlatform.android) {
-        final preferred = _pickAndroidAsset(platformAssets, supportedAbis);
+        final preferred = _pickAndroidAsset(sortedAssets, supportedAbis);
         primaryAsset = preferred;
         recommendedAbi = preferred.abi;
       } else {
-        primaryAsset = platformAssets.first;
+        primaryAsset = sortedAssets.first;
       }
     }
 
     final assetBuild = primaryAsset?.buildNumber.isNotEmpty == true
         ? primaryAsset!.buildNumber
-        : platformAssets
+        : sortedAssets
               .map((asset) => asset.buildNumber)
               .firstWhere((value) => value.isNotEmpty, orElse: () => '');
 
@@ -461,7 +468,7 @@ class AppUpdateService {
       htmlUrl: htmlUrl,
       hasUpdate: hasUpdate,
       primaryAsset: primaryAsset,
-      availableAssets: platformAssets,
+      availableAssets: sortedAssets,
       checksumAsset: checksumAsset,
       publishedAt: publishedAt,
       recommendedAbi: recommendedAbi,
