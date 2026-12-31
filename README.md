@@ -188,7 +188,7 @@ open THLRedLook.xcodeproj
 
 ### Nintendo Switch 原生端
 
-从 GitHub Releases 下载的 `THLRedLook-1.0.0+<build>-switch.nro`（构建号与 Flutter / HarmonyOS 统一采用北京时间 `YYDDDHHmm` 规则，如 `263651540`）可直接放入 SD 卡 `/switch/` 目录，通过 Homebrew Menu 启动使用。推送至 `dev` 分支会自动执行交叉编译并上传 Actions 构建产物；推送至 `main` 分支（改动涉及 Switch 目录或相关构建脚本）或手动触发发布时，会自动打包 `.nro` 并滚动更新至同一个 GitHub Release 安装包集合中。
+从 GitHub Releases 下载的 `THLRedLook-1.0.0+<build>-switch.nro`（构建号与 Flutter / HarmonyOS 统一采用北京时间 `YYDDDHHmm` 规则，如 `263651540`）可直接放入 SD 卡 `/switch/` 目录，通过 Homebrew Menu 启动使用。推送至 `main` 分支（改动涉及 Switch 目录或相关构建脚本）或手动触发发布时，会自动打包 `.nro` 并滚动更新至同一个 GitHub Release 安装包集合中。
 
 ```bash
 cd switch

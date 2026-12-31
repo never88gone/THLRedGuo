@@ -2,7 +2,7 @@ name: Build Nintendo Switch (NRO)
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
     paths:
       - 'switch/**'
       - 'assets/branding/app_icon.png'
@@ -38,11 +38,11 @@ jobs:
 
       - name: 安装依赖与拉取三方源码
         run: |
-          apt-get update && apt-get install -y --no-install-recommends ffmpeg
+          apt-get update && apt-get install -y --no-install-recommends ffmpeg cmake ninja-build python3 git
           dkp-pacman -Sy --noconfirm --needed \
             switch-curl switch-mbedtls switch-libmpv switch-libjpeg-turbo \
             switch-libpng switch-libwebp switch-freetype switch-glad switch-glfw switch-glm \
-            deko3d switch-zlib cmake ninja python3 git
+            deko3d switch-zlib
           mkdir -p switch/third_party/nlohmann/nlohmann
           curl -fsSL https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp \
             -o switch/third_party/nlohmann/nlohmann/json.hpp
