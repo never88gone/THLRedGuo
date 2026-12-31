@@ -4,6 +4,7 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { RankingBoard, RankingItem, RankingPageResult } from '../../models/Ranking';
 import { CoreEngine } from '../../core/engine/CoreEngine';
+import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
 
 @Entry
 @Component
@@ -15,6 +16,7 @@ export struct RankingsPage {
   @State hasMore: boolean = true;
   @State isLoading: boolean = true;
   @State isLoadingMore: boolean = false;
+  private loadToken: number = 0;
 
   aboutToAppear(): void {
     this.loadBoards();
@@ -36,6 +38,7 @@ export struct RankingsPage {
   async loadRankings(boardIndex: number, page: number, append: boolean): Promise<void> {
     if (boardIndex < 0 || boardIndex >= this.boards.length) return;
     const board = this.boards[boardIndex];
+    const token = ++this.loadToken;
     if (append) {
       this.isLoadingMore = true;
     } else {
@@ -44,6 +47,7 @@ export struct RankingsPage {
 
     try {
       const res: RankingPageResult = await CoreEngine.getInstance().getRankings(board.boardId, page);
+      if (token !== this.loadToken || boardIndex !== this.selectedBoardIndex) return;
       if (append) {
         const seen = new Set<string>();
         const merged: RankingItem[] = [];
@@ -65,10 +69,13 @@ export struct RankingsPage {
       this.page = res.page;
       this.hasMore = res.hasMore;
     } catch (e) {
+      if (token !== this.loadToken) return;
       hilog.error(0x0000, 'RankingsPage', 'Failed to load rankings: %{public}s', JSON.stringify(e));
     } finally {
-      this.isLoading = false;
-      this.isLoadingMore = false;
+      if (token === this.loadToken) {
+        this.isLoading = false;
+        this.isLoadingMore = false;
+      }
     }
   }
 
@@ -78,6 +85,7 @@ export struct RankingsPage {
     this.items = [];
     this.page = 1;
     this.hasMore = true;
+    this.isLoading = true;
     await this.loadRankings(index, 1, false);
   }
 
@@ -171,15 +179,15 @@ export struct RankingsPage {
       }
 
       if (this.isLoading && this.items.length === 0) {
-        Column({ space: 10 }) {
-          LoadingProgress()
-            .width(44)
-            .height(44)
-            .color(AppColors.hongguoRed)
-          Text('正在加载短剧榜单...')
-            .fontSize(12)
-            .fontColor(AppColors.textSecondary)
+        Column() {
+          TanghuluLoadingView({
+            label: this.boards.length > this.selectedBoardIndex
+              ? `正在加载「${this.boards[this.selectedBoardIndex].title}」榜单...`
+              : '正在加载短剧榜单...',
+            hint: '正在同步最新榜单排行，请稍候片刻'
+          })
         }
+        .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {

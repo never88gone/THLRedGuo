@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:THLRedLook/utils/screen/app_layout.dart';
 import 'package:THLRedLook/views/catalog/catalog_filters.dart';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/ranking/ranking_models.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
+import 'package:THLRedLook/views/home/home_loading_view.dart';
 import 'package:THLRedLook/core/sources/source_reset_coordinator.dart';
 import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
 import 'package:THLRedLook/views/rankings/ranking_list_tile.dart';
@@ -195,9 +197,13 @@ class _RankingsScreenState extends State<RankingsScreen> {
       _updated = '';
       _page = 1;
       _hasMore = false;
+      _error = null;
+      _errorCode = '';
+      _failedMore = false;
+      _loading = true;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    _load();
+    _load(force: true);
   }
 
   @override
@@ -224,6 +230,7 @@ class _RankingsScreenState extends State<RankingsScreen> {
         .toList();
     final isWide = MediaQuery.sizeOf(context).width >= 600;
     final isWaterfall = _waterfallMode ?? isWide;
+    final isTelevision = AppLayout.isTelevision(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -329,38 +336,14 @@ class _RankingsScreenState extends State<RankingsScreen> {
               ),
             Expanded(
               child: _loading && items.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(
-                            width: 36,
-                            height: 36,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            '正在获取热播短剧榜单...',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _board?.source == 'hongguo'
-                                ? '正在连接榜单服务，数据未完整返回时会自动重试'
-                                : '正在同步最新榜单排行，请稍候片刻',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+                  ? HomeLoadingView(
+                      loadingMessage: _board == null
+                          ? '正在获取热播短剧榜单...'
+                          : '正在加载「${_board!.name}」榜单...',
+                      loadingHint: _board?.source == 'hongguo'
+                          ? '正在连接榜单服务，数据未完整返回时会自动重试'
+                          : '正在同步最新榜单排行，请稍候片刻',
+                      television: isTelevision,
                     )
                   : items.isEmpty
                   ? StatusPanel(

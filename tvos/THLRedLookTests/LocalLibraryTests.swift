@@ -829,7 +829,7 @@ final class VideoFeedTests: XCTestCase {
         XCTAssertEqual(requests, 1)
     }
 
-    func testRankingsSelectBoardSmoothTransitionDoesNotClearItemsInstantly() async {
+    func testRankingsSelectBoardClearsItemsAndShowsLoadingBeforeReload() async {
         let viewModel = RankingsViewModel()
         let board1 = RankingBoard(id: "board_1", name: "热播榜", description: "热播短剧")
         let board2 = RankingBoard(id: "board_2", name: "好评榜", description: "好评短剧")
@@ -837,12 +837,15 @@ final class VideoFeedTests: XCTestCase {
         viewModel.selectedBoard = board1
         let drama1 = Drama(id: "drama_1", title: "测试短剧1")
         viewModel.items = [drama1]
+        viewModel.ranks = [drama1.id: 1]
+        viewModel.hasMore = true
 
-        // 切换到 board2 时，旧数据 items 不应瞬间被粗暴清空成 []
         viewModel.selectBoard(board2)
-        XCTAssertEqual(viewModel.selectedBoard?.id, "board2".isEmpty ? "" : "board_2")
-        XCTAssertFalse(viewModel.items.isEmpty, "切换榜单时必须保留旧 items 进行平滑过渡，杜绝视图瞬时坍塌导致焦点丢失")
-        XCTAssertEqual(viewModel.items.first?.id, "drama_1")
+        XCTAssertEqual(viewModel.selectedBoard?.id, "board_2")
+        XCTAssertTrue(viewModel.items.isEmpty)
+        XCTAssertTrue(viewModel.ranks.isEmpty)
+        XCTAssertFalse(viewModel.hasMore)
+        XCTAssertTrue(viewModel.isLoading)
     }
 
 }

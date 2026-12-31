@@ -101,14 +101,12 @@ public final class RankingsViewModel: ObservableObject {
         isLoadingMore = false
         errorMessage = nil
         selectedBoard = board
-        if let cached = cachedByBoard[board.id] {
-            isLoading = false
-            apply(cached)
-            return
-        }
-        // 平滑切换：不粗暴清空 items，保留旧数据展示，杜绝下方视图瞬时坍塌导致焦点丢失
-        isLoading = true
+        cachedByBoard.removeValue(forKey: board.id)
+        items = []
+        ranks = [:]
+        page = 0
         hasMore = false
+        isLoading = true
         loadTask = Task {
             await loadRankings()
         }

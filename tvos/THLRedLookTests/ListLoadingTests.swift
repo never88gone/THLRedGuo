@@ -344,6 +344,16 @@ final class ListLoadingTests: XCTestCase {
     func testCatalogLoadingViewStoresCategoryName() {
         let view = TVCatalogLoadingView(categoryName: "漫剧")
         XCTAssertEqual(view.categoryName, "漫剧")
+        XCTAssertEqual(view.displayMessage, "正在载入【漫剧】短剧...")
+        XCTAssertEqual(view.loadingIdentifier, "catalog.loading")
+
+        let rankingView = TVCatalogLoadingView(
+            categoryName: "热播榜",
+            message: "正在载入【热播榜】榜单...",
+            accessibilityIdentifier: "ranking.loading"
+        )
+        XCTAssertEqual(rankingView.displayMessage, "正在载入【热播榜】榜单...")
+        XCTAssertEqual(rankingView.loadingIdentifier, "ranking.loading")
 
         XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 0.0), 0.0, accuracy: 0.001)
         XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 0.25), 1.0, accuracy: 0.001)

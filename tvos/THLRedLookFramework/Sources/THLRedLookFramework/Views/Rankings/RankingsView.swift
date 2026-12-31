@@ -18,6 +18,9 @@ public struct RankingsView: View {
     @FocusState private var focusedTarget: FocusTarget?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 32), count: 6)
+    private var isShowingRankingsLoading: Bool {
+        viewModel.isLoading && viewModel.items.isEmpty
+    }
 
     public var focusCategoryTrigger: Int = 0
     public var onRequestFocusTopNav: (() -> Void)? = nil
@@ -48,10 +51,13 @@ public struct RankingsView: View {
                 VStack(spacing: 20) {
                     boardsHeader
 
-                    if viewModel.isLoading && viewModel.items.isEmpty {
-                        Spacer()
-                        ProgressView("正在载入排行榜...")
-                        Spacer()
+                    if isShowingRankingsLoading {
+                        TVCatalogLoadingView(
+                            categoryName: viewModel.selectedBoard?.name ?? "榜单",
+                            message: viewModel.selectedBoard.map { "正在载入【\($0.name)】榜单..." } ?? "正在载入排行榜...",
+                            accessibilityIdentifier: "ranking.loading"
+                        )
+                        .transition(.opacity)
                     } else if viewModel.items.isEmpty {
                         Spacer()
                         VStack(spacing: 16) {
@@ -129,6 +135,7 @@ public struct RankingsView: View {
                         }
                     }
                 }
+                .animation(.easeInOut(duration: 0.25), value: isShowingRankingsLoading)
                 .task(id: currentActiveSource) {
                     await viewModel.loadBoards(forSource: currentActiveSource)
                     await viewModel.loadRankings()
@@ -140,7 +147,11 @@ public struct RankingsView: View {
         }
         .onChange(of: viewModel.items) { items in
             finishPendingRowFocus()
-            if pendingCardFocus, let first = items.first {
+            if items.isEmpty {
+                if case .card = focusedTarget, !selectedBoardID.isEmpty {
+                    focusedTarget = .board(selectedBoardID)
+                }
+            } else if pendingCardFocus, let first = items.first {
                 pendingCardFocus = false
                 focusedTarget = .card(first.id)
                 NSLog("🎯 [FOCUS_TRACE] Rankings pendingCardFocus -> 成功聚焦首项卡片: %@", first.id)

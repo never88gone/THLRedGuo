@@ -2,9 +2,21 @@ import SwiftUI
 
 public struct TVCatalogLoadingView: View {
     public let categoryName: String
+    public let message: String?
+    public let loadingIdentifier: String
 
-    public init(categoryName: String) {
+    public init(
+        categoryName: String,
+        message: String? = nil,
+        accessibilityIdentifier: String = "catalog.loading"
+    ) {
         self.categoryName = categoryName
+        self.message = message
+        self.loadingIdentifier = accessibilityIdentifier
+    }
+
+    public var displayMessage: String {
+        message ?? "正在载入【\(categoryName)】短剧..."
     }
 
     public static func litAmount(forIndex index: Int, cycleProgress: Double) -> Double {
@@ -32,15 +44,15 @@ public struct TVCatalogLoadingView: View {
                     .frame(width: 160, height: 200)
             }
 
-            Text("正在载入【\(categoryName)】短剧...")
+            Text(displayMessage)
                 .font(.system(size: 28, weight: .medium))
                 .foregroundColor(TVColors.textSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("catalog.loading")
-        .accessibilityLabel("正在载入【\(categoryName)】短剧...")
+        .accessibilityIdentifier(loadingIdentifier)
+        .accessibilityLabel(displayMessage)
     }
 }
 
