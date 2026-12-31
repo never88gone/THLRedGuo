@@ -684,8 +684,16 @@ class AppUpdateService {
     final resolvedMessenger =
         messenger ??
         (context.mounted ? ScaffoldMessenger.maybeOf(context) : null);
-    final uri = Uri.parse(url);
     try {
+      final uri = Uri.parse(url.trim());
+      if (uri.scheme != 'https' && uri.scheme != 'http') {
+        await _copyAndNotifyWithMessenger(
+          resolvedMessenger,
+          url,
+          fallbackLabel ?? '下载链接',
+        );
+        return false;
+      }
       final launched = await launchUrl(
         uri,
         mode: LaunchMode.externalApplication,

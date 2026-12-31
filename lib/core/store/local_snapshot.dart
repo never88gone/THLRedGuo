@@ -35,6 +35,9 @@ class LocalSnapshot {
     'displayMode',
     'themeMode',
     'keepScreenOn',
+    'autoCheckUpdate',
+    'lastUpdateCheckAtMs',
+    'ignoredUpdateKey',
     'autoExport',
     'exportPosters',
     'sourceGateEnabled',
@@ -85,6 +88,7 @@ class LocalSnapshot {
       final boolean = {
         'hideVip',
         'keepScreenOn',
+        'autoCheckUpdate',
         'autoExport',
         'exportPosters',
         'sourceGateEnabled',

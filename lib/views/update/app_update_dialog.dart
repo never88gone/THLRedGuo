@@ -155,7 +155,14 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
   Future<void> _ignoreThisVersion() async {
     final store = widget.store;
     if (store != null) {
-      await store.setIgnoredUpdateKey(widget.info.updateKey);
+      try {
+        await store.setIgnoredUpdateKey(widget.info.updateKey);
+      } catch (_) {
+        if (mounted) {
+          AppToast.error(context, '保存忽略状态失败，请稍后重试');
+        }
+        return;
+      }
     }
     if (mounted) Navigator.of(context).pop();
   }
