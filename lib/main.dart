@@ -65,6 +65,8 @@ Future<void> main(List<String> arguments) async {
           size: savedWindow.size,
           minimumSize: DesktopWindowPersistence.minimumWindowSize,
           center: savedWindow.position == null,
+          titleBarStyle: TitleBarStyle.hidden,
+          windowButtonVisibility: true,
         );
         persistence.setRestoring(true);
         windowManager.waitUntilReadyToShow(windowOptions, () async {

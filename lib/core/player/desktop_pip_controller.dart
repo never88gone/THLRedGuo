@@ -289,7 +289,7 @@ class DesktopPipController extends ChangeNotifier {
       if (_appliedFrameless) {
         try {
           await _adapter.setTitleBarStyle(
-            _isWindows ? TitleBarStyle.hidden : TitleBarStyle.normal,
+            TitleBarStyle.hidden,
             windowButtonVisibility: !_isWindows,
           );
         } catch (_) {}
@@ -312,7 +312,7 @@ class DesktopPipController extends ChangeNotifier {
     try {
       if (_appliedFrameless) {
         await _adapter.setTitleBarStyle(
-          _isWindows ? TitleBarStyle.hidden : TitleBarStyle.normal,
+          TitleBarStyle.hidden,
           windowButtonVisibility: !_isWindows,
         );
         _appliedFrameless = false;

@@ -96,6 +96,13 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
       widget.forceVisibleForTesting ||
       (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows);
 
+  bool get _isMacOS =>
+      !widget.forceVisibleForTesting &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.macOS;
+
+  bool get _isDesktopTitleBar => _isWindows || _isMacOS;
+
   @override
   void initState() {
     super.initState();
@@ -103,7 +110,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
     WindowsWindowTitleBar._externalSyncTick.addListener(
       _onExternalSyncRequested,
     );
-    if (_isWindows) {
+    if (_isDesktopTitleBar) {
       WidgetsBinding.instance.addObserver(this);
       _adapter.addListener(this);
       unawaited(_syncWindowState());
@@ -117,7 +124,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
       _onExternalSyncRequested,
     );
     _pip.removeListener(_onPipChanged);
-    if (_isWindows) {
+    if (_isDesktopTitleBar) {
       WidgetsBinding.instance.removeObserver(this);
       _adapter.removeListener(this);
     }
@@ -125,7 +132,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   }
 
   void _onExternalSyncRequested() {
-    if (!mounted || !_isWindows) return;
+    if (!mounted || !_isDesktopTitleBar) return;
     unawaited(_syncWindowState());
   }
 
@@ -240,11 +247,22 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
 
   @override
   Widget build(BuildContext context) {
-    if (!_isWindows || _fullScreen || _pip.isActive) {
+    if (!_isDesktopTitleBar || _fullScreen || _pip.isActive) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
+    if (_isMacOS) {
+      return ExcludeFocus(
+        child: GestureDetector(
+          key: const ValueKey('macos-titlebar-drag-area'),
+          behavior: HitTestBehavior.translucent,
+          onPanStart: (_) => unawaited(_adapter.startDragging()),
+          onDoubleTap: _toggleMaximize,
+          child: Container(height: 28, color: theme.scaffoldBackgroundColor),
+        ),
+      );
+    }
     final dark = theme.brightness == Brightness.dark;
     final foreground = dark
         ? AppColors.textPrimaryDark
