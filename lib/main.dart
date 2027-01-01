@@ -427,41 +427,36 @@ class DuanjuApp extends StatelessWidget {
                     ): ActivateIntent(),
                     SingleActivator(LogicalKeyboardKey.goBack): DismissIntent(),
                   },
-                  child: Column(
-                    children: [
-                      const WindowsWindowTitleBar(),
-                      Expanded(
-                        child: Stack(
-                          children: [
-                            FocusTraversalGroup(child: child!),
-                            if (privacyController?.isLocked == true)
-                              Positioned.fill(
-                                child: PrivacyLockPage(
-                                  controller: privacyController!,
-                                ),
-                              ),
-                            if (privacyController?.isBlurred == true &&
-                                privacyController?.isLocked != true)
-                              Positioned.fill(
-                                child: IgnorePointer(
-                                  child: ClipRect(
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(
-                                        sigmaX: 25,
-                                        sigmaY: 25,
-                                      ),
-                                      child: Container(
-                                        color: AppColors
-                                            .playerGestureHudBackground,
-                                      ),
-                                    ),
+                  child: WindowsWindowTitleBar(
+                    child: Stack(
+                      children: [
+                        FocusTraversalGroup(child: child!),
+                        if (privacyController?.isLocked == true)
+                          Positioned.fill(
+                            child: PrivacyLockPage(
+                              controller: privacyController!,
+                            ),
+                          ),
+                        if (privacyController?.isBlurred == true &&
+                            privacyController?.isLocked != true)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: ClipRect(
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 25,
+                                    sigmaY: 25,
+                                  ),
+                                  child: Container(
+                                    color: AppColors
+                                        .playerGestureHudBackground,
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                      ),
-                    ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

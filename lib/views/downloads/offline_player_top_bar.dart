@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 class OfflinePlayerTopBar extends StatelessWidget {
   const OfflinePlayerTopBar({
@@ -36,7 +37,12 @@ class OfflinePlayerTopBar extends StatelessWidget {
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: EdgeInsets.fromLTRB(
+              8,
+              4,
+              8 + WindowsWindowTitleBar.topRightInsetOf(context),
+              4,
+            ),
             child: Row(
               children: [
                 IconButton(

@@ -140,7 +140,7 @@ class _FakePipWindowAdapter extends DesktopPipWindowAdapter {
 }
 
 void main() {
-  testWidgets('Windows 自定义无系统边框标题栏支持拖拽、双击最大化、按钮控制与全屏/画中画自动隐藏', (tester) async {
+  testWidgets('Windows 去掉顶部占位横条，内容从顶边铺满并保留右上角悬浮控制与顶部拖拽区', (tester) async {
     final adapter = _FakeTitleBarAdapter();
     final pip = DesktopPipController.instance;
     pip.configureForTesting(
@@ -150,18 +150,28 @@ void main() {
     );
     addTearDown(pip.resetForTesting);
 
+    var actionTapCount = 0;
+
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
-        home: Column(
-          children: [
-            WindowsWindowTitleBar(
-              adapter: adapter,
-              pipController: pip,
-              forceVisibleForTesting: true,
+        home: WindowsWindowTitleBar(
+          adapter: adapter,
+          pipController: pip,
+          forceVisibleForTesting: true,
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('页面标题'),
+              actions: [
+                IconButton(
+                  key: const ValueKey('sample-appbar-action'),
+                  onPressed: () => actionTapCount++,
+                  icon: const Icon(Icons.search_rounded),
+                ),
+              ],
             ),
-            const Expanded(child: SizedBox.expand()),
-          ],
+            body: const SizedBox.expand(),
+          ),
         ),
       ),
     );
@@ -171,7 +181,22 @@ void main() {
       find.byKey(const ValueKey('windows-custom-title-bar')),
       findsOneWidget,
     );
-    expect(find.text(appName), findsOneWidget);
+    expect(find.text(appName), findsNothing);
+
+    final scaffoldRect = tester.getRect(find.byType(Scaffold));
+    expect(scaffoldRect.top, 0);
+
+    final controlsRect = tester.getRect(
+      find.byKey(const ValueKey('windows-custom-title-bar')),
+    );
+    final actionRect = tester.getRect(
+      find.byKey(const ValueKey('sample-appbar-action')),
+    );
+    expect(actionRect.right, lessThanOrEqualTo(controlsRect.left));
+
+    await tester.tap(find.byKey(const ValueKey('sample-appbar-action')));
+    await tester.pump();
+    expect(actionTapCount, 1);
 
     await tester.drag(
       find.byKey(const ValueKey('win-titlebar-drag-area')),
