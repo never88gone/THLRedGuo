@@ -66,13 +66,16 @@ public struct PosterArtworkView: View {
                 endPoint: .bottomTrailing
             )
 
-            // 背景微光装饰
+            // 背景微光装饰（径向渐变替代离屏模糊，降低多列网格滚动开销）
             VStack {
                 HStack {
-                    Circle()
-                        .fill(TVColors.white.opacity(0.12))
-                        .frame(width: 80, height: 80)
-                        .blur(radius: 20)
+                    RadialGradient(
+                        colors: [TVColors.white.opacity(0.16), TVColors.white.opacity(0)],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 56
+                    )
+                    .frame(width: 112, height: 112)
                     Spacer()
                 }
                 Spacer()

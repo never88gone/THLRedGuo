@@ -34,6 +34,8 @@ public final class SearchViewModel: ObservableObject {
     private var submittedSource = ""
     private var generation = 0
     private var debounceTask: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+    private var loadMoreTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
     public init(repository: NativeRepository = .shared, store: LocalStore = .shared) {
@@ -48,6 +50,11 @@ public final class SearchViewModel: ObservableObject {
                 guard effective.isEmpty || effective.lowercased() != submittedSource.lowercased() else { return }
                 guard source.isEmpty || source.lowercased() != submittedSource.lowercased() else { return }
                 generation += 1
+                debounceTask?.cancel()
+                searchTask?.cancel()
+                searchTask = nil
+                loadMoreTask?.cancel()
+                loadMoreTask = nil
                 isLoading = false
                 isLoadingMore = false
                 hasMore = false
@@ -113,7 +120,13 @@ public final class SearchViewModel: ObservableObject {
     }
 
     public func clearSearch() {
+        generation += 1
         debounceTask?.cancel()
+        searchTask?.cancel()
+        searchTask = nil
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
+        submittedQuery = ""
         query = ""
         searchResults = []
         hasSearched = false
@@ -131,6 +144,9 @@ public final class SearchViewModel: ObservableObject {
         let target = (keyword ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return }
         debounceTask?.cancel()
+        searchTask?.cancel()
+        loadMoreTask?.cancel()
+        loadMoreTask = nil
         generation += 1
         let ticket = generation
         submittedSource = !activeSourceId.isEmpty ? activeSourceId : "hongguo"
@@ -143,60 +159,85 @@ public final class SearchViewModel: ObservableObject {
         errorMessage = nil
         store.addSearchKeyword(target)
 
-        await JSSourceService.shared.initialize()
-        guard ticket == generation else { return }
-        let source = !activeSourceId.isEmpty ? activeSourceId : "hongguo"
-        let lowerSource = source.lowercased()
-        submittedSource = source
-        submittedQuery = target
-        do {
-            let res = try await repository.loadCatalog(
-                source: source,
-                page: 1,
-                query: target,
-                force: true
-            )
-            guard ticket == generation else { return }
-            store.refreshDramas(res.items)
-            page = res.page
-            submittedQuery = target
-            submittedSource = source
-            hasMore = res.hasMore
-            searchResults = res.items.filter { drama in
-                let s = drama.source.lowercased()
-                return s.isEmpty || s == lowerSource
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if ticket == self.generation {
+                    self.isLoading = false
+                    self.searchTask = nil
+                }
             }
-        } catch {
-            guard ticket == generation else { return }
-            errorMessage = error.localizedDescription
-            searchResults = []
+            await JSSourceService.shared.initialize()
+            guard !Task.isCancelled, ticket == self.generation else { return }
+            let source = !self.activeSourceId.isEmpty ? self.activeSourceId : "hongguo"
+            let lowerSource = source.lowercased()
+            self.submittedSource = source
+            self.submittedQuery = target
+            do {
+                let res = try await self.repository.loadCatalog(
+                    source: source,
+                    page: 1,
+                    query: target,
+                    force: true
+                )
+                guard !Task.isCancelled, ticket == self.generation else { return }
+                self.store.refreshDramas(res.items)
+                self.page = res.page
+                self.submittedQuery = target
+                self.submittedSource = source
+                self.hasMore = res.hasMore
+                self.searchResults = res.items.filter { drama in
+                    let s = drama.source.lowercased()
+                    return s.isEmpty || s == lowerSource
+                }
+            } catch {
+                guard !Task.isCancelled, ticket == self.generation else { return }
+                self.errorMessage = error.localizedDescription
+                self.searchResults = []
+            }
         }
-        isLoading = false
+        searchTask = task
+        await task.value
     }
 
     public func loadMore() async {
         guard hasMore, !isLoading, !isLoadingMore, !submittedQuery.isEmpty else { return }
         let ticket = generation
+        let targetSource = submittedSource
+        let targetQuery = submittedQuery
+        let nextPage = page + 1
+        loadMoreTask?.cancel()
         isLoadingMore = true
         errorMessage = nil
-        do {
-            let result = try await repository.loadCatalog(source: submittedSource, page: page + 1, query: submittedQuery)
-            guard ticket == generation else { return }
-            store.refreshDramas(result.items)
-            let lowerSource = submittedSource.lowercased()
-            let existing = Set(searchResults.map(\.id))
-            searchResults.append(contentsOf: result.items.filter { drama in
-                guard !existing.contains(drama.id) else { return false }
-                let s = drama.source.lowercased()
-                return s.isEmpty || s == lowerSource
-            })
-            page = result.page
-            hasMore = result.hasMore
-        } catch {
-            guard ticket == generation else { return }
-            errorMessage = error.localizedDescription
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if ticket == self.generation {
+                    self.isLoadingMore = false
+                    self.loadMoreTask = nil
+                }
+            }
+            do {
+                let result = try await self.repository.loadCatalog(source: targetSource, page: nextPage, query: targetQuery)
+                guard !Task.isCancelled, ticket == self.generation else { return }
+                self.store.refreshDramas(result.items)
+                let lowerSource = targetSource.lowercased()
+                let existing = Set(self.searchResults.map(\.id))
+                self.searchResults.append(contentsOf: result.items.filter { drama in
+                    guard !existing.contains(drama.id) else { return false }
+                    let s = drama.source.lowercased()
+                    return s.isEmpty || s == lowerSource
+                })
+                self.page = result.page
+                self.hasMore = result.hasMore
+            } catch {
+                guard !Task.isCancelled, ticket == self.generation else { return }
+                self.errorMessage = error.localizedDescription
+            }
         }
-        isLoadingMore = false
+        loadMoreTask = task
+        await task.value
     }
 
     public func clearHistory() {

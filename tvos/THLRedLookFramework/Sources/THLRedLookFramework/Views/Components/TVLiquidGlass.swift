@@ -146,18 +146,13 @@ public struct TVLiquidGlassSurface<S: InsettableShape>: View {
                     )
                 )
 
-            GeometryReader { geo in
-                let glossHeight = min(max(geo.size.height * 0.28, 4), 16)
-                VStack(spacing: 0) {
-                    LinearGradient(
-                        colors: [glossColor, glossColor.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: glossHeight)
-                    Spacer(minLength: 0)
-                }
-            }
+            LinearGradient(
+                colors: [glossColor, glossColor.opacity(0)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(maxHeight: 14)
+            .frame(maxHeight: .infinity, alignment: .top)
             .clipShape(shape)
             .allowsHitTesting(false)
 

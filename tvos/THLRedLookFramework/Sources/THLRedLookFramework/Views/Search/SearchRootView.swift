@@ -210,30 +210,41 @@ public struct SearchRootView: View {
                                 .foregroundColor(TVColors.textSecondary)
                                 .padding(.horizontal, 48)
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 18) {
-                                    ForEach(viewModel.suggestions, id: \.self) { sug in
-                                        TVCapsuleButton(
-                                            title: sug,
-                                            isSelected: false,
-                                            isFocused: focusedTarget == .suggestion(sug),
-                                            onUpCommand: {
-                                                focusedTarget = .query
-                                            },
-                                            onDownCommand: {
-                                                if !viewModel.historyKeywords.isEmpty {
-                                                    focusedTarget = .history(viewModel.historyKeywords.first!)
+                            ScrollViewReader { proxy in
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 18) {
+                                        ForEach(viewModel.suggestions, id: \.self) { sug in
+                                            TVCapsuleButton(
+                                                title: sug,
+                                                isSelected: false,
+                                                isFocused: focusedTarget == .suggestion(sug),
+                                                onUpCommand: {
+                                                    focusedTarget = .query
+                                                },
+                                                onDownCommand: {
+                                                    if !viewModel.historyKeywords.isEmpty {
+                                                        focusedTarget = .history(viewModel.historyKeywords.first!)
+                                                    }
                                                 }
+                                            ) {
+                                                Task { await viewModel.executeSearch(keyword: sug) }
                                             }
-                                        ) {
-                                            Task { await viewModel.executeSearch(keyword: sug) }
+                                            .id(SearchFocus.suggestion(sug))
+                                            .focused($focusedTarget, equals: .suggestion(sug))
+                                            .accessibilityIdentifier("search.suggestion.\(sug)")
                                         }
-                                        .focused($focusedTarget, equals: .suggestion(sug))
-                                        .accessibilityIdentifier("search.suggestion.\(sug)")
+                                    }
+                                    .padding(.horizontal, 48)
+                                    .padding(.vertical, 8)
+                                }
+                                .clipShape(Rectangle().inset(by: -30))
+                                .onChange(of: focusedTarget) { _, target in
+                                    if case .suggestion = target {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            proxy.scrollTo(target, anchor: .center)
+                                        }
                                     }
                                 }
-                                .padding(.horizontal, 48)
-                                .padding(.vertical, 8)
                             }
                         }
                         .focusSection()
@@ -260,29 +271,40 @@ public struct SearchRootView: View {
                             }
                             .padding(.horizontal, 48)
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 18) {
-                                    ForEach(viewModel.historyKeywords, id: \.self) { kw in
-                                        TVCapsuleButton(
-                                            title: kw,
-                                            isSelected: false,
-                                            isFocused: focusedTarget == .history(kw),
-                                            onUpCommand: {
-                                                if let firstSug = viewModel.suggestions.first {
-                                                    focusedTarget = .suggestion(firstSug)
-                                                } else {
-                                                    focusedTarget = .query
+                            ScrollViewReader { proxy in
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 18) {
+                                        ForEach(viewModel.historyKeywords, id: \.self) { kw in
+                                            TVCapsuleButton(
+                                                title: kw,
+                                                isSelected: false,
+                                                isFocused: focusedTarget == .history(kw),
+                                                onUpCommand: {
+                                                    if let firstSug = viewModel.suggestions.first {
+                                                        focusedTarget = .suggestion(firstSug)
+                                                    } else {
+                                                        focusedTarget = .query
+                                                    }
                                                 }
+                                            ) {
+                                                Task { await viewModel.executeSearch(keyword: kw) }
                                             }
-                                        ) {
-                                            Task { await viewModel.executeSearch(keyword: kw) }
+                                            .id(SearchFocus.history(kw))
+                                            .focused($focusedTarget, equals: .history(kw))
+                                            .accessibilityIdentifier("search.history.\(kw)")
                                         }
-                                        .focused($focusedTarget, equals: .history(kw))
-                                        .accessibilityIdentifier("search.history.\(kw)")
+                                    }
+                                    .padding(.horizontal, 48)
+                                    .padding(.vertical, 8)
+                                }
+                                .clipShape(Rectangle().inset(by: -30))
+                                .onChange(of: focusedTarget) { _, target in
+                                    if case .history = target {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            proxy.scrollTo(target, anchor: .center)
+                                        }
                                     }
                                 }
-                                .padding(.horizontal, 48)
-                                .padding(.vertical, 8)
                             }
                         }
                         .focusSection()
@@ -290,11 +312,12 @@ public struct SearchRootView: View {
 
                     // 搜索结果展示或加载指示
                     if viewModel.isLoading {
-                        Spacer()
-                        ProgressView("正在搜索中...")
-                            .font(.system(size: 22))
-                            .foregroundColor(TVColors.textPrimary)
-                        Spacer()
+                        TVCatalogLoadingView(
+                            categoryName: "搜索",
+                            message: "正在搜索中...",
+                            accessibilityIdentifier: "search.loading"
+                        )
+                        .transition(.opacity)
                     } else if viewModel.hasSearched && viewModel.searchResults.isEmpty {
                         Spacer()
                         VStack(spacing: 18) {

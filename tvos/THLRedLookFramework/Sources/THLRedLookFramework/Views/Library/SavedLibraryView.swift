@@ -259,23 +259,28 @@ public struct SavedLibraryView: View {
                           VStack(spacing: 24) {
                             if viewModel.selectedTab == .anchors {
                                 if loadingPresentation == .emptyCentered {
-                                    ProgressView("正在获取账号列表").frame(maxWidth: .infinity, minHeight: 300)
+                                    TVCatalogLoadingView(
+                                        categoryName: viewModel.selectedTab.label,
+                                        message: "正在获取账号列表",
+                                        accessibilityIdentifier: "library.loading"
+                                    )
+                                    .frame(maxWidth: .infinity, minHeight: 360)
                                 } else if viewModel.followedAnchorsList.isEmpty {
-                                    VStack(spacing: 24) {
-                                        Text(emptyMessage).font(.system(size: 29, weight: .medium))
-                                        TVButton(title: (!viewModel.officialAccount && viewModel.selectedTab == .anchors) ? "登录红果账号" : (viewModel.officialAccount ? "刷新列表" : "去探索短剧"),
-                                            icon: (!viewModel.officialAccount && viewModel.selectedTab == .anchors) ? "person.crop.circle.badge.plus" : (viewModel.officialAccount ? "arrow.clockwise" : "sparkles.tv"),
-                                            isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(contentUpTarget, with: proxy) }, onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }) {
-                                            if !viewModel.officialAccount && viewModel.selectedTab == .anchors {
-                                                showingLogin = true
-                                            } else if viewModel.officialAccount {
-                                                Task { await viewModel.loadAccount(.anchors, refresh: true) }
-                                            } else {
-                                                requestTopNavigation()
-                                            }
-                                        }.focused($focusedTarget, equals: .emptyAction).accessibilityIdentifier("library.emptyAction").id(LibraryFocusTarget.emptyAction)
+                                    LibraryEmptyStateView(
+                                        message: emptyMessage,
+                                        buttonTitle: !viewModel.officialAccount ? "登录红果账号" : "刷新列表",
+                                        buttonIcon: !viewModel.officialAccount ? "person.crop.circle.badge.plus" : "arrow.clockwise",
+                                        isFocused: focusedTarget == .emptyAction,
+                                        focusedTarget: $focusedTarget,
+                                        onUpCommand: { focus(contentUpTarget, with: proxy) },
+                                        onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }
+                                    ) {
+                                        if !viewModel.officialAccount {
+                                            showingLogin = true
+                                        } else {
+                                            Task { await viewModel.loadAccount(.anchors, refresh: true) }
+                                        }
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 300)
                                 } else {
                                     LazyVGrid(columns: columns, spacing: 36) {
                                         ForEach(Array(viewModel.followedAnchorsList.enumerated()), id: \.element.id) { index, anchor in
@@ -298,24 +303,31 @@ public struct SavedLibraryView: View {
                                     .padding(.vertical, 24)
                                 }
                             } else if loadingPresentation == .emptyCentered {
-                                ProgressView("正在获取账号列表").frame(maxWidth: .infinity, minHeight: 300)
+                                TVCatalogLoadingView(
+                                    categoryName: viewModel.selectedTab.label,
+                                    message: "正在获取账号列表",
+                                    accessibilityIdentifier: "library.loading"
+                                )
+                                .frame(maxWidth: .infinity, minHeight: 360)
                             } else if videoRows.isEmpty {
                                 let requiresLogin = !viewModel.officialAccount && (viewModel.selectedTab == .liked || viewModel.selectedTab == .reservations)
-                                VStack(spacing: 24) {
-                                    Text(emptyMessage).font(.system(size: 29, weight: .medium))
-                                    TVButton(title: requiresLogin ? "登录红果账号" : (viewModel.officialAccount ? "刷新列表" : "去探索短剧"),
-                                        icon: requiresLogin ? "person.crop.circle.badge.plus" : (viewModel.officialAccount ? "arrow.clockwise" : "sparkles.tv"),
-                                        isFocused: focusedTarget == .emptyAction, onUpCommand: { focus(contentUpTarget, with: proxy) }, onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }) {
-                                        if requiresLogin {
-                                            showingLogin = true
-                                        } else if viewModel.officialAccount {
-                                            Task { await viewModel.loadAccount(viewModel.selectedTab, refresh: true) }
-                                        } else {
-                                            requestTopNavigation()
-                                        }
-                                    }.focused($focusedTarget, equals: .emptyAction).accessibilityIdentifier("library.emptyAction").id(LibraryFocusTarget.emptyAction)
+                                LibraryEmptyStateView(
+                                    message: emptyMessage,
+                                    buttonTitle: requiresLogin ? "登录红果账号" : (viewModel.officialAccount ? "刷新列表" : "去探索短剧"),
+                                    buttonIcon: requiresLogin ? "person.crop.circle.badge.plus" : (viewModel.officialAccount ? "arrow.clockwise" : "sparkles.tv"),
+                                    isFocused: focusedTarget == .emptyAction,
+                                    focusedTarget: $focusedTarget,
+                                    onUpCommand: { focus(contentUpTarget, with: proxy) },
+                                    onLeftCommand: { focus(.mainTab(viewModel.selectedTab), with: proxy) }
+                                ) {
+                                    if requiresLogin {
+                                        showingLogin = true
+                                    } else if viewModel.officialAccount {
+                                        Task { await viewModel.loadAccount(viewModel.selectedTab, refresh: true) }
+                                    } else {
+                                        requestTopNavigation()
+                                    }
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 300)
                             } else {
                                 LazyVGrid(columns: columns, spacing: 36) {
                                     ForEach(Array(videoRows.enumerated()), id: \.element.id) { index, row in
@@ -504,11 +516,6 @@ public struct SavedLibraryView: View {
         }
         return viewModel.selectedTab == .history ? "暂无观看记录" : "暂无点赞剧集"
     }
-    private var avatar: some View {
-        TVAvatarCachedImage(urlString: account.account?.avatar, size: 48) {
-            Image(systemName: "person.crop.circle.fill").resizable()
-        }
-    }
     private func requestTopNavigation() { focusSequence += 1; focusedTarget = nil; onRequestFocusTopNav?() }
     private func focus(_ target: LibraryFocusTarget, with proxy: ScrollViewProxy) {
         focusSequence += 1; let sequence = focusSequence
@@ -595,33 +602,12 @@ public struct SavedLibraryView: View {
 
     @ViewBuilder
     private func accountButtonLabel(isFocused: Bool) -> some View {
-        HStack(spacing: 12) {
-            if viewModel.officialAccount {
-                avatar
-                    .frame(width: 36, height: 36)
-                    .overlay(Circle().stroke(TVColors.borderMedium, lineWidth: 1.2))
-                Text(account.account?.nickname ?? "红果用户")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.pureWhite.opacity(0.85) : TVColors.textMuted)
-            } else {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.primary)
-                Text("登录")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(isFocused ? TVColors.pureWhite : TVColors.textPrimary)
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 12)
-        .tvLiquidGlass(.surface, cornerRadius: 18, isFocused: isFocused)
-        .scaleEffect(isFocused ? 1.05 : 1.0)
-        .animation(TVTheme.focusSpringAnimation, value: isFocused)
-        .focusEffectDisabled()
+        LibraryAccountBadgeLabel(
+            officialAccount: viewModel.officialAccount,
+            nickname: account.account?.nickname,
+            avatarURL: account.account?.avatar,
+            isFocused: isFocused
+        )
     }
 }
 

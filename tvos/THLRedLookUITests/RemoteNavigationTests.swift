@@ -5986,4 +5986,87 @@ extension RemoteNavigationTests {
         XCTAssertEqual(app.buttons["nav.settings"].frame.midY, settingsNavMidYBefore, accuracy: 2.0)
     }
 
+    func testVisualOptimizationShowcaseAndScreenshots() throws {
+        continueAfterFailure = false
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launchArguments = ["-testPage", "catalog"]
+        app.launch()
+        defer { app.terminate() }
+
+        let screenshotDir = URL(fileURLWithPath: "/Users/never88gone/.gemini/antigravity/brain/78fa14d0-288b-4e8f-86e6-1d40abdc3d60/screenshots")
+        try FileManager.default.createDirectory(at: screenshotDir, withIntermediateDirectories: true)
+
+        func capture(_ fileName: String) throws {
+            let shot = XCUIScreen.main.screenshot()
+            try shot.pngRepresentation.write(to: screenshotDir.appendingPathComponent(fileName))
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = fileName
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        // 1. 发现页：液态玻璃导航栏与无离屏 blur/阴影优化后的卡片网格聚焦态
+        wait("catalog loaded", seconds: 45) { self.app.buttons["catalog.result.0"].exists }
+        press(.right, focus: "catalog.category.app:discover:all")
+        press(.down, focus: "catalog.result.0")
+        try capture("opt_1_catalog_glass_cards.png")
+
+        // 2. 进入详情页：验证降采样背景模糊与拆分后的辅助视图渲染
+        press(.select)
+        wait("detail opened", seconds: 45) { self.app.buttons["detail.play"].hasFocus }
+        try capture("opt_2_detail_ambient.png")
+        press(.menu)
+        wait("back to catalog card", seconds: 15) { self.app.buttons["catalog.result.0"].hasFocus }
+
+        // 3. 切到搜索页：验证猜你想搜横向 ScrollViewReader 居中滚动 + 搜索通用糖葫芦 loading + 搜索结果
+        press(.menu, focus: "nav.catalog")
+        press(.down, focus: "nav.feed")
+        press(.down, focus: "nav.rankings")
+        press(.down, focus: "nav.search")
+        wait("search suggestions visible", seconds: 20) {
+            self.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.suggestion.'")).count >= 5
+        }
+        press(.right, focus: "search.query")
+        press(.down)
+        wait("suggestion focused", seconds: 10) {
+            self.yaoSnapshots().contains { $0.hasFocus && $0.identifier.hasPrefix("search.suggestion.") }
+        }
+        for _ in 0..<5 { press(.right) }
+        sleep(1)
+        let scrolledSuggestion = self.yaoSnapshots().first { $0.hasFocus && $0.identifier.hasPrefix("search.suggestion.") }
+        XCTAssertNotNil(scrolledSuggestion)
+        if let frame = scrolledSuggestion?.frame {
+            XCTAssertGreaterThan(frame.minX, 0)
+            XCTAssertLessThan(frame.maxX, 1920)
+        }
+        try capture("opt_3_search_suggestions_scrolled.png")
+
+        press(.select)
+        let searchLoading = app.descendants(matching: .any)["search.loading"]
+        var sawSearchLoading = false
+        let searchDeadline = Date().addingTimeInterval(3.0)
+        while Date() < searchDeadline {
+            if searchLoading.exists {
+                sawSearchLoading = true
+                try capture("opt_4_search_loading.png")
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(sawSearchLoading, "搜索触发时应展示通用糖葫芦加载动画 search.loading")
+        wait("search results appeared", seconds: 45) { self.app.buttons["search.result.0"].exists && !searchLoading.exists }
+        try capture("opt_5_search_results.png")
+
+        // 4. 切到我的页面：验证拆分子视图与空态/库列表及账号按钮渲染
+        press(.menu, focus: "nav.search")
+        press(.down, focus: "nav.library")
+        press(.right)
+        wait("library focused", seconds: 20) {
+            self.yaoSnapshots().contains { $0.hasFocus && !$0.identifier.hasPrefix("nav.") }
+        }
+        try capture("opt_6_library.png")
+
+        print("THL_OPTIMIZATION_SHOWCASE sawSearchLoading=\(sawSearchLoading) scrolledSuggestion=\(scrolledSuggestion?.identifier ?? "nil")")
+    }
+
 }

@@ -21,6 +21,8 @@ public final class VideoFeedViewModel: ObservableObject {
     private var session = UUID().uuidString
     private var generation = 0
     private var pageTask: Task<Void, Never>?
+    private var prefetchTask: Task<Void, Never>?
+    private var delayedPreloadTask: Task<Void, Never>?
     private let preloadEnabled: Bool
     private let loadPage: (Int, String) async throws -> VideoFeedPage
 
@@ -46,17 +48,17 @@ public final class VideoFeedViewModel: ObservableObject {
             errorMessage = "暂时没有可播放的推荐，请重试或换一批"
         }
         if items.count < 3 { prefetch() }
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard let self else { return }
-            self.preloadAround(index: self.currentIndex)
-        }
+        schedulePreload(delayNanoseconds: 1_200_000_000)
     }
 
     public func refresh() async {
         generation += 1
         pageTask?.cancel()
         pageTask = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        delayedPreloadTask?.cancel()
+        delayedPreloadTask = nil
         for (_, task) in resolvingTasks { task.cancel() }
         resolvingTasks.removeAll()
         cleanupDecryptedFiles()
@@ -113,9 +115,31 @@ public final class VideoFeedViewModel: ObservableObject {
         else { await loadMore() }
     }
 
+    private func schedulePreload(delayNanoseconds: UInt64) {
+        guard preloadEnabled else { return }
+        delayedPreloadTask?.cancel()
+        let ticket = generation
+        delayedPreloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            guard let self, !Task.isCancelled, self.generation == ticket else { return }
+            self.delayedPreloadTask = nil
+            self.preloadAround(index: self.currentIndex)
+        }
+    }
+
     private func prefetch() {
         guard errorMessage == nil, items.count - currentIndex <= 8, hasMore else { return }
-        Task { await loadMore() }
+        guard pageTask == nil, prefetchTask == nil else { return }
+        let ticket = generation
+        prefetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.generation == ticket {
+                    self.prefetchTask = nil
+                }
+            }
+            await self.loadMore()
+        }
     }
 
     public func loadMore() async {
@@ -139,11 +163,7 @@ public final class VideoFeedViewModel: ObservableObject {
                 if items.isEmpty && !hasMore { errorMessage = "暂时没有可播放的推荐，请刷新重试" }
 
                 // 新数据追加后延迟预热
-                Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 800_000_000)
-                    guard let self else { return }
-                    self.preloadAround(index: self.currentIndex)
-                }
+                schedulePreload(delayNanoseconds: 800_000_000)
             } catch {
                 guard !Task.isCancelled, generation == requestGeneration else { return }
                 let code = (error as NSError).userInfo["sourceErrorCode"] as? String ?? ""

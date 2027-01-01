@@ -56,7 +56,10 @@ struct DramaCardLabel: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .shadow(color: effectiveFocused ? TVColors.clear : TVColors.glassShadow, radius: 12, x: 0, y: 5)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(effectiveFocused ? TVColors.clear : TVColors.borderSubtle, lineWidth: 0.8)
+            )
 
             // 剧集标题与进度文字（完整包裹在卡片边框内）
             VStack(alignment: .leading, spacing: 6) {

@@ -17,6 +17,7 @@ public final class RankingsViewModel: ObservableObject {
     private var cachedByBoard: [String: DiscoveryPage<RankedDrama>] = [:]
     private var page = 0
     private var loadTask: Task<Void, Never>?
+    private var silentNextPageTask: Task<Void, Never>?
     private var generation = 0
 
     public init(repository: NativeRepository = .shared) {
@@ -43,6 +44,8 @@ public final class RankingsViewModel: ObservableObject {
         if self.currentSource != target {
             generation += 1
             loadTask?.cancel()
+            silentNextPageTask?.cancel()
+            silentNextPageTask = nil
             self.currentSource = target
             self.cachedByBoard.removeAll()
             ranks = [:]
@@ -60,6 +63,8 @@ public final class RankingsViewModel: ObservableObject {
         generation += 1
         let ticket = generation
         loadTask?.cancel()
+        silentNextPageTask?.cancel()
+        silentNextPageTask = nil
         isLoading = true
         errorMessage = nil
         defer { if generation == ticket { isLoading = false } }
@@ -98,6 +103,8 @@ public final class RankingsViewModel: ObservableObject {
         guard selectedBoard?.id != board.id else { return }
         generation += 1
         loadTask?.cancel()
+        silentNextPageTask?.cancel()
+        silentNextPageTask = nil
         isLoadingMore = false
         errorMessage = nil
         selectedBoard = board
@@ -135,6 +142,10 @@ public final class RankingsViewModel: ObservableObject {
             return
         }
         if more && (!hasMore || isLoading || isLoadingMore) { return }
+        if !more {
+            silentNextPageTask?.cancel()
+            silentNextPageTask = nil
+        }
         generation += 1
         let ticket = generation
         let target = currentSource
@@ -168,9 +179,16 @@ public final class RankingsViewModel: ObservableObject {
 
             // 电视大屏榜单优化：首次呈现后在后台静默补充第 2 页，扩充排行榜深度，不阻塞首屏交互
             if !more && nextItems.count < 40 && result.hasMore {
-                Task {
-                    if let nextResult = try? await repository.loadRankingPage(board: board.id, page: 2) {
-                        guard !Task.isCancelled, generation == ticket, currentSource == target else { return }
+                silentNextPageTask?.cancel()
+                silentNextPageTask = Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    defer {
+                        if self.generation == ticket {
+                            self.silentNextPageTask = nil
+                        }
+                    }
+                    if let nextResult = try? await self.repository.loadRankingPage(board: board.id, page: 2) {
+                        guard !Task.isCancelled, self.generation == ticket, self.currentSource == target, self.selectedBoard?.id == board.id else { return }
                         let nextSanitized = nextResult.items.filter {
                             $0.drama.source.isEmpty || $0.drama.source.lowercased() == target
                         }
@@ -182,8 +200,8 @@ public final class RankingsViewModel: ObservableObject {
                             }
                         }
                         let updated = DiscoveryPage(items: merged, page: nextResult.page, hasMore: nextResult.hasMore)
-                        cachedByBoard[board.id] = updated
-                        apply(updated)
+                        self.cachedByBoard[board.id] = updated
+                        self.apply(updated)
                     }
                 }
             }

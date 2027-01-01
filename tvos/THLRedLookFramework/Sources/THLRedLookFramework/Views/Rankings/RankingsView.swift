@@ -8,7 +8,7 @@ public struct RankingsView: View {
     @State private var pendingNextRow: String?
     @State private var pendingBoardFocus = false
     @State private var pendingCardFocus = false
-    @State private var autoSelectBoardTask: Task<Void, Never>?
+    @State private var selectionCoordinator = TVDebouncedSelectionCoordinator()
 
     public enum FocusTarget: Hashable {
         case board(String)
@@ -17,7 +17,7 @@ public struct RankingsView: View {
     }
     @FocusState private var focusedTarget: FocusTarget?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 32), count: 6)
+    private let columns = TVDiscoveryGridHelper.makeColumns()
     private var isShowingRankingsLoading: Bool {
         viewModel.isLoading && viewModel.items.isEmpty
     }
@@ -267,11 +267,7 @@ public struct RankingsView: View {
 
     private func scheduleAutoSelectBoard(_ board: RankingBoard) {
         guard viewModel.selectedBoard?.id != board.id else { return }
-        autoSelectBoardTask?.cancel()
-        autoSelectBoardTask = Task { @MainActor in
-            // 防抖 200ms：快速滑动掠过时不频繁发请求，一旦焦点停留自动切换内容，无需用户额外按确认键
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            guard !Task.isCancelled else { return }
+        selectionCoordinator.schedule {
             if case .board(let currentId) = focusedTarget, currentId == board.id {
                 pendingNextRow = nil
                 viewModel.selectBoard(board)
@@ -281,8 +277,7 @@ public struct RankingsView: View {
     }
 
     private func cancelAutoSelectBoard() {
-        autoSelectBoardTask?.cancel()
-        autoSelectBoardTask = nil
+        selectionCoordinator.cancel()
     }
 
     private func focusNextRow(after id: String) {
@@ -291,21 +286,29 @@ public struct RankingsView: View {
     }
 
     private func finishPendingRowFocus() {
-        guard let id = pendingNextRow, focusedTarget == .card(id),
-              let index = viewModel.items.firstIndex(where: { $0.id == id }) else { return }
-        let nextRow = (index / columns.count + 1) * columns.count
-        guard nextRow < viewModel.items.count else {
-            if !viewModel.hasMore || viewModel.errorMessage != nil {
-                pendingNextRow = nil
-            } else if !viewModel.isLoadingMore {
+        let focusedDramaId: String? = {
+            if case .card(let currentId) = focusedTarget { return currentId }
+            return nil
+        }()
+        switch TVDiscoveryGridHelper.resolvePendingNextRow(
+            after: pendingNextRow,
+            focusedDramaId: focusedDramaId,
+            items: viewModel.items,
+            columnsCount: columns.count,
+            hasMore: viewModel.hasMore,
+            errorMessage: viewModel.errorMessage
+        ) {
+        case .clearPending:
+            pendingNextRow = nil
+        case .waitForMore:
+            if !viewModel.isLoadingMore {
                 Task { await viewModel.loadMore() }
             }
-            return
+        case .focusDrama(let nextID):
+            pendingNextRow = nil
+            guard selectedDrama == nil else { return }
+            focusedTarget = .card(nextID)
         }
-        let nextID = viewModel.items[min(index + columns.count, viewModel.items.count - 1)].id
-        pendingNextRow = nil
-        guard selectedDrama == nil else { return }
-        focusedTarget = .card(nextID)
     }
 }
 

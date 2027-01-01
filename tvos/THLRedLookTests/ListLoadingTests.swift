@@ -360,5 +360,131 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 3, cycleProgress: 0.25), 0.0, accuracy: 0.001)
         XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 3, cycleProgress: 0.72), 1.0, accuracy: 0.001)
         XCTAssertEqual(TVCatalogLoadingView.litAmount(forIndex: 0, cycleProgress: 1.0), 0.0, accuracy: 0.001)
+
+        let searchView = TVCatalogLoadingView(
+            categoryName: "搜索",
+            message: "正在搜索中...",
+            accessibilityIdentifier: "search.loading"
+        )
+        XCTAssertEqual(searchView.displayMessage, "正在搜索中...")
+        XCTAssertEqual(searchView.loadingIdentifier, "search.loading")
+    }
+
+    func testDiscoveryGridHelperAndDebouncedSelectionCoordinator() async {
+        let dramas = (0..<8).map { Drama(id: "d\($0)", title: "剧\($0)") }
+        XCTAssertEqual(
+            TVDiscoveryGridHelper.resolvePendingNextRow(
+                after: "d1",
+                focusedDramaId: "d1",
+                items: dramas,
+                columnsCount: 6,
+                hasMore: true,
+                errorMessage: nil
+            ),
+            .focusDrama("d7")
+        )
+        XCTAssertEqual(
+            TVDiscoveryGridHelper.resolvePendingNextRow(
+                after: "d7",
+                focusedDramaId: "d7",
+                items: dramas,
+                columnsCount: 6,
+                hasMore: true,
+                errorMessage: nil
+            ),
+            .waitForMore
+        )
+        XCTAssertEqual(
+            TVDiscoveryGridHelper.resolvePendingNextRow(
+                after: "d7",
+                focusedDramaId: "d7",
+                items: dramas,
+                columnsCount: 6,
+                hasMore: false,
+                errorMessage: nil
+            ),
+            .clearPending
+        )
+
+        let coordinator = TVDebouncedSelectionCoordinator()
+        var triggered: [String] = []
+        coordinator.schedule(delayNanoseconds: 60_000_000) { triggered.append("first") }
+        coordinator.schedule(delayNanoseconds: 40_000_000) { triggered.append("second") }
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(triggered, ["second"])
+        coordinator.schedule(delayNanoseconds: 60_000_000) { triggered.append("cancelled") }
+        coordinator.cancel()
+        try? await Task.sleep(nanoseconds: 90_000_000)
+        XCTAssertEqual(triggered, ["second"])
+    }
+
+    func testSearchViewModelClearSearchCancelsPendingRequestAndResetsLoading() async throws {
+        final class DelayedSearchStubProtocol: URLProtocol {
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+            override func stopLoading() {}
+            override func startLoading() {
+                let url = request.url!
+                if url.path.contains("device_register") {
+                    let body = Data(#"{"device_id_str":"7345678901234567199","install_id_str":"7345678901234567299"}"#.utf8)
+                    client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocol(self, didLoad: body)
+                    client?.urlProtocolDidFinishLoading(self)
+                    return
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    guard let self else { return }
+                    let body = (try? JSONSerialization.data(withJSONObject: [
+                        "code": 0,
+                        "search_tabs": [[
+                            "tab_type": 29,
+                            "title": "剧集",
+                            "has_more": false,
+                            "next_offset": 0,
+                            "data": [["video_data": [["series_id": "7345678901234567999", "title": "迟到结果不应写入", "episode_cnt": 10]]]]
+                        ]]
+                    ])) ?? Data()
+                    self.client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                    self.client?.urlProtocol(self, didLoad: body)
+                    self.client?.urlProtocolDidFinishLoading(self)
+                }
+            }
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DelayedSearchStubProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let suiteName = "THLRedLook.QA.SearchCancel." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(#"{"device_id":"7345678901234567199","iid":"7345678901234567299"}"#, forKey: "thl_tv_hongguo_device_session")
+        defaults.set("hongguo", forKey: "zgj_tv_current_source")
+
+        let bridge = NativeBridge(baseDirectory: root, httpSession: session, persistentDeviceSession: true, deviceDefaults: defaults, accountSnapshot: { (nil, 0) })
+        let repo = NativeRepository(bridge: bridge, playbackBridge: bridge)
+        let store = LocalStore(defaults: defaults)
+        await JSSourceService.shared.initialize()
+
+        let vm = SearchViewModel(repository: repo, store: store)
+        let searchTask = Task { await vm.executeSearch(keyword: "延迟词") }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertTrue(vm.isLoading)
+
+        vm.clearSearch()
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertFalse(vm.hasSearched)
+        XCTAssertTrue(vm.searchResults.isEmpty)
+
+        await searchTask.value
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertFalse(vm.hasSearched)
+        XCTAssertTrue(vm.searchResults.isEmpty)
     }
 }
