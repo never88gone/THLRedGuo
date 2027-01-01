@@ -25,11 +25,11 @@ public struct TVVideoFeedView: View {
                     }
                 )
             } else if viewModel.isLoading {
-                VStack(spacing: 24) {
-                    ProgressView("正在准备推荐短视频…")
-                        .font(.system(size: 26, weight: .medium))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                TVCatalogLoadingView(
+                    categoryName: "推荐",
+                    message: "正在准备推荐短视频…",
+                    accessibilityIdentifier: "feed.loading"
+                )
             } else if let error = viewModel.errorMessage {
                 VStack(spacing: 24) {
                     Image(systemName: "exclamationmark.triangle.fill")

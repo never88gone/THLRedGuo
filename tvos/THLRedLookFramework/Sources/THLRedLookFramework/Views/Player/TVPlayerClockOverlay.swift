@@ -22,7 +22,6 @@ public struct TVPlayerClockOverlay: View {
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> String {
         if timeZone == .autoupdatingCurrent {
-            defaultFormatter.timeZone = .autoupdatingCurrent
             return defaultFormatter.string(from: date)
         }
         let formatter = DateFormatter()

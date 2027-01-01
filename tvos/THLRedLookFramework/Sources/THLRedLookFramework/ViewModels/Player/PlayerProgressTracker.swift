@@ -12,9 +12,11 @@ final class PlayerProgressTracker {
 
     func startTimer(onSave: @escaping () -> Void) {
         stopTimer()
-        progressSaveTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
-            DispatchQueue.main.async { onSave() }
+        let timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { _ in
+            MainActor.assumeIsolated { onSave() }
         }
+        timer.tolerance = 1.0
+        progressSaveTimer = timer
     }
 
     func stopTimer() {

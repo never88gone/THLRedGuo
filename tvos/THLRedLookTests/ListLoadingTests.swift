@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import THLRedLookFramework
 
@@ -486,5 +487,67 @@ final class ListLoadingTests: XCTestCase {
         XCTAssertFalse(vm.isLoading)
         XCTAssertFalse(vm.hasSearched)
         XCTAssertTrue(vm.searchResults.isEmpty)
+    }
+
+    func testFeedLoadingViewIdentityAndDisplayMessage() {
+        let feedView = TVCatalogLoadingView(
+            categoryName: "推荐",
+            message: "正在准备推荐短视频…",
+            accessibilityIdentifier: "feed.loading"
+        )
+        XCTAssertEqual(feedView.displayMessage, "正在准备推荐短视频…")
+        XCTAssertEqual(feedView.loadingIdentifier, "feed.loading")
+    }
+
+    func testLocalStoreDeduplicatesSmallWatchProgressUpdatesAndPersistsForceOrLargeDelta() throws {
+        let suiteName = "THLRedLook.QA.WatchDedup." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var uploadCount = 0
+        let store = LocalStore(defaults: defaults, cloudUpload: { _ in uploadCount += 1 })
+        let drama = Drama(id: "synthetic:watch_dedup", source: "synthetic", title: "防抖进度剧集")
+
+        store.recordWatch(drama: drama, episode: 1, position: 10.0, duration: 120.0)
+        XCTAssertEqual(uploadCount, 1)
+        XCTAssertEqual(store.getWatchEntry(dramaId: drama.id)?.position, 10.0)
+
+        // 同集且变化小于 2 秒、非 force 时跳过重复编码落盘与上传
+        store.recordWatch(drama: drama, episode: 1, position: 11.2, duration: 120.0, force: false)
+        XCTAssertEqual(uploadCount, 1)
+        XCTAssertEqual(LocalStore(defaults: defaults, cloudUpload: { _ in }).getWatchEntry(dramaId: drama.id)?.position, 10.0)
+
+        // 变化 >= 2 秒或传入 force=true 时立即落盘
+        store.recordWatch(drama: drama, episode: 1, position: 15.0, duration: 120.0, force: false)
+        XCTAssertEqual(uploadCount, 2)
+        store.recordWatch(drama: drama, episode: 1, position: 15.5, duration: 120.0, force: true)
+        XCTAssertEqual(uploadCount, 3)
+        XCTAssertEqual(LocalStore(defaults: defaults, cloudUpload: { _ in }).getWatchEntry(dramaId: drama.id)?.position, 15.5)
+    }
+
+    func testSourceDiagnosticsBatchesRepeatedEntryObjectWillChangeNotifications() async {
+        let diagnostics = SourceDiagnostics()
+        var notifyCount = 0
+        let cancellable = diagnostics.objectWillChange.sink { _ in
+            notifyCount += 1
+        }
+        defer { cancellable.cancel() }
+
+        for i in 0..<10 {
+            diagnostics.add(
+                SourceDiagnosticEntry(
+                    context: "测试",
+                    stage: "搜索",
+                    url: "https://example.com/\(i)",
+                    status: 200
+                )
+            )
+        }
+        XCTAssertEqual(diagnostics.entries.count, 10)
+        XCTAssertEqual(notifyCount, 0)
+
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(notifyCount, 1)
+        XCTAssertFalse(SourceDiagnostics.sourceManifest.isEmpty || SourceDiagnostics.sourceBundleStatus.isEmpty)
     }
 }

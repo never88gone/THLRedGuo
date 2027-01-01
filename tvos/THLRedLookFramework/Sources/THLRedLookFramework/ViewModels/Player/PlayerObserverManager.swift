@@ -76,7 +76,7 @@ final class PlayerObserverManager {
             }
         }
         timeObserverToken = av.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak av] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard current(), let av, ready else { return }
                 let seconds = av.currentTime().seconds
                 guard seconds.isFinite && seconds >= 0 else { return }
@@ -86,7 +86,7 @@ final class PlayerObserverManager {
         }
         let center = NotificationCenter.default
         itemNotifications.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 guard current(), !ended else { return }
                 ended = true
                 onItemEnded()
@@ -98,21 +98,24 @@ final class PlayerObserverManager {
                 let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                     ?? notification.userInfo?[NSUnderlyingErrorKey] as? Error
                     ?? NSError(domain: "Player", code: -1, userInfo: [NSLocalizedDescriptionKey: "视频读取中断"])
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard current(), !ended else { return }
                     onError(error)
                 }
             })
         }
-        initializationTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { _ in
-            Task { @MainActor in
-                guard current(), !ready else { return }
+        let initTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard self != nil, current(), !ready else { return }
                 onError(NSError(domain: "Player", code: -1001, userInfo: [NSLocalizedDescriptionKey: "视频初始化超时"]))
             }
         }
-        healthTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            Task { @MainActor in
-                guard current(), ready, !ended else { return }
+        initTimer.tolerance = 2.0
+        initializationTimer = initTimer
+
+        let stallTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard self != nil, current(), ready, !ended else { return }
                 guard shouldPlay() else { lastAdvance = Date(); return }
                 if Date().timeIntervalSince(lastAdvance) >= 10 {
                     lastAdvance = Date()
@@ -120,6 +123,8 @@ final class PlayerObserverManager {
                 }
             }
         }
+        stallTimer.tolerance = 0.25
+        healthTimer = stallTimer
     }
 
     func release() {

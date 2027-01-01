@@ -6069,4 +6069,50 @@ extension RemoteNavigationTests {
         print("THL_OPTIMIZATION_SHOWCASE sawSearchLoading=\(sawSearchLoading) scrolledSuggestion=\(scrolledSuggestion?.identifier ?? "nil")")
     }
 
+    func testPlayerControlsAndFeedLoadingShowcaseScreenshots() throws {
+        continueAfterFailure = false
+        let screenshotDir = URL(fileURLWithPath: "/Users/never88gone/.gemini/antigravity/brain/78fa14d0-288b-4e8f-86e6-1d40abdc3d60/screenshots")
+        try FileManager.default.createDirectory(at: screenshotDir, withIntermediateDirectories: true)
+
+        func capture(_ fileName: String) throws {
+            let shot = XCUIScreen.main.screenshot()
+            try shot.pngRepresentation.write(to: screenshotDir.appendingPathComponent(fileName))
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = fileName
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        app.launchEnvironment["DISABLE_REMOTE_IMAGES"] = "1"
+        app.launchArguments = ["-testPage", "controls"]
+        app.launch()
+        wait("player controls overlay visible", seconds: 20) {
+            self.app.buttons["player.playPause"].exists || self.app.buttons["player.back"].exists
+        }
+        try capture("opt_7_player_controls.png")
+        app.terminate()
+
+        app.launchArguments = ["-testPage", "feed"]
+        app.launch()
+        let feedLoading = app.descendants(matching: .any)["feed.loading"]
+        var sawFeedLoading = false
+        let deadline = Date().addingTimeInterval(3.0)
+        while Date() < deadline {
+            if feedLoading.exists {
+                sawFeedLoading = true
+                try capture("opt_8_feed_loading.png")
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        if !sawFeedLoading {
+            wait("feed screen ready", seconds: 20) {
+                self.app.buttons["nav.feed"].exists || self.app.descendants(matching: .any)["player.wake"].exists
+            }
+            try capture("opt_8_feed_loading.png")
+        }
+        app.terminate()
+        print("THL_FEED_PLAYER_SHOWCASE sawFeedLoading=\(sawFeedLoading)")
+    }
+
 }

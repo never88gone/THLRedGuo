@@ -170,7 +170,6 @@ public final class PlayerViewModel: ObservableObject {
 
         visibilityCoordinator.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         danmakuManager.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
-        progressTracker.startTimer { [weak self] in self?.saveCurrentProgress() }
     }
 
     public func restoreSavedProgress() {
@@ -552,6 +551,7 @@ public final class PlayerViewModel: ObservableObject {
         if playIntent {
             playIntent = false; rawBuffering = false; bufferingDebounceTask?.cancel(); bufferingDebounceTask = nil
             p.pause(); isPlaying = false; isBuffering = false
+            saveCurrentProgress(force: true)
         } else {
             isSceneActive = true; playIntent = true
             rawBuffering = false; bufferingDebounceTask?.cancel(); bufferingDebounceTask = nil; isBuffering = false
@@ -599,6 +599,7 @@ public final class PlayerViewModel: ObservableObject {
             onComplete: { [weak self] gen, _ in
                 guard let self, !self.closed, gen == self.playbackGeneration else { return }
                 self.samplePlaybackClock()
+                self.saveCurrentProgress(force: false)
                 self.danmakuManager.updateActiveDanmakus(currentTime: self.currentTime, duration: self.duration, plan: self.plan)
             }
         )
@@ -716,6 +717,7 @@ public final class PlayerViewModel: ObservableObject {
 
     public func saveCurrentProgress(force: Bool = false) {
         guard !isLoading, player?.currentItem?.status == .readyToPlay else { return }
+        guard force || isPlaying else { return }
         samplePlaybackClock()
         progressTracker.recordProgress(drama: drama, episode: currentEpisodeIndex, position: currentTime, duration: duration, danmakuId: plan?.danmakuId, force: force)
     }

@@ -31,7 +31,7 @@ public struct TVDanmakuView: View {
     public var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !moving)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !moving || sprites.isEmpty)) { timeline in
                 let time = playbackTime(at: timeline.date)
                 ZStack(alignment: .topLeading) {
                     ForEach(sprites, id: \.flight.id) { sprite in

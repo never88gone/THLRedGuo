@@ -235,9 +235,11 @@ public final class JSSourceService: ObservableObject {
         #endif
     }
 
+    private static let scriptVersionRegex = try? NSRegularExpression(pattern: #"\bversion\s*:\s*["']([^"']+)["']"#)
+    private static let semverRegex = try? NSRegularExpression(pattern: #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#)
+
     static func extractScriptVersion(_ script: String) -> String {
-        let pattern = #"\bversion\s*:\s*["']([^"']+)["']"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = scriptVersionRegex,
               let match = regex.firstMatch(in: script, range: NSRange(script.startIndex..., in: script)),
               let range = Range(match.range(at: 1), in: script) else {
             return ""
@@ -246,9 +248,8 @@ public final class JSSourceService: ObservableObject {
     }
 
     static func isVersionNewer(_ candidate: String, than baseline: String) -> Bool {
-        let pattern = #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#
         guard candidate.count <= 128, baseline.count <= 128,
-              let regex = try? NSRegularExpression(pattern: pattern),
+              let regex = semverRegex,
               let a = regex.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)),
               let b = regex.firstMatch(in: baseline, range: NSRange(baseline.startIndex..., in: baseline)) else {
             return false

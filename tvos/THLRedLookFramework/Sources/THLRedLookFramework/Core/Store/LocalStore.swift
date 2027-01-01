@@ -69,6 +69,9 @@ public enum TVAppearanceMode: String, CaseIterable, Codable, Identifiable {
 
 public final class LocalStore: ObservableObject {
     public static let shared = LocalStore()
+    private static let jsonEncoder = JSONEncoder()
+    private static let jsonDecoder = JSONDecoder()
+    private static let catalogCacheQueue = DispatchQueue(label: "com.never88gone.thlredlook.catalogCache", qos: .utility)
 
     @Published public private(set) var history: [WatchEntry] = []
     @Published public private(set) var follows: [String: FollowState] = [:]
@@ -85,7 +88,7 @@ public final class LocalStore: ObservableObject {
     }
     @Published public var danmakuStyle: TVDanmakuStyle = TVDanmakuStyle() {
         didSet {
-            if let data = try? JSONEncoder().encode(danmakuStyle) {
+            if let data = try? Self.jsonEncoder.encode(danmakuStyle) {
                 defaults.set(data, forKey: danmakuStyleKey)
             }
         }
@@ -191,7 +194,7 @@ public final class LocalStore: ObservableObject {
                 let dramas: [Drama]
             }
             if let data = try? Data(contentsOf: catalogCacheURL),
-               let cache = try? JSONDecoder().decode(CatalogCache.self, from: data) {
+               let cache = try? Self.jsonDecoder.decode(CatalogCache.self, from: data) {
                 cachedCategories = cache.categories
                 cachedHomeDramas = cache.dramas
             }
@@ -200,11 +203,11 @@ public final class LocalStore: ObservableObject {
             defaults.removeObject(forKey: cachedHomeDramasKey)
         } else {
             if let data = defaults.data(forKey: cachedCategoriesKey),
-               let cats = try? JSONDecoder().decode([CatalogCategory].self, from: data) {
+               let cats = try? Self.jsonDecoder.decode([CatalogCategory].self, from: data) {
                 cachedCategories = cats
             }
             if let data = defaults.data(forKey: cachedHomeDramasKey),
-               let dramas = try? JSONDecoder().decode([Drama].self, from: data) {
+               let dramas = try? Self.jsonDecoder.decode([Drama].self, from: data) {
                 cachedHomeDramas = dramas
             }
         }
@@ -213,7 +216,7 @@ public final class LocalStore: ObservableObject {
         danmakuEnabled = defaults.object(forKey: danmakuKey) as? Bool ?? true
 
         if let data = defaults.data(forKey: danmakuStyleKey),
-           let style = try? JSONDecoder().decode(TVDanmakuStyle.self, from: data) {
+           let style = try? Self.jsonDecoder.decode(TVDanmakuStyle.self, from: data) {
             danmakuStyle = style
         }
 
@@ -237,17 +240,17 @@ public final class LocalStore: ObservableObject {
         showPlayerClock = defaults.bool(forKey: showPlayerClockKey)
 
         if let data = defaults.data(forKey: historyKey),
-           let list = try? JSONDecoder().decode([WatchEntry].self, from: data) {
+           let list = try? Self.jsonDecoder.decode([WatchEntry].self, from: data) {
             history = list
         }
 
         if let data = defaults.data(forKey: followsKey),
-           let dict = try? JSONDecoder().decode([String: FollowState].self, from: data) {
+           let dict = try? Self.jsonDecoder.decode([String: FollowState].self, from: data) {
             follows = dict
         }
 
         if let data = defaults.data(forKey: followedDramasKey),
-           let list = try? JSONDecoder().decode([Drama].self, from: data) {
+           let list = try? Self.jsonDecoder.decode([Drama].self, from: data) {
             followedDramas = list
         }
 
@@ -260,7 +263,7 @@ public final class LocalStore: ObservableObject {
         }
 
         if let data = defaults.data(forKey: settingsKey),
-           let s = try? JSONDecoder().decode(ResourceSettings.self, from: data) {
+           let s = try? Self.jsonDecoder.decode(ResourceSettings.self, from: data) {
             resourceSettings = s
         }
     }
@@ -323,22 +326,30 @@ public final class LocalStore: ObservableObject {
     }
 
     public func saveCachedCatalog(categories: [CatalogCategory], dramas: [Drama]) {
-        if !categories.isEmpty { self.cachedCategories = categories }
-        if !dramas.isEmpty { self.cachedHomeDramas = Array(dramas.prefix(36)) }
+        let nextCategories = categories.isEmpty ? self.cachedCategories : categories
+        let nextDramas = dramas.isEmpty ? self.cachedHomeDramas : Array(dramas.prefix(36))
+        guard nextCategories != self.cachedCategories || nextDramas != self.cachedHomeDramas else { return }
+
+        if !categories.isEmpty { self.cachedCategories = nextCategories }
+        if !dramas.isEmpty { self.cachedHomeDramas = nextDramas }
+
         if isStandardStore {
             struct CatalogCache: Codable {
                 let categories: [CatalogCategory]
                 let dramas: [Drama]
             }
+            let targetURL = catalogCacheURL
             let cache = CatalogCache(categories: self.cachedCategories, dramas: self.cachedHomeDramas)
-            if let data = try? JSONEncoder().encode(cache) {
-                try? data.write(to: catalogCacheURL, options: .atomic)
+            Self.catalogCacheQueue.async {
+                if let data = try? JSONEncoder().encode(cache) {
+                    try? data.write(to: targetURL, options: .atomic)
+                }
             }
         } else {
-            if !categories.isEmpty, let data = try? JSONEncoder().encode(categories) {
+            if !categories.isEmpty, let data = try? Self.jsonEncoder.encode(categories) {
                 defaults.set(data, forKey: cachedCategoriesKey)
             }
-            if !dramas.isEmpty, let data = try? JSONEncoder().encode(self.cachedHomeDramas) {
+            if !dramas.isEmpty, let data = try? Self.jsonEncoder.encode(self.cachedHomeDramas) {
                 defaults.set(data, forKey: cachedHomeDramasKey)
             }
         }
@@ -359,10 +370,19 @@ public final class LocalStore: ObservableObject {
         }
         guard !drama.id.isEmpty, episode > 0, position.isFinite, duration.isFinite,
               position >= 0, duration > 0 else { return }
+        let clampedPosition = min(position, duration)
+        if !force,
+           let top = history.first,
+           top.drama.id == drama.id,
+           top.episode == episode,
+           abs(top.position - clampedPosition) < 2.0,
+           abs(top.duration - duration) < 1.0 {
+            return
+        }
         let previous = history.first { $0.drama.id == drama.id }?.drama
             ?? followedDramas.first { $0.id == drama.id }
         let current = previous?.merge(with: drama) ?? drama
-        let entry = WatchEntry(drama: current, episode: episode, position: min(position, duration), duration: duration, updatedAt: Date())
+        let entry = WatchEntry(drama: current, episode: episode, position: clampedPosition, duration: duration, updatedAt: Date())
         deletedHistoryIds.remove(drama.id)
         history.removeAll { $0.drama.id == drama.id }
         history.insert(entry, at: 0)
@@ -410,7 +430,7 @@ public final class LocalStore: ObservableObject {
     }
 
     private func saveHistory() {
-        if let data = try? JSONEncoder().encode(history) {
+        if let data = try? Self.jsonEncoder.encode(history) {
             defaults.set(data, forKey: historyKey)
         }
         defaults.set(Array(deletedHistoryIds), forKey: deletedHistoryIdsKey)
@@ -475,10 +495,10 @@ public final class LocalStore: ObservableObject {
     }
 
     private func saveFollows() {
-        if let data = try? JSONEncoder().encode(follows) {
+        if let data = try? Self.jsonEncoder.encode(follows) {
             defaults.set(data, forKey: followsKey)
         }
-        if let dramaData = try? JSONEncoder().encode(followedDramas) {
+        if let dramaData = try? Self.jsonEncoder.encode(followedDramas) {
             defaults.set(dramaData, forKey: followedDramasKey)
         }
         defaults.set(Array(deletedFollowIds), forKey: deletedFollowIdsKey)
@@ -504,13 +524,13 @@ public final class LocalStore: ObservableObject {
         // 排除已删除墓碑中的追剧，防止云端旧数据复活覆盖本地删除操作
         self.follows = follows.filter { !deletedFollowIds.contains($0.key) }
         self.followedDramas = followedDramas.filter { !deletedFollowIds.contains($0.id) }
-        if let data = try? JSONEncoder().encode(self.history) {
+        if let data = try? Self.jsonEncoder.encode(self.history) {
             defaults.set(data, forKey: historyKey)
         }
-        if let data = try? JSONEncoder().encode(self.follows) {
+        if let data = try? Self.jsonEncoder.encode(self.follows) {
             defaults.set(data, forKey: followsKey)
         }
-        if let data = try? JSONEncoder().encode(self.followedDramas) {
+        if let data = try? Self.jsonEncoder.encode(self.followedDramas) {
             defaults.set(data, forKey: followedDramasKey)
         }
     }
@@ -546,9 +566,9 @@ public final class LocalStore: ObservableObject {
             nextFollows[drama.id] = ranks[state, default: 0] > ranks[existing, default: 0] ? state : existing
         }
         guard historyList != history || nextDramas != followedDramas || nextFollows != follows else { return replacements }
-        guard let historyData = try? JSONEncoder().encode(historyList),
-              let followsData = try? JSONEncoder().encode(nextFollows),
-              let dramaData = try? JSONEncoder().encode(nextDramas) else { return [:] }
+        guard let historyData = try? Self.jsonEncoder.encode(historyList),
+              let followsData = try? Self.jsonEncoder.encode(nextFollows),
+              let dramaData = try? Self.jsonEncoder.encode(nextDramas) else { return [:] }
         defaults.set(historyData, forKey: historyKey)
         defaults.set(followsData, forKey: followsKey)
         defaults.set(dramaData, forKey: followedDramasKey)

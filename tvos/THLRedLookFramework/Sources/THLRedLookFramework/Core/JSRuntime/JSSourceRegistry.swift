@@ -245,10 +245,11 @@ final class JSSourceRegistry {
         sourceScripts[sourceId] = script
     }
 
+    private static let semverRegex = try? NSRegularExpression(pattern: #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#)
+
     private func isSourceVersionNewer(_ candidate: String, than baseline: String) -> Bool {
         guard candidate.count <= 128, baseline.count <= 128 else { return false }
-        let pattern = #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
+        guard let expression = Self.semverRegex else { return false }
         func fields(_ value: String) -> [String]? {
             guard let match = expression.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { return nil }
             return (1...4).map { index in Range(match.range(at: index), in: value).map { String(value[$0]) } ?? "" }

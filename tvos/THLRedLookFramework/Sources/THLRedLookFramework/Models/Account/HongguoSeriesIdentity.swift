@@ -1,6 +1,7 @@
 import Foundation
 
 public enum HongguoSeriesIdentity {
+    private static let seasonSuffixRegex = try? NSRegularExpression(pattern: "第\\s*([0-9零〇一二两三四五六七八九十百]+)\\s*([季部])\\s*$")
     public static func isRounded(_ drama: Drama) -> Bool {
         guard drama.source.lowercased() == "hongguo",
               drama.cleanSourceId.range(of: "^[1-9]\\d{15,29}$", options: .regularExpression) != nil,
@@ -40,8 +41,8 @@ public enum HongguoSeriesIdentity {
 
     private static func titleKey(_ title: String) -> String {
         var result = cleanTitle(title).applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? cleanTitle(title)
-        let regex = try! NSRegularExpression(pattern: "第\\s*([0-9零〇一二两三四五六七八九十百]+)\\s*([季部])\\s*$")
-        if let match = regex.firstMatch(in: result, range: NSRange(result.startIndex..., in: result)),
+        if let regex = seasonSuffixRegex,
+           let match = regex.firstMatch(in: result, range: NSRange(result.startIndex..., in: result)),
            let numberRange = Range(match.range(at: 1), in: result),
            let unitRange = Range(match.range(at: 2), in: result),
            let wholeRange = Range(match.range, in: result),

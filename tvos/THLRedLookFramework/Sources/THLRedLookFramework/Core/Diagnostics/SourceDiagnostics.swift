@@ -52,9 +52,36 @@ public final class SourceDiagnostics: ObservableObject {
     private var sourceRuntimes: [String: (sourceId: String, sourceName: String, hash: String, ready: Bool, importedVersion: String?, origin: String, signingReady: Bool?)] = [:]
     private var activeProfile: ActiveSourceDiagnosticProfile?
     private var networkResult: NetworkEgressResult?
+    private var pendingObjectWillChange = false
     @MainActor private var networkTask: Task<Void, Never>?
 
     public init() {}
+
+    private func notifyObjectWillChange(immediate: Bool = false) {
+        if immediate {
+            lock.lock()
+            pendingObjectWillChange = false
+            lock.unlock()
+            DispatchQueue.main.async { [weak self] in
+                self?.objectWillChange.send()
+            }
+            return
+        }
+        lock.lock()
+        let alreadyScheduled = pendingObjectWillChange
+        if !alreadyScheduled {
+            pendingObjectWillChange = true
+        }
+        lock.unlock()
+        guard !alreadyScheduled else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.pendingObjectWillChange = false
+            self.lock.unlock()
+            self.objectWillChange.send()
+        }
+    }
 
     public var activeSourceProfile: ActiveSourceDiagnosticProfile? {
         lock.lock()
@@ -66,7 +93,7 @@ public final class SourceDiagnostics: ObservableObject {
         lock.lock()
         activeProfile = profile
         lock.unlock()
-        DispatchQueue.main.async { self.objectWillChange.send() }
+        notifyObjectWillChange(immediate: true)
     }
 
     public func registerSourceRuntime(
@@ -97,18 +124,22 @@ public final class SourceDiagnostics: ObservableObject {
         }
         lock.unlock()
         NSLog("[Source] app=%@ source=%@ context=%@ sha256=%@ ready=%d bundleMatch=%d", Self.version, sourceId, context, hash, ready ? 1 : 0, (sourceId == "hongguo" && hash == Self.sourceHash) ? 1 : 0)
-        DispatchQueue.main.async { self.objectWillChange.send() }
+        notifyObjectWillChange()
     }
 
     public static func fingerprint(_ script: String) -> String {
         SHA256.hash(data: Data(script.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    public static var sourceManifest: [String: String] {
+    private static let cachedSourceManifest: [String: String] = {
         guard let url = Bundle.main.url(forResource: "hongguo-source", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
         return value
+    }()
+
+    public static var sourceManifest: [String: String] {
+        cachedSourceManifest
     }
 
     public static var hasBuiltInOfficialSource: Bool {
@@ -242,7 +273,7 @@ public final class SourceDiagnostics: ObservableObject {
         lock.lock()
         networkResult = value
         lock.unlock()
-        DispatchQueue.main.async { self.objectWillChange.send() }
+        notifyObjectWillChange(immediate: true)
     }
 
     @MainActor public func refreshNetworkEgress(force: Bool = false, using lookup: NetworkEgressLookup? = nil) async {
@@ -265,14 +296,14 @@ public final class SourceDiagnostics: ObservableObject {
         records.append(entry)
         if records.count > 60 { records.removeFirst(records.count - 60) }
         lock.unlock()
-        DispatchQueue.main.async { self.objectWillChange.send() }
+        notifyObjectWillChange()
     }
 
     public func clear() {
         lock.lock()
         records.removeAll()
         lock.unlock()
-        DispatchQueue.main.async { self.objectWillChange.send() }
+        notifyObjectWillChange(immediate: true)
     }
 
     public static func safeCode(_ value: Any?) -> String {
