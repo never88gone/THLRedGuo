@@ -67,6 +67,7 @@ jobs:
       - name: 校验签名配置模板已还原且未泄漏 JS
         if: always()
         run: |
+          python3 .github/ci/configure_native_signing.py restore --target switch
           python3 .github/ci/configure_native_signing.py verify-clean --target switch
           python3 .github/ci/fetch_official_source.py clean || true
           rm -rf switch/romfs/js/sources
