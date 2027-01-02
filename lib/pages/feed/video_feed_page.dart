@@ -12,10 +12,12 @@ import 'package:THLRedLook/pages/detail/detail_page.dart';
 import 'package:THLRedLook/pages/player/player_page.dart';
 import 'package:THLRedLook/utils/navigation/app_route_observer.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
+import 'package:THLRedLook/utils/theme/app_theme.dart';
 import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/feed/feed_player_overlay.dart';
 import 'package:THLRedLook/views/remote/tv_focus_frame.dart';
 import 'package:THLRedLook/views/sources/source_reset_guide_action.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 class VideoFeedScreen extends StatefulWidget {
   const VideoFeedScreen({
@@ -279,7 +281,7 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
           feed.store.playbackPreferences.feedPlayerMode ==
           FeedPlayerMode.triple;
       return Theme(
-        data: ThemeData.dark(),
+        data: AppTheme.dark,
         child: ColoredBox(
           key: const ValueKey('video-feed'),
           color: AppColors.black,
@@ -432,6 +434,11 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                 ),
                               ];
 
+                              final topRightInset =
+                                  WindowsWindowTitleBar.topRightInsetOf(
+                                    context,
+                                  );
+
                               return AnimatedOpacity(
                                 opacity: _chromeVisible ? 1.0 : 0.0,
                                 duration: const Duration(milliseconds: 220),
@@ -442,16 +449,16 @@ class _VideoFeedScreenState extends State<VideoFeedScreen>
                                     ignoring: !_chromeVisible,
                                     child: Padding(
                                       padding: isLandscapeWide
-                                          ? const EdgeInsets.fromLTRB(
+                                          ? EdgeInsets.fromLTRB(
                                               28,
                                               14,
-                                              28,
+                                              28 + topRightInset,
                                               0,
                                             )
-                                          : const EdgeInsets.fromLTRB(
+                                          : EdgeInsets.fromLTRB(
                                               16,
                                               4,
-                                              8,
+                                              8 + topRightInset,
                                               0,
                                             ),
                                       child: Column(

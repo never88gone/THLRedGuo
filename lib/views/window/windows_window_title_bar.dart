@@ -412,8 +412,10 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
           left: 0,
           right: WindowsWindowTitleBar.reservedTopRightWidth,
           height: 36,
-          child: IgnorePointer(
-            child: SizedBox.expand(key: ValueKey('win-titlebar-drag-area')),
+          child: MetaData(
+            key: ValueKey('win-titlebar-drag-area'),
+            behavior: HitTestBehavior.translucent,
+            child: SizedBox.expand(),
           ),
         ),
         Positioned(
@@ -532,7 +534,9 @@ class _RenderTopWindowDragProxy extends RenderProxyBox {
         !_dragDispatched &&
         _downPosition != null) {
       if ((event.position - _downPosition!).distance > 3.0) {
-        _dragDispatched = true;
+        _activePointer = null;
+        _downPosition = null;
+        _dragDispatched = false;
         _lastTapTime = null;
         _lastTapPosition = null;
         onStartDragging();

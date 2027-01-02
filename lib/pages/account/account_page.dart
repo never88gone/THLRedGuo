@@ -21,6 +21,7 @@ import '../../utils/privacy/privacy_vault_controller.dart';
 import '../../views/common/cached_network_image_view.dart';
 import '../../views/common/widgets.dart';
 import '../../views/remote/tv_focus_frame.dart';
+import '../../views/window/windows_window_title_bar.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({
@@ -256,11 +257,12 @@ class _AccountScreenState extends State<AccountScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final topRightInset = WindowsWindowTitleBar.topRightInsetOf(context);
 
     if (!_isHongguoSource) {
       final sourceName = SourceSite.byId(widget.store.source).name;
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        padding: EdgeInsets.fromLTRB(16, 10, 16 + topRightInset, 8),
         child: Row(
           children: [
             Text(
@@ -302,7 +304,7 @@ class _AccountScreenState extends State<AccountScreen> {
     if (account.loggedIn) {
       final displayName = account.nickname.isNotEmpty ? account.nickname : '用户';
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+        padding: EdgeInsets.fromLTRB(16, 6, 16 + topRightInset, 8),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
@@ -443,7 +445,7 @@ class _AccountScreenState extends State<AccountScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      padding: EdgeInsets.fromLTRB(16, 8, 16 + topRightInset, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

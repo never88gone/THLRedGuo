@@ -2395,6 +2395,9 @@ class _FakeDesktopPipWindowAdapter implements DesktopPipWindowAdapter {
   Future<void> endNativeResize() async {
     nativeResizeEnds++;
   }
+
+  @override
+  Future<void> setNativePipMode(bool active) async {}
 }
 
 class _ActiveDownloadRepo extends AppRepository {

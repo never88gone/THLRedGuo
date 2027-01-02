@@ -311,6 +311,9 @@ class _SavedLibraryState extends State<SavedLibrary> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([widget.store, _vaultController]),
     builder: (context, _) {
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
       final currentSource = widget.store.source;
       final history = widget.store.historyForSource(currentSource);
       final historyMap = <String, WatchEntry>{
@@ -349,9 +352,9 @@ class _SavedLibraryState extends State<SavedLibrary> {
               Expanded(
                 child: Text(
                   '${widget.history ? '最近观看' : '我的追剧'} · ${items.length}',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: AppColors.white,
+                    color: scheme.onSurface,
                   ),
                 ),
               ),
@@ -378,10 +381,10 @@ class _SavedLibraryState extends State<SavedLibrary> {
                   key: const ValueKey('history-clear-all'),
                   tooltip: '清空观看记录',
                   onPressed: _clearHistory,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.delete_outline_rounded,
                     size: 20,
-                    color: AppColors.white70,
+                    color: isDark ? AppColors.white70 : scheme.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -428,31 +431,35 @@ class _SavedLibraryState extends State<SavedLibrary> {
             controller: _search,
             onChanged: (_) => setState(() {}),
             textInputAction: TextInputAction.search,
-            style: const TextStyle(fontSize: 14, color: AppColors.white),
+            style: TextStyle(fontSize: 14, color: scheme.onSurface),
             decoration: InputDecoration(
               hintText: widget.history ? '搜索观看记录' : '搜索追剧',
-              hintStyle: const TextStyle(
+              hintStyle: TextStyle(
                 fontSize: 14,
-                color: AppColors.white40,
+                color: isDark ? AppColors.white40 : scheme.onSurfaceVariant,
               ),
-              prefixIcon: const Icon(
+              prefixIcon: Icon(
                 Icons.search_rounded,
                 size: 20,
-                color: AppColors.white50,
+                color: isDark ? AppColors.white50 : scheme.onSurfaceVariant,
               ),
               suffixIcon: _search.text.isEmpty
                   ? null
                   : IconButton(
                       tooltip: '清空搜索',
                       onPressed: () => setState(_search.clear),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.close_rounded,
                         size: 18,
-                        color: AppColors.white50,
+                        color: isDark
+                            ? AppColors.white50
+                            : scheme.onSurfaceVariant,
                       ),
                     ),
               filled: true,
-              fillColor: AppColors.white08,
+              fillColor: isDark
+                  ? AppColors.white08
+                  : scheme.surfaceContainerHighest,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
@@ -468,8 +475,8 @@ class _SavedLibraryState extends State<SavedLibrary> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(
-                  color: AppColors.white20,
+                borderSide: BorderSide(
+                  color: isDark ? AppColors.white20 : scheme.outline,
                   width: 1,
                 ),
               ),

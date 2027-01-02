@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
+import 'package:THLRedLook/core/store/local_snapshot.dart';
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/common/liquid_glass.dart';
 import 'package:THLRedLook/utils/screen/app_layout.dart';
@@ -51,10 +52,14 @@ Future<void> main(List<String> arguments) async {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(AppTheme.systemBars(Brightness.dark));
   }
+  String? initialThemeMode;
   if (Platform.isWindows || Platform.isMacOS) {
     await windowManager.ensureInitialized();
     if (!Platform.isWindows || arguments.firstOrNull != '--package-smoke') {
       final prefs = await SharedPreferences.getInstance();
+      try {
+        initialThemeMode = LocalSnapshot(prefs).getString('themeMode');
+      } catch (_) {}
       final savedWindow = DesktopWindowPersistence.loadSavedState(prefs);
       final persistence = DesktopWindowPersistence(preferences: prefs);
       DesktopWindowPersistence.instance = persistence;
@@ -83,14 +88,19 @@ Future<void> main(List<String> arguments) async {
           TitleBarStyle.hidden,
           windowButtonVisibility: false,
         );
-        final initialBrightness =
-            WidgetsBinding.instance.platformDispatcher.platformBrightness;
-        unawaited(_syncWindowsNativeTheme(
-          initialBrightness,
-          initialBrightness == Brightness.dark
-              ? AppColors.glassAmbientBaseDark
-              : AppColors.glassAmbientBaseLight,
-        ));
+        final initialBrightness = switch (initialThemeMode) {
+          'light' => Brightness.light,
+          'dark' => Brightness.dark,
+          _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
+        };
+        unawaited(
+          _syncWindowsNativeTheme(
+            initialBrightness,
+            initialBrightness == Brightness.dark
+                ? AppColors.glassAmbientBaseDark
+                : AppColors.glassAmbientBaseLight,
+          ),
+        );
         persistence.setRestoring(true);
         unawaited(
           Future<void>(() async {
@@ -123,12 +133,17 @@ Future<void> main(List<String> arguments) async {
     PaintingBinding.instance.imageCache.maximumSize = 350;
     PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
   }
-  runApp(AppBootstrap(device: device));
+  runApp(AppBootstrap(device: device, initialThemeMode: initialThemeMode));
 }
 
 class AppBootstrap extends StatefulWidget {
-  const AppBootstrap({super.key, this.device = const AppDevice()});
+  const AppBootstrap({
+    super.key,
+    this.device = const AppDevice(),
+    this.initialThemeMode,
+  });
   final AppDevice device;
+  final String? initialThemeMode;
   @override
   State<AppBootstrap> createState() => _AppBootstrapState();
 }
@@ -324,6 +339,7 @@ class _AppBootstrapState extends State<AppBootstrap>
   Widget build(BuildContext context) => DuanjuApp(
     repository: repository,
     store: store,
+    initialThemeMode: widget.initialThemeMode,
     privacyController: privacyController,
     bootstrapError: error?.toString(),
     onRetry: _initialize,
@@ -353,6 +369,7 @@ class DuanjuApp extends StatelessWidget {
     super.key,
     required this.repository,
     this.store,
+    this.initialThemeMode,
     this.privacyController,
     this.bootstrapError,
     this.onRetry,
@@ -363,6 +380,7 @@ class DuanjuApp extends StatelessWidget {
   });
   final AppRepository repository;
   final LocalStore? store;
+  final String? initialThemeMode;
   final PrivacyLockController? privacyController;
   final String? bootstrapError;
   final VoidCallback? onRetry;
@@ -388,7 +406,7 @@ class DuanjuApp extends StatelessWidget {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: AppTheme.light,
     darkTheme: AppTheme.dark,
-    themeMode: AppTheme.mode(store?.themeMode ?? 'system'),
+    themeMode: AppTheme.mode(store?.themeMode ?? initialThemeMode ?? 'system'),
     builder: (context, child) {
       final mode = store?.displayMode ?? 'auto';
       final tv = mode == 'television' || mode == 'auto' && television;
