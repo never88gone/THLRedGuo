@@ -253,6 +253,56 @@ void main() {
       // 推进 300ms 清理延迟关闭 timer
       await tester.pump(const Duration(milliseconds: 300));
     });
+
+    testWidgets('PlayerSpeedSheetView 重复点选防重入且点当前倍速可关闭', (tester) async {
+      final changes = <double>[];
+      var hostStillMounted = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              hostStillMounted = true;
+              return Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () {
+                      PlayerSpeedSheetView.show(
+                        context: context,
+                        currentSpeed: 1.0,
+                        onSpeedSelected: changes.add,
+                      );
+                    },
+                    child: const Text('open'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sheet-speed-1.5')));
+      await tester.tap(find.byKey(const ValueKey('sheet-speed-2.0')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      expect(changes, [1.5]);
+      expect(hostStillMounted, isTrue);
+      expect(find.text('open'), findsOneWidget);
+      expect(find.byType(PlayerSpeedSheetView), findsNothing);
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sheet-speed-1.0')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      expect(changes, [1.5]);
+      expect(find.byType(PlayerSpeedSheetView), findsNothing);
+    });
   });
 
   group('下载页面本地媒体入口移除测试', () {

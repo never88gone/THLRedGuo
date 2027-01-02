@@ -38,6 +38,7 @@ class PlayerSpeedSheetView extends StatefulWidget {
 
 class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
   late double _selectedSpeed;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -46,13 +47,18 @@ class _PlayerSpeedSheetViewState extends State<PlayerSpeedSheetView> {
   }
 
   void _chooseSpeed(double speed) {
-    if (_selectedSpeed == speed) return;
-    setState(() {
-      _selectedSpeed = speed;
-    });
-    widget.onSpeedSelected(speed);
+    if (_closing) return;
+    _closing = true;
+    if (_selectedSpeed != speed) {
+      setState(() {
+        _selectedSpeed = speed;
+      });
+      widget.onSpeedSelected(speed);
+    }
     Future.delayed(const Duration(milliseconds: 220), () {
-      if (mounted) {
+      if (mounted &&
+          Navigator.canPop(context) &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
         Navigator.pop(context, speed);
       }
     });

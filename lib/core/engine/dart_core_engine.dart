@@ -874,6 +874,9 @@ class DartCoreEngine {
 
       final version = _matchMetaStringField(metaBlock, 'version');
       final description = _matchMetaStringField(metaBlock, 'description');
+      final author = _matchMetaStringField(metaBlock, 'author');
+      final type = _matchMetaStringField(metaBlock, 'type');
+      final icon = _matchMetaStringField(metaBlock, 'icon');
 
       final features = <String>[];
       final featMatch = RegExp(
@@ -897,6 +900,9 @@ class DartCoreEngine {
         name: name,
         version: (version != null && version.isNotEmpty) ? version : '1.0.0',
         description: description ?? '',
+        author: author ?? '',
+        type: (type != null && type.isNotEmpty) ? type : 'video',
+        icon: icon ?? '',
         features: features,
       );
     } catch (_) {

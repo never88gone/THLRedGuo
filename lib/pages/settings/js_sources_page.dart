@@ -405,7 +405,9 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
           ],
         ),
         content: Text(
-          '确定要删除数据源「${meta.name}」(${meta.id}.js) 吗？\n删除后本地脚本文件将被移除。',
+          meta.id == 'hongguo'
+              ? '确定要删除官方内置数据源「${meta.name}」(${meta.id}.js) 吗？\n删除后内置功能将暂不可用，后续可在「站源管理」中一键恢复。'
+              : '确定要删除数据源「${meta.name}」(${meta.id}.js) 吗？\n删除后本地脚本文件将被移除。',
         ),
         actions: [
           TextButton(
@@ -694,7 +696,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
               const SizedBox(height: 18),
 
               Text(
-                '已装载的外部 JS 插件 (${sources.length})',
+                '已装载的 JS 插件 (${sources.length})',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: isDark ? AppColors.white : AppColors.darkBackground,
@@ -923,6 +925,29 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                                                 ),
                                               ),
                                             ),
+                                            if (meta.id == 'hongguo')
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      AppColors.accentSubtle12,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: const Text(
+                                                  '官方内置',
+                                                  style: TextStyle(
+                                                    color:
+                                                        AppColors.hongguoRed,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
                                             if (widget.store.isPrivateSource(
                                               meta.id,
                                             ))
@@ -966,7 +991,7 @@ class _JsSourcesPageState extends State<JsSourcesPage> {
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          '文件: ${meta.id}.js · 作者: ${meta.author.isNotEmpty ? meta.author : "内置"}',
+                                          '文件: ${meta.id}.js · 作者: ${meta.author.isNotEmpty ? meta.author : (meta.id == 'hongguo' ? "内置" : "外部插件")}',
                                           style: const TextStyle(
                                             fontSize: 12,
                                             color: AppColors.grey,

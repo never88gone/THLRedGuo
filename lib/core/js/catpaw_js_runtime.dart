@@ -881,24 +881,28 @@ globalThis.__native_save_device = function(json) {
         'body': resp.body,
       };
     } catch (e) {
-      final entry = diagnostics.record(
-        url: url,
-        context: diagnosticContext,
-        elapsedMs: clock.elapsedMilliseconds,
-        status: modelStatus,
-        headers: modelHeaders,
-        hasMedusa: hasMedusa,
-        bodyBytes: modelBodyBytes,
-        errorCode: SourceDiagnostics.networkCode(e, timedOut: timedOut),
-        error: e,
-        timedOut: timedOut,
-        method: (params['method']?.toString() ?? 'GET').toUpperCase(),
-      );
-      _trackResponse(entry, params['evaluation']);
-      // ignore: avoid_print
-      print(
-        '【FETCH ERROR】host=${Uri.tryParse(url)?.host}, type=${e.runtimeType}',
-      );
+      final code = SourceDiagnostics.networkCode(e, timedOut: timedOut);
+      final userAborted = !timedOut && (_isDisposed || code == 'CANCELLED');
+      if (!userAborted) {
+        final entry = diagnostics.record(
+          url: url,
+          context: diagnosticContext,
+          elapsedMs: clock.elapsedMilliseconds,
+          status: modelStatus,
+          headers: modelHeaders,
+          hasMedusa: hasMedusa,
+          bodyBytes: modelBodyBytes,
+          errorCode: code,
+          error: e,
+          timedOut: timedOut,
+          method: (params['method']?.toString() ?? 'GET').toUpperCase(),
+        );
+        _trackResponse(entry, params['evaluation']);
+        // ignore: avoid_print
+        print(
+          '【FETCH ERROR】host=${Uri.tryParse(url)?.host}, type=${e.runtimeType}',
+        );
+      }
       if (_isDisposed) {
         return {'status': 0, 'headers': <String, String>{}, 'body': ''};
       }
@@ -906,16 +910,13 @@ globalThis.__native_save_device = function(json) {
         'status': 0,
         'headers': <String, String>{},
         'body': '',
-        'error': SourceDiagnostics.networkCode(e, timedOut: timedOut),
+        'error': code,
         'errorDetail': SourceDiagnostics.analyzeError(
           e,
           url: url,
           timedOut: timedOut,
         ).message,
-        'category': switch (SourceDiagnostics.networkCode(
-          e,
-          timedOut: timedOut,
-        )) {
+        'category': switch (code) {
           'DNS' => 'dns_error',
           'TIMEOUT' => 'network_timeout',
           'CONNECTION' => 'conn_refused',

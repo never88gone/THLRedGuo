@@ -396,4 +396,27 @@ const meta = {
     expect(jsService.sources.any((s) => s.id == 'hongguo'), isTrue);
     store.dispose();
   });
+
+  test('导入 JS 插件解析并保留 author、type 与 icon 元信息', () async {
+    const script = '''
+var meta = {
+  id: "synth_meta_author",
+  name: "合成作者测试源",
+  version: "2.1.0",
+  description: "验证元信息完整解析",
+  author: "社区开发者",
+  type: "short",
+  icon: "https://synthetic.test/icon.png",
+  features: ["search", "categories"]
+};
+''';
+    final ok = await jsService.importScript(script, 'synth_meta_author.js');
+    expect(ok, isTrue);
+    final loaded = jsService.sources.firstWhere(
+      (s) => s.id == 'synth_meta_author',
+    );
+    expect(loaded.author, '社区开发者');
+    expect(loaded.type, 'short');
+    expect(loaded.icon, 'https://synthetic.test/icon.png');
+  });
 }

@@ -240,8 +240,15 @@ abstract final class AppTheme {
       listTileTheme: const ListTileThemeData(tileColor: AppColors.transparent),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.transparent,
-        elevation: 0,
+        backgroundColor: dark ? scheme.surfaceContainerHigh : scheme.surface,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: dark ? AppColors.white12 : AppColors.black10,
+            width: 0.8,
+          ),
+        ),
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         contentTextStyle: TextStyle(
           color: scheme.onSurface,
