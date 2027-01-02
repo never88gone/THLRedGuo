@@ -9,7 +9,6 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_js/flutter_js.dart';
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'hongguo_guest_session.dart';
 import '../account/hongguo_account_session.dart';
@@ -210,8 +209,6 @@ class CatPawJsRuntime {
   static Future<void> preloadDeviceSession() =>
       HongguoGuestSession.shared.preload();
   static String? get cachedDeviceSession => HongguoGuestSession.shared.value;
-  static void resetDeviceSessionForTesting([String? session]) =>
-      HongguoGuestSession.shared.resetForTesting(session);
 
   JavascriptRuntime? _runtime;
   JavascriptRuntime get _rt => _runtime!;
@@ -221,7 +218,8 @@ class CatPawJsRuntime {
   final String diagnosticContext;
   final bool persistentDeviceSession;
   final bool enableHongguoBindings;
-  final bool trustOfficialScriptForTesting;
+  final ({String id, String material})? signingConfig;
+  final Future<String> Function()? bundledScriptLoader;
   SourceDiagnosticEntry? _lastSearchTrace;
   String? _injectedDeviceSession;
   DateTime? _injectedDeviceCreatedAt;
@@ -275,7 +273,8 @@ class CatPawJsRuntime {
     this.diagnosticContext = '日常使用',
     this.persistentDeviceSession = true,
     this.enableHongguoBindings = true,
-    @visibleForTesting this.trustOfficialScriptForTesting = false,
+    this.signingConfig,
+    this.bundledScriptLoader,
     HongguoGuestSession? guestSessions,
   }) : _httpClient = client ?? http.Client(),
        _isOwnedClient = client == null,
@@ -415,9 +414,8 @@ class CatPawJsRuntime {
             'hongguo';
     if (_officialSource) {
       try {
-        final bundled = await rootBundle.loadString(
-          'assets/sources/hongguo.js',
-        );
+        final bundled = await (bundledScriptLoader?.call() ??
+            rootBundle.loadString('assets/sources/hongguo.js'));
         if (_isDisposed) throw StateError('CatPawJsRuntime 已被释放');
         final scriptHash = sha256.convert(utf8.encode(script)).toString();
         final bundledHash = sha256.convert(utf8.encode(bundled)).toString();
@@ -436,9 +434,8 @@ class CatPawJsRuntime {
         _sourceStatus = '内置脚本校验不可用';
       }
     }
-    if (enableHongguoBindings &&
-        (_trustedAccountSource || trustOfficialScriptForTesting)) {
-      final signing = HongguoSigningConfig.current();
+    if (enableHongguoBindings && _trustedAccountSource) {
+      final signing = signingConfig ?? HongguoSigningConfig.current();
       if (signing != null) {
         _rt.evaluate(
           'Object.defineProperty(globalThis,"__native_hongguo_signing_config",{value:function(){return{id:${jsonEncode(signing.id)},material:${jsonEncode(signing.material)}};},writable:false,enumerable:false,configurable:false});',
@@ -2191,7 +2188,6 @@ globalThis.__rejectCrypto = function(id, errMsg) {
 class CatPawRuntimePool {
   final http.Client _httpClient;
   final bool _ownsClient;
-  final bool trustOfficialScriptForTesting;
   final Map<String, CatPawJsRuntime> _pool = {};
   final Map<String, String> _scripts = {};
   final Map<String, Future<CatPawJsRuntime>> _pending = {};
@@ -2200,13 +2196,8 @@ class CatPawRuntimePool {
   int _accountRevision = -1;
 
   CatPawRuntimePool([http.Client? httpClient])
-    : this.configured(httpClient: httpClient);
-
-  CatPawRuntimePool.configured({
-    http.Client? httpClient,
-    @visibleForTesting this.trustOfficialScriptForTesting = false,
-  }) : _httpClient = httpClient ?? http.Client(),
-       _ownsClient = httpClient == null;
+    : _httpClient = httpClient ?? http.Client(),
+      _ownsClient = httpClient == null;
 
   bool get isDisposed => _isDisposed;
 
@@ -2248,7 +2239,6 @@ class CatPawRuntimePool {
         'preload' => '预加载',
         _ => '日常使用',
       },
-      trustOfficialScriptForTesting: trustOfficialScriptForTesting,
     );
     final future = () async {
       try {

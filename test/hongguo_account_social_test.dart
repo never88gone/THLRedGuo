@@ -114,10 +114,6 @@ Future<void> login(HongguoAccountSession session, String id) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() {
-    installSyntheticNativeSigningForTesting();
-    addTearDown(clearSyntheticNativeSigningForTesting);
-  });
   test('失败保留已确认点赞状态，服务端确认后才更新', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final session = HongguoAccountSession();
@@ -232,14 +228,14 @@ void main() {
         }
         return http.Response('{"code":0}', 200);
       });
+      final bundledScript = await rootBundle.loadString('assets/sources/hongguo.js');
       final runtime = CatPawJsRuntime.configured(
         client: client,
-        trustOfficialScriptForTesting: true,
+        signingConfig: syntheticNativeSigningConfig,
+        bundledScriptLoader: () async => bundledScript,
       );
       addTearDown(runtime.dispose);
-      await runtime.init(
-        await rootBundle.loadString('assets/sources/hongguo.js'),
-      );
+      await runtime.init(bundledScript);
 
       final req = await runtime.accountRequest('subscribeDelete', {
         'itemIds': ['7712340773387111448', '7712340773387111449'],

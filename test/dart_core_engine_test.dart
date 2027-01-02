@@ -106,7 +106,8 @@ var spider = {
     });
 
     test('在途详情不能把更新后的游客记录回滚', () async {
-      final sessions = HongguoGuestSession()..resetForTesting(old);
+      final sessions = HongguoGuestSession()..accept(old);
+      await sessions.pendingWrites;
       final started = Completer<void>();
       final reply = Completer<http.Response>();
       final client = MockClient((_) {
@@ -133,7 +134,8 @@ var spider = {
 
     for (final batch in [4, 8]) {
       test('同一轮$batch次空响应且其他环境刚更新会话时，只重新执行一次', () async {
-        final sessions = HongguoGuestSession()..resetForTesting(old);
+        final sessions = HongguoGuestSession()..accept(old);
+        await sessions.pendingWrites;
         var calls = 0;
         final client = MockClient((_) async {
           calls++;
@@ -157,7 +159,8 @@ var spider = {
 
     for (final mode in ['会话未变', '混有拒绝', '混有网络错误']) {
       test('空响应$mode时不额外取流', () async {
-        final sessions = HongguoGuestSession()..resetForTesting(old);
+        final sessions = HongguoGuestSession()..accept(old);
+        await sessions.pendingWrites;
         var calls = 0;
         final client = MockClient((_) async {
           calls++;
@@ -181,8 +184,8 @@ var spider = {
     }
 
     test('旧存储中的无时间戳记录不能覆盖已知时间的新游客', () async {
-      final sessions = HongguoGuestSession()
-        ..resetForTesting(newer, DateTime.now());
+      final sessions = HongguoGuestSession()..accept(newer);
+      await sessions.pendingWrites;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(HongguoGuestSession.sessionKey, old);
       expect(await sessions.refresh(), isFalse);
@@ -194,11 +197,12 @@ var spider = {
         HongguoGuestSession.sessionKey: true,
         HongguoGuestSession.createdKey: 'invalid',
       });
-      final sessions = HongguoGuestSession();
+      final when = DateTime.fromMillisecondsSinceEpoch(10000);
+      final sessions = HongguoGuestSession(now: () => when);
       await sessions.preload();
       expect(sessions.value, isNull);
-      final when = DateTime.fromMillisecondsSinceEpoch(10000);
-      sessions.resetForTesting(newer, when);
+      sessions.accept(newer);
+      await sessions.pendingWrites;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(HongguoGuestSession.sessionKey, old);
       expect(await sessions.refresh(), isFalse);
@@ -211,7 +215,8 @@ var spider = {
     });
 
     test('同名非内置脚本不能读取或替换持久游客', () async {
-      final sessions = HongguoGuestSession()..resetForTesting(newer);
+      final sessions = HongguoGuestSession()..accept(newer);
+      await sessions.pendingWrites;
       final client = MockClient((_) async => http.Response('{}', 200));
       final runtime = CatPawJsRuntime.configured(
         client: client,
@@ -275,7 +280,8 @@ spider.home = async () => ({class: globalThis.__hongguoCachedDevice ? [{type_id:
     });
 
     test('运行记录明确区分首页、详情、取流，并且不导出设备标识', () async {
-      final sessions = HongguoGuestSession()..resetForTesting(old);
+      final sessions = HongguoGuestSession()..accept(old);
+      await sessions.pendingWrites;
       final diagnostics = SourceDiagnostics();
       final client = MockClient((_) async => http.Response('{}', 200));
       final runtime = CatPawJsRuntime.configured(

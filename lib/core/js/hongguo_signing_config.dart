@@ -1,6 +1,5 @@
 import 'dart:convert';
-
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 
 class HongguoSigningConfig {
   const HongguoSigningConfig._();
@@ -10,24 +9,7 @@ class HongguoSigningConfig {
   static const List<int> _maskedId = <int>[];
   static const List<int> _maskedMaterial = <int>[];
 
-  static String? _testingOverrideId;
-  static String? _testingOverrideMaterial;
-
-  @visibleForTesting
-  static void setOverrideForTesting({String? id, String? material}) {
-    _testingOverrideId = id;
-    _testingOverrideMaterial = material;
-  }
-
   static ({String id, String material})? current() {
-    final testId = _testingOverrideId;
-    final testMaterial = _testingOverrideMaterial;
-    if (testId != null &&
-        testId.isNotEmpty &&
-        testMaterial != null &&
-        testMaterial.isNotEmpty) {
-      return (id: testId, material: testMaterial);
-    }
     if (_mask.isEmpty || _maskedId.isEmpty || _maskedMaterial.isEmpty) {
       return null;
     }

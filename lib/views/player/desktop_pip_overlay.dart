@@ -16,6 +16,7 @@ class DesktopPipOverlay extends StatefulWidget {
     required this.onRestore,
     required this.onBack,
     required this.onTogglePlayback,
+    this.controller,
   });
 
   final Player player;
@@ -23,6 +24,7 @@ class DesktopPipOverlay extends StatefulWidget {
   final Future<void> Function()? onRestore;
   final VoidCallback onBack;
   final VoidCallback onTogglePlayback;
+  final DesktopPipController? controller;
 
   @override
   State<DesktopPipOverlay> createState() => _DesktopPipOverlayState();
@@ -35,6 +37,9 @@ class _DesktopPipOverlayState extends State<DesktopPipOverlay> {
   bool _hovered = false;
   Timer? _hideTimer;
   int? _activeResizePointer;
+
+  DesktopPipController get _controller =>
+      widget.controller ?? DesktopPipController.instance;
 
   void _onHover(bool hover) {
     _hideTimer?.cancel();
@@ -83,7 +88,7 @@ class _DesktopPipOverlayState extends State<DesktopPipOverlay> {
                 event.kind != PointerDeviceKind.mouse) {
               _activeResizePointer = event.pointer;
               unawaited(
-                DesktopPipController.instance.beginInteractiveResize(
+                _controller.beginInteractiveResize(
                   edge,
                   event.position,
                 ),
@@ -92,7 +97,7 @@ class _DesktopPipOverlayState extends State<DesktopPipOverlay> {
           },
           onPointerMove: (event) {
             if (_activeResizePointer == event.pointer) {
-              DesktopPipController.instance.updateInteractiveResize(
+              _controller.updateInteractiveResize(
                 event.position,
               );
             }
@@ -100,13 +105,13 @@ class _DesktopPipOverlayState extends State<DesktopPipOverlay> {
           onPointerUp: (event) {
             if (_activeResizePointer == event.pointer) {
               _activeResizePointer = null;
-              DesktopPipController.instance.endInteractiveResize();
+              _controller.endInteractiveResize();
             }
           },
           onPointerCancel: (event) {
             if (_activeResizePointer == event.pointer) {
               _activeResizePointer = null;
-              DesktopPipController.instance.endInteractiveResize();
+              _controller.endInteractiveResize();
             }
           },
           child: const SizedBox.expand(),
@@ -133,7 +138,7 @@ class _DesktopPipOverlayState extends State<DesktopPipOverlay> {
             },
             onPanStart: (_) {
               _onHover(true);
-              unawaited(DesktopPipController.instance.startDragging());
+              unawaited(_controller.startDragging());
             },
             child: AnimatedOpacity(
               opacity: _hovered ? 1.0 : 0.0,

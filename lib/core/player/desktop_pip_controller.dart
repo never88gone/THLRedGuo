@@ -146,14 +146,14 @@ class _WindowManagerPipAdapter implements DesktopPipWindowAdapter {
 }
 
 class DesktopPipController extends ChangeNotifier {
-  DesktopPipController._();
-  static final DesktopPipController instance = DesktopPipController._();
+  DesktopPipController({DesktopPipWindowAdapter? adapter})
+    : _adapter = adapter ?? const _WindowManagerPipAdapter();
+
+  static final DesktopPipController instance = DesktopPipController();
 
   static const Size minimumPipSize = Size(180, 180);
 
-  DesktopPipWindowAdapter _adapter = const _WindowManagerPipAdapter();
-  bool? _isSupportedOverride;
-  bool? _isWindowsOverride;
+  final DesktopPipWindowAdapter _adapter;
 
   bool _active = false;
   bool _transitioning = false;
@@ -173,32 +173,6 @@ class DesktopPipController extends ChangeNotifier {
   bool _pendingNativeResizeUpdate = false;
   int _resizeSession = 0;
 
-  @visibleForTesting
-  void configureForTesting({
-    DesktopPipWindowAdapter? adapter,
-    bool? isSupported,
-    bool? isWindows,
-  }) {
-    _adapter = adapter ?? const _WindowManagerPipAdapter();
-    _isSupportedOverride = isSupported;
-    _isWindowsOverride = isWindows;
-  }
-
-  @visibleForTesting
-  void resetForTesting() {
-    _adapter = const _WindowManagerPipAdapter();
-    _isSupportedOverride = null;
-    _isWindowsOverride = null;
-    _active = false;
-    _transitioning = false;
-    _savedBounds = null;
-    _savedAlwaysOnTop = false;
-    _savedMaximized = false;
-    _savedResizable = true;
-    _appliedFrameless = false;
-    _clearInteractiveResize();
-  }
-
   void _clearInteractiveResize() {
     _resizeSession++;
     _resizeEdge = null;
@@ -213,15 +187,13 @@ class DesktopPipController extends ChangeNotifier {
   }
 
   bool get isSupported =>
-      _isSupportedOverride ??
-      (!kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.macOS ||
-              defaultTargetPlatform == TargetPlatform.windows ||
-              defaultTargetPlatform == TargetPlatform.linux));
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   bool get _isWindows =>
-      _isWindowsOverride ??
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows);
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   bool get isActive => _active;
   bool get isTransitioning => _transitioning;

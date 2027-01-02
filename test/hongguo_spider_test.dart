@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:THLRedLook/core/account/hongguo_account_session.dart';
 import 'package:THLRedLook/core/js/catpaw_js_runtime.dart';
+import 'package:THLRedLook/core/js/hongguo_guest_session.dart';
 
 void main() {
   final script = syntheticOfficialSource();
@@ -1148,8 +1149,6 @@ void main() {
 
         SharedPreferences.setMockInitialValues({});
         FlutterSecureStorage.setMockInitialValues({});
-        installSyntheticNativeSigningForTesting();
-        addTearDown(clearSyntheticNativeSigningForTesting);
         final accountSession = HongguoAccountSession.shared;
         await accountSession.bindProfile('synthetic-bad-bucket-account');
         final accountCookies = HongguoAccountCookies()
@@ -1199,15 +1198,16 @@ void main() {
           }
           return http.Response('', 200);
         });
+        final accountScript = await rootBundle.loadString('assets/sources/hongguo.js');
         final accountRuntime = CatPawJsRuntime.configured(
           client: accountClient,
           persistentDeviceSession: false,
+          signingConfig: syntheticNativeSigningConfig,
+          bundledScriptLoader: () async => accountScript,
         );
         addTearDown(accountRuntime.dispose);
         addTearDown(accountClient.close);
-        await accountRuntime.init(
-          await rootBundle.loadString('assets/sources/hongguo.js'),
-        );
+        await accountRuntime.init(accountScript);
 
         final accEp1 = await accountRuntime.play('', '${series}_$video1');
         expect(accEp1.url, 'https://fixture.qznovelvod.com/acc_$video1.mp4');
@@ -1325,7 +1325,7 @@ void main() {
     });
     test('7. App 搜索注册会话、精确 ID 与分页传递', () async {
       SharedPreferences.setMockInitialValues({});
-      CatPawJsRuntime.resetDeviceSessionForTesting(null);
+      await HongguoGuestSession.shared.clear();
       var registrations = 0;
       final mockClient = MockClient((request) async {
         if (request.url.path == '/service/2/device_register/') {
@@ -1458,7 +1458,8 @@ void main() {
       });
       final runtime = CatPawJsRuntime.configured(
         client: mockClient,
-        trustOfficialScriptForTesting: true,
+        signingConfig: syntheticNativeSigningConfig,
+        bundledScriptLoader: () async => hongguoScript,
       );
       await runtime.init(hongguoScript);
       final res = await runtime.detail(albumId, contentType: 1003);
@@ -1537,7 +1538,8 @@ void main() {
       });
       final runtime = CatPawJsRuntime.configured(
         client: mockClient,
-        trustOfficialScriptForTesting: true,
+        signingConfig: syntheticNativeSigningConfig,
+        bundledScriptLoader: () async => hongguoScript,
       );
       await runtime.init(hongguoScript);
       final res = await runtime.detail(albumId);

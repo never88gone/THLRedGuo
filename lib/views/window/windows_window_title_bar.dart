@@ -61,7 +61,6 @@ class WindowsWindowTitleBar extends StatefulWidget {
     super.key,
     this.adapter,
     this.pipController,
-    this.forceVisibleForTesting = false,
     this.child,
   });
 
@@ -86,7 +85,6 @@ class WindowsWindowTitleBar extends StatefulWidget {
 
   final WindowsTitleBarAdapter? adapter;
   final DesktopPipController? pipController;
-  final bool forceVisibleForTesting;
   final Widget? child;
 
   @override
@@ -120,13 +118,10 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   Timer? _postEventSyncTimer;
 
   bool get _isWindows =>
-      widget.forceVisibleForTesting ||
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows);
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   bool get _isMacOS =>
-      !widget.forceVisibleForTesting &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.macOS;
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
   bool get _isDesktopTitleBar => _isWindows || _isMacOS;
 
@@ -164,7 +159,7 @@ class _WindowsWindowTitleBarState extends State<WindowsWindowTitleBar>
   }
 
   void _schedulePostEventSync() {
-    if (widget.forceVisibleForTesting || !mounted) return;
+    if (!mounted) return;
     _postEventSyncTimer?.cancel();
     _postEventSyncTimer = Timer(const Duration(milliseconds: 220), () {
       if (mounted) {

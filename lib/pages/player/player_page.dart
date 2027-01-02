@@ -127,8 +127,6 @@ class PlayerScreenState extends State<PlayerScreen>
   Player get _player => _dualPool.facade;
   Player get _rawPlayer => _dualPool.activeSlot.player;
   VideoController? get _video => _dualPool.activeSlot.video;
-  @visibleForTesting
-  DualPlayerPool get dualPlayerPoolForTesting => _dualPool;
   PlaybackLease? _playbackLease;
   late final VideoEnhancementController _enhancement;
   late final PlaybackLoader _loader;

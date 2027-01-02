@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -1660,79 +1661,78 @@ var spider = {
 
   group('Windows 无边框可调整尺寸画中画与非阻塞下载回归', () {
     test('Windows 画中画进入时设置无边框并放宽最小尺寸、允许调整大小，退出时完整还原', () async {
-      final adapter = _FakeDesktopPipWindowAdapter();
-      final controller = DesktopPipController.instance;
-      controller.configureForTesting(
-        adapter: adapter,
-        isSupported: true,
-        isWindows: true,
-      );
-      addTearDown(controller.resetForTesting);
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final adapter = _FakeDesktopPipWindowAdapter();
+        final controller = DesktopPipController(adapter: adapter);
 
-      final entered = await controller.enterPip(aspectRatio: 16 / 9);
-      expect(entered, isTrue);
-      expect(controller.isActive, isTrue);
-      expect(adapter.asFramelessCalled, isTrue);
-      expect(adapter.hasShadow, isTrue);
-      expect(adapter.resizable, isTrue);
-      expect(adapter.minimumSize, DesktopPipController.minimumPipSize);
-      expect(adapter.size?.width, 480);
-      expect(adapter.size?.height, 270);
-      expect(adapter.alwaysOnTop, isTrue);
-      expect(
-        adapter.callOrder.indexOf('setMinimumSize'),
-        lessThan(adapter.callOrder.indexOf('setSize')),
-      );
+        final entered = await controller.enterPip(aspectRatio: 16 / 9);
+        expect(entered, isTrue);
+        expect(controller.isActive, isTrue);
+        expect(adapter.asFramelessCalled, isTrue);
+        expect(adapter.hasShadow, isTrue);
+        expect(adapter.resizable, isTrue);
+        expect(adapter.minimumSize, DesktopPipController.minimumPipSize);
+        expect(adapter.size?.width, 480);
+        expect(adapter.size?.height, 270);
+        expect(adapter.alwaysOnTop, isTrue);
+        expect(
+          adapter.callOrder.indexOf('setMinimumSize'),
+          lessThan(adapter.callOrder.indexOf('setSize')),
+        );
 
-      await controller.startDragging();
-      await controller.startResizing(ResizeEdge.bottomRight);
-      expect(adapter.dragStartedCount, 1);
-      expect(adapter.resizingEdges, [ResizeEdge.bottomRight]);
+        await controller.startDragging();
+        await controller.startResizing(ResizeEdge.bottomRight);
+        expect(adapter.dragStartedCount, 1);
+        expect(adapter.resizingEdges, [ResizeEdge.bottomRight]);
 
-      final restored = await controller.restorePip();
-      expect(restored, isTrue);
-      expect(controller.isActive, isFalse);
-      expect(adapter.titleBarStyle, TitleBarStyle.hidden);
-      expect(adapter.bounds, const Rect.fromLTWH(40, 60, 1280, 720));
-      expect(adapter.minimumSize, DesktopWindowPersistence.minimumWindowSize);
-      expect(adapter.alwaysOnTop, isFalse);
+        final restored = await controller.restorePip();
+        expect(restored, isTrue);
+        expect(controller.isActive, isFalse);
+        expect(adapter.titleBarStyle, TitleBarStyle.hidden);
+        expect(adapter.bounds, const Rect.fromLTWH(40, 60, 1280, 720));
+        expect(adapter.minimumSize, DesktopWindowPersistence.minimumWindowSize);
+        expect(adapter.alwaysOnTop, isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
-    testWidgets('DesktopPipOverlay 支持八向边缘缩放与拖拽移动且不阻断播控点击', (tester) async {
-      final adapter = _FakeDesktopPipWindowAdapter();
-      final controller = DesktopPipController.instance;
-      controller.configureForTesting(
-        adapter: adapter,
-        isSupported: true,
-        isWindows: true,
-      );
-      addTearDown(controller.resetForTesting);
-      await controller.enterPip(aspectRatio: 9 / 16);
+    testWidgets(
+      'DesktopPipOverlay 支持八向边缘缩放与拖拽移动且不阻断播控点击',
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.windows,
+      }),
+      (tester) async {
+        final adapter = _FakeDesktopPipWindowAdapter();
+        final controller = DesktopPipController(adapter: adapter);
+        await controller.enterPip(aspectRatio: 9 / 16);
 
-      var toggled = 0;
-      var restored = 0;
-      var closed = 0;
-      final player = _IssueMockPlayer();
+        var toggled = 0;
+        var restored = 0;
+        var closed = 0;
+        final player = _IssueMockPlayer();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 360,
-              height: 640,
-              child: DesktopPipOverlay(
-                player: player,
-                title: '合成无边框画中画测试剧',
-                onRestore: () async {
-                  restored++;
-                },
-                onBack: () => closed++,
-                onTogglePlayback: () => toggled++,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 640,
+                child: DesktopPipOverlay(
+                  controller: controller,
+                  player: player,
+                  title: '合成无边框画中画测试剧',
+                  onRestore: () async {
+                    restored++;
+                  },
+                  onBack: () => closed++,
+                  onTogglePlayback: () => toggled++,
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
       await tester.pump();
 
       for (final edge in ResizeEdge.values) {
@@ -1779,32 +1779,32 @@ var spider = {
     });
 
     test('Windows 原生屏幕坐标缩放优先使用原生通道并合并高频指针移动', () async {
-      final adapter = _FakeDesktopPipWindowAdapter()..nativeResizeSupported = true;
-      final controller = DesktopPipController.instance;
-      controller.configureForTesting(
-        adapter: adapter,
-        isSupported: true,
-        isWindows: true,
-      );
-      addTearDown(controller.resetForTesting);
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final adapter = _FakeDesktopPipWindowAdapter()
+          ..nativeResizeSupported = true;
+        final controller = DesktopPipController(adapter: adapter);
 
-      await controller.enterPip(aspectRatio: 9 / 16);
-      final boundsBefore = adapter.bounds;
+        await controller.enterPip(aspectRatio: 9 / 16);
+        final boundsBefore = adapter.bounds;
 
-      await controller.beginInteractiveResize(
-        ResizeEdge.left,
-        const Offset(2, 120),
-      );
-      controller.updateInteractiveResize(const Offset(-12, 120));
-      controller.updateInteractiveResize(const Offset(-28, 120));
-      controller.updateInteractiveResize(const Offset(-44, 120));
-      controller.endInteractiveResize();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+        await controller.beginInteractiveResize(
+          ResizeEdge.left,
+          const Offset(2, 120),
+        );
+        controller.updateInteractiveResize(const Offset(-12, 120));
+        controller.updateInteractiveResize(const Offset(-28, 120));
+        controller.updateInteractiveResize(const Offset(-44, 120));
+        controller.endInteractiveResize();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(adapter.nativeResizeBegins, [ResizeEdge.left]);
-      expect(adapter.nativeResizeUpdates, greaterThanOrEqualTo(1));
-      expect(adapter.nativeResizeEnds, 1);
-      expect(adapter.bounds, boundsBefore);
+        expect(adapter.nativeResizeBegins, [ResizeEdge.left]);
+        expect(adapter.nativeResizeUpdates, greaterThanOrEqualTo(1));
+        expect(adapter.nativeResizeEnds, 1);
+        expect(adapter.bounds, boundsBefore);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
     test('DownloadJobExecutor 在后台 Isolate 完成传输且不阻塞主事件循环', () async {

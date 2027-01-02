@@ -163,14 +163,4 @@ class HongguoGuestSession {
   }
 
   Future<void> get pendingWrites => _writes;
-
-  void resetForTesting([String? session, DateTime? created]) {
-    value = valid(session) ? session : null;
-    createdAt = created;
-    _loaded = true;
-    _loading = null;
-    _generation++;
-    final initializing = _initializing;
-    if (initializing != null) completeInitialization(initializing);
-  }
 }

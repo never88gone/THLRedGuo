@@ -140,15 +140,14 @@ class _FakePipWindowAdapter extends DesktopPipWindowAdapter {
 }
 
 void main() {
-  testWidgets('Windows 去掉顶部占位横条，内容从顶边铺满并保留右上角悬浮控制与顶部拖拽区', (tester) async {
+  testWidgets(
+    'Windows 去掉顶部占位横条，内容从顶边铺满并保留右上角悬浮控制与顶部拖拽区',
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.windows,
+    }),
+    (tester) async {
     final adapter = _FakeTitleBarAdapter();
-    final pip = DesktopPipController.instance;
-    pip.configureForTesting(
-      adapter: _FakePipWindowAdapter(),
-      isSupported: true,
-      isWindows: true,
-    );
-    addTearDown(pip.resetForTesting);
+    final pip = DesktopPipController(adapter: _FakePipWindowAdapter());
 
     var actionTapCount = 0;
 
@@ -158,7 +157,6 @@ void main() {
         home: WindowsWindowTitleBar(
           adapter: adapter,
           pipController: pip,
-          forceVisibleForTesting: true,
           child: Scaffold(
             appBar: AppBar(
               title: const Text('页面标题'),
