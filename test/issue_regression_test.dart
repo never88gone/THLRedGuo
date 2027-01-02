@@ -1600,8 +1600,8 @@ var spider = {
         reserveService.deletedBatches.any(
           (b) =>
               b.isOnline == false &&
-              b.ids.contains('7799887766554433111') &&
-              b.ids.contains('7712340773387111448'),
+              b.ids.length == 1 &&
+              b.ids.single == '7799887766554433111',
         ),
         isTrue,
       );
@@ -1623,8 +1623,8 @@ var spider = {
         reserveService.deletedBatches.any(
           (b) =>
               b.isOnline == true &&
-              b.ids.contains('7799887766554433222') &&
-              b.ids.contains('7712340773387111555'),
+              b.ids.length == 1 &&
+              b.ids.single == '7799887766554433222',
         ),
         isTrue,
       );

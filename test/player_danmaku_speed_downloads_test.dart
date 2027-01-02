@@ -288,7 +288,7 @@ void main() {
   });
 
   group('iOS 端 Hero 动画下划线消除与弹幕设置横向排布测试', () {
-    testWidgets('DramaCover 包含透明 Material 且角标 TextStyle 显式无下划线', (tester) async {
+    testWidgets('DramaCover 包含渐变容器且角标 TextStyle 显式无下划线', (tester) async {
       const drama = Drama(
         id: '',
         title: '测试剧集',
@@ -313,11 +313,11 @@ void main() {
         ),
       );
 
-      final materialFinder = find.descendant(
+      final boxFinder = find.descendant(
         of: find.byType(DramaCover),
-        matching: find.byType(Material),
+        matching: find.byType(DecoratedBox),
       );
-      expect(materialFinder, findsAtLeastNWidgets(1));
+      expect(boxFinder, findsAtLeastNWidgets(1));
 
       final episodeTextFinder = find.text('共 80 集');
       expect(episodeTextFinder, findsOneWidget);
@@ -384,6 +384,13 @@ void main() {
       final opt60Finder = find.byKey(const ValueKey('settings-danmaku-opacity-0.6'));
       final opt80Finder = find.byKey(const ValueKey('settings-danmaku-opacity-0.8'));
       final opt100Finder = find.byKey(const ValueKey('settings-danmaku-opacity-1.0'));
+
+      await tester.scrollUntilVisible(
+        opt40Finder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
 
       expect(opt40Finder, findsOneWidget);
       expect(opt60Finder, findsOneWidget);

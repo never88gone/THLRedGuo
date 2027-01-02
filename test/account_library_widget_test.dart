@@ -72,13 +72,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('hongguo-account-login')), findsOneWidget);
     expect(find.text('合成历史'), findsWidgets);
-    await tester.tap(find.byKey(const Key('my-follows')));
+    await tester.tap(find.byKey(const ValueKey('account-tab-0')));
     await tester.pumpAndSettle();
     expect(find.text('合成追剧'), findsWidgets);
     expect(find.text('合成历史'), findsNothing);
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('my-history')));
+    await tester.tap(find.byKey(const ValueKey('account-tab-1')));
     await tester.pumpAndSettle();
     expect(find.text('合成历史'), findsWidgets);
     expect(find.byKey(const Key('my-settings')), findsNothing);

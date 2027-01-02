@@ -40,6 +40,9 @@ class _MockDownloadRepo extends AppRepository {
   }
 
   @override
+  Future<String> cover(Drama drama, {bool force = false}) async => '';
+
+  @override
   Future<PlaybackPlan?> localPlayback(Drama drama, Episode episode) async {
     return const PlaybackPlan(
       url: '/mock/local/video.mp4',
@@ -170,13 +173,13 @@ void main() {
       expect(find.text('暂停'), findsOneWidget);
       expect(find.text('删除'), findsOneWidget);
 
-      // 自动化测试：点击合集复选框进行批量选中
+      // 自动化测试：点击合集复选框进行批量选中（合集头 + 3 个已展开分集共 4 个复选框，首个为合集复选框）
       final collectionCheckboxFinder = find.descendant(
         of: find.widgetWithText(Card, '重生之都市神医'),
         matching: find.byType(Checkbox),
       );
-      expect(collectionCheckboxFinder, findsOneWidget);
-      await tester.tap(collectionCheckboxFinder);
+      expect(collectionCheckboxFinder, findsNWidgets(4));
+      await tester.tap(collectionCheckboxFinder.first);
       await tester.pumpAndSettle();
 
       // 验证已选中都市神医的全部 3 项任务

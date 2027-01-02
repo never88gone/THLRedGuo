@@ -314,6 +314,9 @@ class _PlayerEpisodesSheetViewState extends State<PlayerEpisodesSheetView> {
                                     borderRadius: 17,
                                     highContrast: true,
                                     child: InkWell(
+                                      key: ValueKey(
+                                        'player-season-${sEntry.drama.id}',
+                                      ),
                                       borderRadius: BorderRadius.circular(17),
                                       onTap: isCurrentSeason || !sEntry.playable
                                           ? null

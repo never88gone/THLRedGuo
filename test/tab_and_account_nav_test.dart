@@ -154,9 +154,10 @@ void main() {
       );
       await tester.pump();
 
-      // 1. 验证左边展示用户名称和头像
+      // 1. 验证左边展示用户名称、同步标识和头像占位图标
       expect(find.text('红果VIP短剧迷'), findsOneWidget);
-      expect(find.byType(CircleAvatar), findsOneWidget);
+      expect(find.text('红果账号已同步'), findsOneWidget);
+      expect(find.byIcon(Icons.person), findsOneWidget);
       expect(find.byKey(const Key('my-settings')), findsNothing);
 
       // 2. 验证右边展示更多按钮
