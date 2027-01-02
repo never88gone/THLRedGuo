@@ -34,6 +34,8 @@ struct PlayerPage {
   @State dramaTitle: string = '';
   @State coverUrl: string = '';
   @State currentEpisodeIndex: number = 1;
+  @State contentType: number = 0;
+  @State itemType: number = 1;
   @State initialPositionMs: number = 0;
   @State localFilePath: string = '';
   @State isOfflineMode: boolean = false;
@@ -164,6 +166,8 @@ struct PlayerPage {
         this.currentEpisodeIndex = Number(params['episodeIndex'] || 1);
         this.coverUrl = (params['coverUrl'] as string) ?? '';
         this.initialPositionMs = Number(params['initialPosition'] || 0);
+        this.contentType = Number(params['contentType'] || 0);
+        this.itemType = Number(params['itemType'] || 1);
         this.isFullscreen = Boolean(params['initialFullscreen']);
         this.localFilePath = (params['localFilePath'] as string) ?? '';
         this.isOfflineMode = Boolean(this.localFilePath);
@@ -705,10 +709,12 @@ struct PlayerPage {
 
   async loadDetailAndSeasons(): Promise<void> {
     if (!this.dramaId) return;
-    this.detail = await CoreEngine.getInstance().getDramaDetail(this.dramaId);
+    this.detail = await CoreEngine.getInstance().getDramaDetail(this.dramaId, this.contentType, this.itemType);
     if (this.detail) {
       if (!this.coverUrl) this.coverUrl = this.detail.coverUrl;
       if (!this.dramaTitle) this.dramaTitle = this.detail.title;
+      if (this.detail.contentType && this.detail.contentType > 0) this.contentType = this.detail.contentType;
+      if (this.detail.itemType && this.detail.itemType > 0) this.itemType = this.detail.itemType;
     }
     const seasonList = await CoreEngine.getInstance().getSeriesSeasons(this.dramaId);
     this.seasons = seasonList.length > 1 ? seasonList : [];
@@ -790,7 +796,8 @@ struct PlayerPage {
         targetEp.flag ?? 'hongguo',
         targetEp.rawUrl,
         this.selectedQuality,
-        avoidUrl
+        avoidUrl,
+        this.contentType || this.detail?.contentType || 0
       );
       if (playResult && playResult.url) {
         this.currentStreamUrl = playResult.url;

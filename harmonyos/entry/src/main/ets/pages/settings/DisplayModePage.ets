@@ -75,7 +75,8 @@ struct DisplayModePage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })

@@ -137,7 +137,7 @@ struct DramaDetailPage {
     this.showRangeDialog = false;
 
     if (this.dramaId) {
-      const loaded = await CoreEngine.getInstance().getDramaDetail(this.dramaId);
+      const loaded = await CoreEngine.getInstance().getDramaDetail(this.dramaId, this.contentType, this.itemType);
       this.detail = loaded;
       if (loaded) {
         if (loaded.contentType && loaded.contentType > 0) this.contentType = loaded.contentType;
@@ -235,7 +235,9 @@ struct DramaDetailPage {
           dramaTitle: this.detail.title,
           coverUrl: this.detail.coverUrl,
           episodeIndex: episodeIndex,
-          initialPosition: resumePosMs
+          initialPosition: resumePosMs,
+          contentType: this.contentType || this.detail.contentType || 0,
+          itemType: this.itemType || this.detail.itemType || 1
         }
       });
     } catch (e) {

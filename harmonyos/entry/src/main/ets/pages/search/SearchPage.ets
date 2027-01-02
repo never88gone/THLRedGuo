@@ -5,6 +5,7 @@ import { DramaItem, getDramaContentTypeLabel } from '../../models/Drama';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
 import { LayoutConfig } from '../../core/ui/LayoutConfig';
+import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
 
 @Entry
 @Component
@@ -196,7 +197,7 @@ export struct SearchPage {
 
         Button('搜索')
           .fontSize(14)
-          .fontColor(AppColors.textPrimary)
+          .fontColor(AppColors.white)
           .backgroundColor(AppColors.hongguoRed)
           .height(36)
           .borderRadius(18)
@@ -208,16 +209,14 @@ export struct SearchPage {
       .padding({ left: 12, right: 12, top: 38, bottom: 10 })
 
       if (this.isLoading) {
-        Column({ space: 12 }) {
-          LoadingProgress()
-            .width(44)
-            .height(44)
-            .color(AppColors.hongguoRed)
-          Text('正在检索短剧库...')
-            .fontSize(12)
-            .fontColor(AppColors.textSecondary)
+        Column() {
+          TanghuluLoadingView({
+            label: '正在检索短剧库...',
+            hint: '正在实时匹配剧名、标签与合集资源'
+          })
         }
         .layoutWeight(1)
+        .width('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.hasSearched) {
         if (this.searchResults.length === 0) {

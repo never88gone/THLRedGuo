@@ -20,6 +20,7 @@ interface FillStyleOption {
 @Entry
 @Component
 struct PlayerFillSettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State prefs: PlaybackPreferences = DEFAULT_PLAYBACK_PREFERENCES;
 
   private readonly options: FillStyleOption[] = [
@@ -53,7 +54,8 @@ struct PlayerFillSettingsPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -184,6 +186,6 @@ struct PlayerFillSettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

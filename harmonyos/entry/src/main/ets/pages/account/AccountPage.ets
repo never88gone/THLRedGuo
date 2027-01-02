@@ -303,13 +303,15 @@ export struct AccountPage {
     });
   }
 
-  openDramaDetail(id: string, title: string, coverUrl: string): void {
+  openDramaDetail(id: string, title: string, coverUrl: string, contentType: number = 0, itemType: number = 1): void {
     router.pushUrl({
       url: 'pages/detail/DramaDetailPage',
       params: {
         dramaId: id,
         dramaTitle: title,
-        coverUrl: coverUrl
+        coverUrl: coverUrl,
+        contentType: contentType,
+        itemType: itemType
       }
     });
   }
@@ -929,7 +931,7 @@ export struct AccountPage {
                 }
                 .width('100%')
                 .onClick(() => {
-                  this.openDramaDetail(drama.id, drama.title, drama.coverUrl);
+                  this.openDramaDetail(drama.id, drama.title, drama.coverUrl, drama.contentType || 0, drama.itemType || 1);
                 })
               }
             }, (drama: DramaItem) => `${drama.id}_${this.getLocalWatchEpisode(drama.id)}`)
@@ -1258,7 +1260,7 @@ export struct AccountPage {
                 .borderRadius(12)
                 .border({ width: 0.8, color: AppColors.divider })
                 .onClick(() => {
-                  this.openDramaDetail(item.id, item.title, item.coverUrl);
+                  this.openDramaDetail(item.id, item.title, item.coverUrl, item.contentType || 1002, item.itemType || 1);
                 })
               }
             }, (item: SubscribeDramaItem) => `${item.id}_${item.itemId || ''}`)

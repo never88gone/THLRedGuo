@@ -378,7 +378,12 @@ export struct VideoFeedPage {
       params: {
         dramaId: drama.id,
         dramaTitle: drama.title,
-        coverUrl: drama.coverUrl
+        coverUrl: drama.coverUrl,
+        releaseStatus: drama.releaseStatus || '',
+        onlineDate: drama.onlineDate || '',
+        heat: drama.heat || '',
+        contentType: drama.contentType || 0,
+        itemType: drama.itemType || 1
       }
     });
   }
@@ -393,6 +398,8 @@ export struct VideoFeedPage {
         coverUrl: drama.coverUrl,
         episodeIndex: 1,
         initialPosition: this.progressMs,
+        contentType: drama.contentType || 0,
+        itemType: drama.itemType || 1,
         initialFullscreen: true
       }
     });
@@ -480,7 +487,7 @@ export struct VideoFeedPage {
                     danmakuOpacity: this.danmakuOpacity,
                     danmakuFontSize: this.danmakuFontSize,
                     danmakuAreaRatio: this.danmakuAreaRatio,
-                    topInsetVp: 38
+                    topInsetVp: this.viewportWidthVp >= 680 || this.viewportHeightVp < 560 ? 14 : 38
                   })
                 }
                 .width('100%')
@@ -548,7 +555,12 @@ export struct VideoFeedPage {
                         .fontColor(AppColors.whiteAlpha70)
                     }
                     .width('100%')
-                    .padding({ left: 16, right: 16, top: 38, bottom: 8 })
+                    .padding({
+                      left: 16,
+                      right: 16,
+                      top: this.viewportWidthVp >= 680 || this.viewportHeightVp < 560 ? 14 : 38,
+                      bottom: 8
+                    })
                     .hitTestBehavior(HitTestMode.None)
 
                     Blank()

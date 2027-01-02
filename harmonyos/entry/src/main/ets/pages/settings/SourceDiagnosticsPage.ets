@@ -17,6 +17,7 @@ interface DiagnosticItem {
 @Entry
 @Component
 struct SourceDiagnosticsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State isRunning: boolean = false;
   @State progressText: string = '点击「重新诊断」执行实时链路检测';
   @State items: DiagnosticItem[] = [];
@@ -167,7 +168,8 @@ struct SourceDiagnosticsPage {
         .fontSize(11.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(item.pass ? AppColors.success : AppColors.error)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgElevated)
+        .border({ width: 0.8, color: AppColors.divider })
         .borderRadius(8)
         .padding({ left: 8, right: 8, top: 4, bottom: 4 })
     }
@@ -188,7 +190,8 @@ struct SourceDiagnosticsPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -287,7 +290,8 @@ struct SourceDiagnosticsPage {
             Button('复制完整诊断报告')
               .fontSize(12)
               .fontColor(AppColors.textSecondary)
-              .backgroundColor(AppColors.whiteAlpha10)
+              .backgroundColor(AppColors.bgCard)
+              .border({ width: 0.8, color: AppColors.divider })
               .borderRadius(14)
               .height(32)
               .padding({ left: 16, right: 16 })
@@ -307,6 +311,6 @@ struct SourceDiagnosticsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

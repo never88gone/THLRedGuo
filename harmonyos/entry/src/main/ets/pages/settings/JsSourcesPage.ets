@@ -19,6 +19,7 @@ interface JsSourcePlugin {
 @Entry
 @Component
 struct JsSourcesPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State sources: JsSourcePlugin[] = [];
   @State isReloading: boolean = false;
 
@@ -95,7 +96,8 @@ struct JsSourcesPage {
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
           .fontColor(plugin.isReady ? AppColors.success : AppColors.warning)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.bgElevated)
+          .border({ width: 0.8, color: AppColors.divider })
           .borderRadius(8)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
       }
@@ -123,7 +125,8 @@ struct JsSourcesPage {
         Button(this.isReloading ? '重载中...' : '重载插件')
           .fontSize(12)
           .fontColor(AppColors.textPrimary)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.bgElevated)
+          .border({ width: 0.8, color: AppColors.divider })
           .borderRadius(14)
           .height(28)
           .padding({ left: 14, right: 14 })
@@ -152,7 +155,8 @@ struct JsSourcesPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -219,6 +223,6 @@ struct JsSourcesPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

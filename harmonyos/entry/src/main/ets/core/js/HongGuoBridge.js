@@ -147,13 +147,35 @@ export async function bridgeSearch(word, quick, page) {
   }
 }
 
-export async function bridgeDetail(id) {
+export async function bridgeDetail(id, contentType, itemType) {
   if (!isBridgeReady()) return null;
+  const seedHint = () => {
+    try {
+      const ct = Number(contentType || 0);
+      const it = Number(itemType || 0);
+      const cleanId = String(id || '').replace(/^hongguo:/, '').trim();
+      if ((ct > 0 || it > 0) && /^[1-9]\d{0,29}$/.test(cleanId)) {
+        const map = (globalThis.__hongguoSeriesHints = globalThis.__hongguoSeriesHints || new Map());
+        const prev = map.get(cleanId) || {};
+        const next = {
+          contentType: ct > 0 ? ct : (prev.contentType || 0),
+          itemType: it > 0 ? it : (prev.itemType || 0)
+        };
+        if (next.contentType || next.itemType) {
+          if (map.has(cleanId)) map.delete(cleanId);
+          map.set(cleanId, next);
+          while (map.size > 200) map.delete(map.keys().next().value);
+        }
+      }
+    } catch (_) {}
+  };
+  seedHint();
   try {
     return await spider.detail(String(id));
   } catch (e) {
     hilog.warn(DOMAIN, TAG, 'bridgeDetail failed for %{public}s, retrying: %{public}s', String(id), formatError(e));
     resetSession();
+    seedHint();
     try {
       return await spider.detail(String(id));
     } catch (retryErr) {

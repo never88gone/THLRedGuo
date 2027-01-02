@@ -66,7 +66,7 @@ export struct HomeSearchBarView {
       .height(44)
       .backgroundColor(AppColors.bgCard)
       .borderRadius(22)
-      .border({ width: 0.8, color: AppColors.whiteAlpha12 })
+      .border({ width: 0.8, color: AppColors.divider })
 
       // 最近搜索词 ActionChips
       if (this.searchQuery.trim().length === 0 && this.recentSearches.length > 0) {
@@ -86,7 +86,7 @@ export struct HomeSearchBarView {
                 .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                 .backgroundColor(AppColors.bgCard)
                 .borderRadius(14)
-                .border({ width: 0.6, color: AppColors.whiteAlpha08 })
+                .border({ width: 0.6, color: AppColors.divider })
                 .onClick(() => {
                   this.onSearchSubmit(word);
                 })

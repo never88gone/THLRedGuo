@@ -8,6 +8,7 @@ import { StorageHelper, formatStorageBytes } from '../../core/storage/StorageHel
 @Entry
 @Component
 struct StorageSettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State freeText: string = '计算中...';
   @State downloadsText: string = '0.0 MB';
   @State coversCacheText: string = '0 B';
@@ -89,7 +90,8 @@ struct StorageSettingsPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -244,6 +246,6 @@ struct StorageSettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

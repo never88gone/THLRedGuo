@@ -116,7 +116,12 @@ export struct AnchorDetailPage {
       params: {
         dramaId: drama.id,
         dramaTitle: drama.title,
-        coverUrl: drama.coverUrl
+        coverUrl: drama.coverUrl,
+        releaseStatus: drama.releaseStatus || '',
+        onlineDate: drama.onlineDate || '',
+        heat: drama.heat || '',
+        contentType: drama.contentType || 0,
+        itemType: drama.itemType || 1
       }
     });
   }
@@ -126,14 +131,15 @@ export struct AnchorDetailPage {
       // 顶部导航栏
       Row() {
         Button({ type: ButtonType.Circle }) {
-          Text('‹')
-            .fontSize(28)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppColors.textPrimary)
+          Image($r('app.media.ic_arrow_back'))
+            .width(20)
+            .height(20)
+            .fillColor(AppColors.textPrimary)
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.transparent)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })

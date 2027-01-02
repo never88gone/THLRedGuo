@@ -107,6 +107,9 @@ export class LocalStore {
       danmakuFontSize: src.danmakuFontSize,
       danmakuAreaRatio: src.danmakuAreaRatio,
       sourceUpdatedAt: src.sourceUpdatedAt,
+      autoCheckUpdate: src.autoCheckUpdate,
+      lastUpdateCheckAtMs: src.lastUpdateCheckAtMs,
+      ignoredUpdateKey: src.ignoredUpdateKey,
       displayMode: src.displayMode,
       themeMode: src.themeMode
     };
@@ -174,6 +177,9 @@ export class LocalStore {
           danmakuFontSize: typeof parsed.danmakuFontSize === 'number' && parsed.danmakuFontSize >= 11 && parsed.danmakuFontSize <= 22 ? parsed.danmakuFontSize : DEFAULT_PLAYBACK_PREFERENCES.danmakuFontSize,
           danmakuAreaRatio: typeof parsed.danmakuAreaRatio === 'number' && parsed.danmakuAreaRatio >= 0.25 && parsed.danmakuAreaRatio <= 1.0 ? parsed.danmakuAreaRatio : DEFAULT_PLAYBACK_PREFERENCES.danmakuAreaRatio,
           sourceUpdatedAt: typeof parsed.sourceUpdatedAt === 'number' ? parsed.sourceUpdatedAt : DEFAULT_PLAYBACK_PREFERENCES.sourceUpdatedAt,
+          autoCheckUpdate: typeof parsed.autoCheckUpdate === 'boolean' ? parsed.autoCheckUpdate : DEFAULT_PLAYBACK_PREFERENCES.autoCheckUpdate,
+          lastUpdateCheckAtMs: typeof parsed.lastUpdateCheckAtMs === 'number' && parsed.lastUpdateCheckAtMs >= 0 ? parsed.lastUpdateCheckAtMs : DEFAULT_PLAYBACK_PREFERENCES.lastUpdateCheckAtMs,
+          ignoredUpdateKey: typeof parsed.ignoredUpdateKey === 'string' ? parsed.ignoredUpdateKey : DEFAULT_PLAYBACK_PREFERENCES.ignoredUpdateKey,
           displayMode: LayoutConfig.normalizeDisplayMode(typeof parsed.displayMode === 'string' && parsed.displayMode ? parsed.displayMode : DEFAULT_PLAYBACK_PREFERENCES.displayMode),
           themeMode: typeof parsed.themeMode === 'string' && parsed.themeMode ? parsed.themeMode : DEFAULT_PLAYBACK_PREFERENCES.themeMode
         };
@@ -810,6 +816,9 @@ export class LocalStore {
         danmakuFontSize: curPrefs.danmakuFontSize,
         danmakuAreaRatio: curPrefs.danmakuAreaRatio,
         sourceUpdatedAt: curPrefs.sourceUpdatedAt,
+        autoCheckUpdate: typeof raw['autoCheckUpdate'] === 'boolean' ? Boolean(raw['autoCheckUpdate']) : curPrefs.autoCheckUpdate,
+        lastUpdateCheckAtMs: typeof raw['lastUpdateCheckAtMs'] === 'number' ? Number(raw['lastUpdateCheckAtMs']) : curPrefs.lastUpdateCheckAtMs,
+        ignoredUpdateKey: typeof raw['ignoredUpdateKey'] === 'string' ? String(raw['ignoredUpdateKey']) : curPrefs.ignoredUpdateKey,
         displayMode: curPrefs.displayMode,
         themeMode: mappedTheme
       }
@@ -900,6 +909,9 @@ export class LocalStore {
         danmakuFontSize: typeof s.danmakuFontSize === 'number' ? s.danmakuFontSize : curPrefs.danmakuFontSize,
         danmakuAreaRatio: typeof s.danmakuAreaRatio === 'number' ? s.danmakuAreaRatio : curPrefs.danmakuAreaRatio,
         sourceUpdatedAt: typeof s.sourceUpdatedAt === 'number' ? s.sourceUpdatedAt : curPrefs.sourceUpdatedAt,
+        autoCheckUpdate: typeof s.autoCheckUpdate === 'boolean' ? s.autoCheckUpdate : curPrefs.autoCheckUpdate,
+        lastUpdateCheckAtMs: typeof s.lastUpdateCheckAtMs === 'number' ? s.lastUpdateCheckAtMs : curPrefs.lastUpdateCheckAtMs,
+        ignoredUpdateKey: typeof s.ignoredUpdateKey === 'string' ? s.ignoredUpdateKey : curPrefs.ignoredUpdateKey,
         displayMode: typeof s.displayMode === 'string' && s.displayMode ? s.displayMode : curPrefs.displayMode,
         themeMode: typeof s.themeMode === 'string' && s.themeMode ? s.themeMode : curPrefs.themeMode
       };

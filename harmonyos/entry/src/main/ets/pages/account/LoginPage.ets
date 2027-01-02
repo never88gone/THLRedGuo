@@ -8,6 +8,7 @@ import { AccountService } from '../../core/account/AccountService';
 @Entry
 @Component
 export struct LoginPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State selectedTab: number = 0;
   @State qrState: QRLoginState | null = null;
   @State isLoadingQr: boolean = false;
@@ -150,9 +151,10 @@ export struct LoginPage {
             .height(22)
             .fillColor(AppColors.textPrimary)
         }
-        .backgroundColor(AppColors.transparent)
-        .width(40)
-        .height(40)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
+        .width(36)
+        .height(36)
         .onClick(() => {
           router.back();
         })
@@ -361,6 +363,6 @@ export struct LoginPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

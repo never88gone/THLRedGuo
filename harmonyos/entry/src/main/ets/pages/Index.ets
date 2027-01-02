@@ -132,11 +132,7 @@ struct Index {
     .height(58)
     .justifyContent(FlexAlign.Center)
     .borderRadius(14)
-    .backgroundColor(this.currentIndex === index ? AppColors.hongguoRedAlpha15 : AppColors.transparent)
-    .border({
-      width: this.currentIndex === index ? 1 : 0,
-      color: AppColors.hongguoRedAlpha20
-    })
+    .backgroundColor(AppColors.transparent)
     .onClick(() => {
       this.selectTab(index);
     })
@@ -263,7 +259,7 @@ struct Index {
                 .width(14)
                 .height(14)
                 .borderRadius(7)
-                .backgroundColor(idx < this.unlockPin.length ? AppColors.hongguoRed : AppColors.whiteAlpha20)
+                .backgroundColor(idx < this.unlockPin.length ? AppColors.hongguoRed : AppColors.divider)
             }, (idx: number) => `pin_dot_${idx}`)
           }
           .padding({ top: 6, bottom: 6 })

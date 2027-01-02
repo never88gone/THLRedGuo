@@ -18,6 +18,9 @@ export interface PlaybackPreferences {
   danmakuFontSize: number;
   danmakuAreaRatio: number;
   sourceUpdatedAt: number;
+  autoCheckUpdate: boolean;
+  lastUpdateCheckAtMs: number;
+  ignoredUpdateKey: string;
   displayMode: string;
   themeMode: string;
 }
@@ -40,6 +43,9 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   danmakuFontSize: 14,
   danmakuAreaRatio: 0.55,
   sourceUpdatedAt: 0,
+  autoCheckUpdate: true,
+  lastUpdateCheckAtMs: 0,
+  ignoredUpdateKey: '',
   displayMode: '自动识别设备',
   themeMode: '深色模式'
 };

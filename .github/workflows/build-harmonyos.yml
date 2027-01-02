@@ -194,7 +194,42 @@ jobs:
                 gh release delete-asset "$tag" "$old_hap" -y || true
               fi
             done
+            if [ -f release/SHA256SUMS.txt ]; then
+              mv release/SHA256SUMS.txt harmonyos_sha256sums.txt
+            fi
             gh release upload "$tag" release/*.hap --clobber
+            if [ -f harmonyos_sha256sums.txt ]; then
+              gh release download "$tag" -p SHA256SUMS.txt -O old_sha256sums.txt --clobber 2>/dev/null || true
+              gh release view "$tag" --json assets --jq '.assets[].name' > remote_assets.txt 2>/dev/null || true
+              python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          pat = re.compile(r'^([0-9a-fA-F]{64})\s+\*?(.+)$')
+          entries = {}
+          remote = {line.strip() for line in Path('remote_assets.txt').read_text(encoding='utf-8').splitlines() if line.strip()} if Path('remote_assets.txt').exists() else set()
+          for path_str in ('old_sha256sums.txt', 'harmonyos_sha256sums.txt'):
+              p = Path(path_str)
+              if not p.exists():
+                  continue
+              for raw in p.read_text(encoding='utf-8', errors='replace').splitlines():
+                  m = pat.match(raw.strip())
+                  if not m:
+                      continue
+                  digest, name = m.group(1).lower(), m.group(2).strip()
+                  if path_str == 'old_sha256sums.txt' and name not in remote:
+                      continue
+                  entries[name] = digest
+          if entries:
+              Path('SHA256SUMS.txt').write_text(
+                  ''.join(f'{digest}  {name}\n' for name, digest in sorted(entries.items())),
+                  encoding='utf-8',
+              )
+          PY
+              if [ -f SHA256SUMS.txt ]; then
+                gh release upload "$tag" SHA256SUMS.txt --clobber
+              fi
+            fi
             encoded_hap=$(echo "$latest_hap" | sed 's/+/%2B/g')
             gh release view "$tag" --json body --jq '.body' > old_body.md || true
             if [ -s old_body.md ]; then

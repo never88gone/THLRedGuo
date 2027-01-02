@@ -1,11 +1,13 @@
 import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import hilog from '@ohos.hilog';
+import common from '@ohos.app.ability.common';
 import { AppColors } from '../../common/AppColors';
 import { DramaItem } from '../../models/Drama';
 import { CategoryItem } from '../../models/Category';
 import { CoreEngine } from '../../core/engine/CoreEngine';
 import { LocalStore } from '../../core/store/LocalStore';
+import { AppUpdateService } from '../../core/update/AppUpdateService';
 import { HomeAppBarView } from './components/HomeAppBarView';
 import { HomeSearchBarView } from './components/HomeSearchBarView';
 import { HomeDramaCardView } from './components/HomeDramaCardView';
@@ -41,6 +43,10 @@ export struct HomePage {
 
   aboutToAppear(): void {
     this.initData();
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      AppUpdateService.getInstance().checkSilentOnStartup(ctx);
+    } catch (_) {}
   }
 
   async initData(): Promise<void> {

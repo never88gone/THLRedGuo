@@ -1,15 +1,15 @@
 import router from '@ohos.router';
-import promptAction from '@ohos.promptAction';
 import common from '@ohos.app.ability.common';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { Constants } from '../../common/Constants';
 import { getRuntimeVersionInfo } from '../../core/update/AppVersionInfo';
-import { AppUpdateService, AppUpdateInfo } from '../../core/update/AppUpdateService';
+import { AppUpdateService } from '../../core/update/AppUpdateService';
 
 @Entry
 @Component
 struct AboutPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State runtimeVersion: string = Constants.APP_VERSION;
   @State runtimeBuild: string = Constants.APP_BUILD_NUMBER;
   @State runtimeBuildTime: string = '';
@@ -21,32 +21,8 @@ struct AboutPage {
     this.runtimeBuildTime = info.buildTimeLabel;
   }
   private checkUpdate(): void {
-    promptAction.showToast({ message: '正在从 GitHub Releases 检测最新版本...' });
-    AppUpdateService.getInstance().checkUpdate()
-      .then((info: AppUpdateInfo) => {
-        if (info.hasUpdate) {
-          const targetUrl = info.primaryAsset ? info.primaryAsset.downloadUrl : info.htmlUrl;
-          const notes = info.releaseNotes ? ('\n\n更新说明:\n' + info.releaseNotes.substring(0, 300)) : '';
-          promptAction.showDialog({
-            title: `发现新版本: ${info.title}`,
-            message: `当前版本: v${info.currentVersion} (Build ${info.currentBuild})\n最新版本: v${info.remoteVersion} (Build ${info.remoteBuild})${notes}`,
-            buttons: [
-              { text: '前往下载', color: AppColors.hongguoRed },
-              { text: '稍后再说', color: AppColors.textSecondary }
-            ]
-          }, (err, data) => {
-            if (!err && data.index === 0) {
-              const ctx = getContext(this) as common.UIAbilityContext;
-              AppUpdateService.getInstance().openUpdateUrl(ctx, targetUrl);
-            }
-          });
-        } else {
-          promptAction.showToast({ message: `当前版本 v${info.currentVersion} (Build ${info.currentBuild}) 已是最新` });
-        }
-      })
-      .catch(() => {
-        promptAction.showToast({ message: '检查更新失败，请检查网络或稍后重试' });
-      });
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppUpdateService.getInstance().triggerCheckUpdate(ctx, false, true);
   }
 
   build() {
@@ -61,7 +37,8 @@ struct AboutPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -210,6 +187,6 @@ struct AboutPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

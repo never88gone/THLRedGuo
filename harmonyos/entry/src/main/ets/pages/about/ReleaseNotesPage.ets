@@ -110,8 +110,12 @@ struct ReleaseNotesPage {
         Text(item.badge)
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
-          .fontColor(AppColors.white)
-          .backgroundColor(item.badge === '当前最新' ? AppColors.hongguoRed : AppColors.whiteAlpha20)
+          .fontColor(item.badge === '当前最新' ? AppColors.white : AppColors.textSecondary)
+          .backgroundColor(item.badge === '当前最新' ? AppColors.hongguoRed : AppColors.bgElevated)
+          .border({
+            width: 0.8,
+            color: item.badge === '当前最新' ? AppColors.transparent : AppColors.divider
+          })
           .borderRadius(10)
           .padding({ left: 8, right: 8, top: 2, bottom: 2 })
           .margin({ left: 10 })
@@ -165,7 +169,8 @@ struct ReleaseNotesPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })

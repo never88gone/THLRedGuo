@@ -1,5 +1,4 @@
 import router from '@ohos.router';
-import promptAction from '@ohos.promptAction';
 import common from '@ohos.app.ability.common';
 import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
@@ -89,32 +88,8 @@ export struct SettingsPage {
   }
 
   checkAppUpdate(): void {
-    promptAction.showToast({ message: '正在检查新版本...' });
-    AppUpdateService.getInstance().checkUpdate()
-      .then((info) => {
-        if (info.hasUpdate) {
-          const targetUrl = info.primaryAsset ? info.primaryAsset.downloadUrl : info.htmlUrl;
-          const notes = info.releaseNotes ? ('\n\n更新说明:\n' + info.releaseNotes.substring(0, 300)) : '';
-          promptAction.showDialog({
-            title: `发现新版本: ${info.title}`,
-            message: `当前版本: v${info.currentVersion} (Build ${info.currentBuild})\n最新版本: v${info.remoteVersion} (Build ${info.remoteBuild})${notes}`,
-            buttons: [
-              { text: '前往下载', color: AppColors.hongguoRed },
-              { text: '稍后再说', color: AppColors.textSecondary }
-            ]
-          }, (err, data) => {
-            if (!err && data.index === 0) {
-              const ctx = getContext(this) as common.UIAbilityContext;
-              AppUpdateService.getInstance().openUpdateUrl(ctx, targetUrl);
-            }
-          });
-        } else {
-          promptAction.showToast({ message: `当前版本 v${info.currentVersion} (Build ${info.currentBuild}) 已是最新` });
-        }
-      })
-      .catch(() => {
-        promptAction.showToast({ message: '检查更新失败，请检查网络或稍后重试' });
-      });
+    const ctx = getContext(this) as common.UIAbilityContext;
+    AppUpdateService.getInstance().triggerCheckUpdate(ctx, false, true);
   }
 
   build() {
@@ -190,7 +165,15 @@ export struct SettingsPage {
           SettingsAboutSection({
             appVersion: this.appVersion,
             appBuild: this.appBuild,
+            ignoredUpdateKey: this.prefs.ignoredUpdateKey,
+            autoCheckUpdate: this.prefs.autoCheckUpdate,
             onCheckUpdate: () => this.checkAppUpdate(),
+            onToggleAutoCheckUpdate: (isOn: boolean) => {
+              const next = LocalStore.getInstance().getPlaybackPreferences();
+              next.autoCheckUpdate = isOn;
+              this.prefs = next;
+              LocalStore.getInstance().savePlaybackPreferences(next, true);
+            },
             onShowReleaseNotes: () => router.pushUrl({ url: 'pages/about/ReleaseNotesPage' }),
             onShowAppIntro: () => router.pushUrl({ url: 'pages/about/AppIntroPage' }),
             onShowContact: () => router.pushUrl({ url: 'pages/about/ContactPage' }),

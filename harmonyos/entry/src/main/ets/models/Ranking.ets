@@ -9,8 +9,24 @@ export class RankingItem {
   heat: string = '';
   trend: string = '';
   remarks: string = '';
+  releaseStatus: string = '';
+  onlineDate: string = '';
+  contentType: number = 0;
+  itemType: number = 1;
 
-  constructor(dramaId: string, rank: number, title: string, coverUrl: string, heat: string, trend: string, remarks: string) {
+  constructor(
+    dramaId: string,
+    rank: number,
+    title: string,
+    coverUrl: string,
+    heat: string,
+    trend: string,
+    remarks: string,
+    releaseStatus: string = '',
+    onlineDate: string = '',
+    contentType: number = 0,
+    itemType: number = 1
+  ) {
     this.dramaId = dramaId;
     this.rank = rank;
     this.title = title;
@@ -18,6 +34,10 @@ export class RankingItem {
     this.heat = heat;
     this.trend = trend;
     this.remarks = remarks;
+    this.releaseStatus = releaseStatus;
+    this.onlineDate = onlineDate;
+    this.contentType = contentType;
+    this.itemType = itemType;
   }
 }
 

@@ -10,6 +10,7 @@ type PinModalMode = '' | 'setup_new' | 'setup_confirm' | 'verify_disable' | 'ver
 @Entry
 @Component
 struct PrivacySettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State privacyLockEnabled: boolean = false;
   @State hasPinConfigured: boolean = false;
   @State hideInRecents: boolean = true;
@@ -165,7 +166,8 @@ struct PrivacySettingsPage {
           }
           .width(36)
           .height(36)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.bgCard)
+          .border({ width: 0.8, color: AppColors.divider })
           .onClick(() => {
             router.back();
           })
@@ -221,7 +223,8 @@ struct PrivacySettingsPage {
                   Button('修改密码')
                     .fontSize(12)
                     .fontColor(AppColors.hongguoRed)
-                    .backgroundColor(AppColors.whiteAlpha10)
+                    .backgroundColor(AppColors.hongguoRedAlpha10)
+                    .border({ width: 0.8, color: AppColors.hongguoRedAlpha20 })
                     .borderRadius(14)
                     .height(28)
                     .padding({ left: 12, right: 12 })
@@ -343,7 +346,7 @@ struct PrivacySettingsPage {
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(AppColors.bgDark)
+      .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
 
       if (this.pinModalMode !== '') {
         Column() {

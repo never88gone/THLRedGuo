@@ -353,10 +353,10 @@ export class CatPawJsRuntime {
     return await this.getCategoryList('app:discover:playlet', page);
   }
 
-  public async getDetail(dramaId: string): Promise<DramaDetail | null> {
+  public async getDetail(dramaId: string, hintContentType: number = 0, hintItemType: number = 0): Promise<DramaDetail | null> {
     await this.ensureReady();
     try {
-      const res = (await bridgeDetail(dramaId)) as Record<string, Object>;
+      const res = (await bridgeDetail(dramaId, hintContentType, hintItemType)) as Record<string, Object>;
       if (!res) return null;
 
       let vod: RawVodItem = res as RawVodItem;
@@ -496,7 +496,8 @@ export class CatPawJsRuntime {
     rawUrl: string,
     quality: number = 1080,
     seriesId: string = '',
-    avoidUrl: string = ''
+    avoidUrl: string = '',
+    contentType: number = 0
   ): Promise<PlayResult | null> {
     await this.ensureReady();
     try {
@@ -504,6 +505,7 @@ export class CatPawJsRuntime {
       const metaFlag: Record<string, Object> = {};
       if (quality > 0) metaFlag['quality'] = quality;
       if (seriesId) metaFlag['seriesId'] = seriesId;
+      if (contentType > 0) metaFlag['contentType'] = contentType;
       flags.push(metaFlag);
       if (avoidUrl) {
         const avoidFlag: Record<string, Object> = {};
@@ -742,6 +744,8 @@ export class CatPawJsRuntime {
             remarks: episodes > 0 ? `全${episodes}集` : '',
             intro: String(item['description'] || ''),
             episodeCount: episodes,
+            contentType: Number(item['contentType'] || 0),
+            itemType: Number(item['itemType'] || 1),
             source: 'hongguo'
           });
         }

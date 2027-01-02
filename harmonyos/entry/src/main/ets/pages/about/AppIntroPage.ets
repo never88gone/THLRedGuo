@@ -11,6 +11,7 @@ interface IntroFeature {
 @Entry
 @Component
 struct AppIntroPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   private readonly features: IntroFeature[] = [
     {
       title: '端侧闭环解析',
@@ -81,7 +82,8 @@ struct AppIntroPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -190,6 +192,6 @@ struct AppIntroPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

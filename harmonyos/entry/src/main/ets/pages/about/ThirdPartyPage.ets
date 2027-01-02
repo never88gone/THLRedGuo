@@ -12,6 +12,7 @@ interface OpenSourceLibrary {
 @Entry
 @Component
 struct ThirdPartyPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   private readonly libraries: OpenSourceLibrary[] = [
     {
       name: 'OpenHarmony / HarmonyOS NEXT SDK',
@@ -71,7 +72,8 @@ struct ThirdPartyPage {
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
           .fontColor(AppColors.hongguoRed)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.hongguoRedAlpha10)
+          .border({ width: 0.8, color: AppColors.hongguoRedAlpha20 })
           .borderRadius(8)
           .padding({ left: 8, right: 8, top: 2, bottom: 2 })
       }
@@ -105,7 +107,8 @@ struct ThirdPartyPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -142,6 +145,6 @@ struct ThirdPartyPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

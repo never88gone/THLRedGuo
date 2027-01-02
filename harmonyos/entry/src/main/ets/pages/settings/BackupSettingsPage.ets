@@ -14,6 +14,7 @@ import { RuntimeLogger } from '../../core/log/RuntimeLogger';
 @Entry
 @Component
 struct BackupSettingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State stats: LocalBackupStats = {
     historyCount: 0,
     favoritesCount: 0,
@@ -191,7 +192,8 @@ struct BackupSettingsPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -290,7 +292,8 @@ struct BackupSettingsPage {
                 .height(40)
                 .fontSize(13.5)
                 .fontColor(AppColors.textPrimary)
-                .backgroundColor(AppColors.whiteAlpha10)
+                .backgroundColor(AppColors.bgElevated)
+                .border({ width: 0.8, color: AppColors.divider })
                 .borderRadius(20)
                 .enabled(!this.isWorking)
                 .onClick(() => {
@@ -322,7 +325,8 @@ struct BackupSettingsPage {
                 .height(40)
                 .fontSize(13.5)
                 .fontColor(AppColors.textPrimary)
-                .backgroundColor(AppColors.whiteAlpha10)
+                .backgroundColor(AppColors.bgElevated)
+                .border({ width: 0.8, color: AppColors.divider })
                 .borderRadius(20)
                 .enabled(!this.isWorking)
                 .onClick(() => {
@@ -334,7 +338,8 @@ struct BackupSettingsPage {
                 .height(40)
                 .fontSize(13.5)
                 .fontColor(AppColors.textPrimary)
-                .backgroundColor(AppColors.whiteAlpha10)
+                .backgroundColor(AppColors.bgElevated)
+                .border({ width: 0.8, color: AppColors.divider })
                 .borderRadius(20)
                 .enabled(!this.isWorking)
                 .onClick(() => {
@@ -357,6 +362,6 @@ struct BackupSettingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

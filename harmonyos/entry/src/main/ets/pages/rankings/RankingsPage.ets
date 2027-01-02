@@ -4,10 +4,14 @@ import { AppColors } from '../../common/AppColors';
 import { AppDimensions } from '../../common/AppDimensions';
 import { RankingBoard, RankingItem, RankingPageResult } from '../../models/Ranking';
 import { CoreEngine } from '../../core/engine/CoreEngine';
+import { TanghuluLoadingView } from '../../components/TanghuluLoadingView';
 
 @Entry
 @Component
 export struct RankingsPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
+  @StorageProp('effectiveLayoutMode') effectiveLayoutMode: string = 'mobile';
+  @StorageProp('windowWidthVp') windowWidthVp: number = 390;
   @State boards: RankingBoard[] = [];
   @State selectedBoardIndex: number = 0;
   @State items: RankingItem[] = [];
@@ -99,7 +103,12 @@ export struct RankingsPage {
       params: {
         dramaId: item.dramaId,
         dramaTitle: item.title,
-        coverUrl: item.coverUrl
+        coverUrl: item.coverUrl,
+        releaseStatus: item.releaseStatus || '',
+        onlineDate: item.onlineDate || '',
+        heat: item.heat || '',
+        contentType: item.contentType || 0,
+        itemType: item.itemType || 1
       }
     });
   }
@@ -171,16 +180,16 @@ export struct RankingsPage {
       }
 
       if (this.isLoading && this.items.length === 0) {
-        Column({ space: 10 }) {
-          LoadingProgress()
-            .width(44)
-            .height(44)
-            .color(AppColors.hongguoRed)
-          Text('正在加载短剧榜单...')
-            .fontSize(12)
-            .fontColor(AppColors.textSecondary)
+        Column() {
+          TanghuluLoadingView({
+            label: this.boards.length > this.selectedBoardIndex
+              ? `正在加载「${this.boards[this.selectedBoardIndex].title}」榜单...`
+              : '正在获取热播短剧榜单...',
+            hint: '正在同步最新榜单排行，请稍候片刻'
+          })
         }
         .layoutWeight(1)
+        .width('100%')
         .justifyContent(FlexAlign.Center)
       } else {
         // 当前榜单列表与分页
@@ -306,6 +315,6 @@ export struct RankingsPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

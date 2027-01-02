@@ -13,6 +13,7 @@ import { WebDavSyncService, WebDavSyncMode } from '../../core/sync/WebDavSyncSer
 @Entry
 @Component
 struct WebDavSyncPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State syncEnabled: boolean = false;
   @State serverUrl: string = 'https://dav.jianguoyun.com/dav/';
   @State username: string = '';
@@ -226,7 +227,8 @@ struct WebDavSyncPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -242,7 +244,8 @@ struct WebDavSyncPage {
         Button('保存配置')
           .fontSize(12)
           .fontColor(AppColors.textPrimary)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.bgCard)
+          .border({ width: 0.8, color: AppColors.divider })
           .borderRadius(14)
           .height(28)
           .padding({ left: 12, right: 12 })
@@ -517,6 +520,6 @@ struct WebDavSyncPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

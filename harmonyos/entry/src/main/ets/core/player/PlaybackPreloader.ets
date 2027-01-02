@@ -41,7 +41,8 @@ export class PlaybackPreloader {
     flag: string,
     rawUrl: string,
     quality: number,
-    avoidUrl: string = ''
+    avoidUrl: string = '',
+    contentType: number = 0
   ): Promise<PlayResult | null> {
     const key = this.buildKey(dramaId, epIndex, quality);
     if (!avoidUrl) {
@@ -57,7 +58,7 @@ export class PlaybackPreloader {
       this.cache.delete(key);
     }
 
-    const req = CoreEngine.getInstance().resolvePlayback(flag, rawUrl, quality, dramaId, avoidUrl);
+    const req = CoreEngine.getInstance().resolvePlayback(flag, rawUrl, quality, dramaId, avoidUrl, contentType);
     if (!avoidUrl) {
       this.inFlight.set(key, req);
     }

@@ -70,8 +70,8 @@ export class CoreEngine {
     return await this.runtime.getSuggestions(query);
   }
 
-  public async getDramaDetail(id: string): Promise<DramaDetail | null> {
-    return await this.runtime.getDetail(id);
+  public async getDramaDetail(id: string, contentType: number = 0, itemType: number = 0): Promise<DramaDetail | null> {
+    return await this.runtime.getDetail(id, contentType, itemType);
   }
 
   public async getSeriesSeasons(dramaId: string): Promise<SeasonInfo[]> {
@@ -83,9 +83,10 @@ export class CoreEngine {
     rawUrl: string,
     quality: number = 1080,
     seriesId: string = '',
-    avoidUrl: string = ''
+    avoidUrl: string = '',
+    contentType: number = 0
   ): Promise<PlayResult | null> {
-    return await this.runtime.resolvePlay(flag, rawUrl, quality, seriesId, avoidUrl);
+    return await this.runtime.resolvePlay(flag, rawUrl, quality, seriesId, avoidUrl, contentType);
   }
 
   public async getDanmaku(danmakuId: string, startMs: number, durationMs: number): Promise<DanmakuPageResult> {
@@ -136,7 +137,11 @@ export class CoreEngine {
           d.coverUrl,
           heat,
           trend,
-          d.remarks
+          d.remarks,
+          d.releaseStatus || '',
+          d.onlineDate || '',
+          d.contentType || 0,
+          d.itemType || 1
         ));
       }
       return {

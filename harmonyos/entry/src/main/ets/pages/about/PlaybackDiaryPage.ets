@@ -16,6 +16,7 @@ interface DiaryLogEntry {
 @Entry
 @Component
 struct PlaybackDiaryPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   @State logList: DiaryLogEntry[] = [];
   @State filterMode: number = 0; // 0: 全部, 1: 警告与错误, 2: 网络请求
   @State runtimeReady: boolean = false;
@@ -117,7 +118,8 @@ struct PlaybackDiaryPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -133,7 +135,8 @@ struct PlaybackDiaryPage {
         Button('刷新')
           .fontSize(12)
           .fontColor(AppColors.textPrimary)
-          .backgroundColor(AppColors.whiteAlpha10)
+          .backgroundColor(AppColors.bgCard)
+          .border({ width: 0.8, color: AppColors.divider })
           .borderRadius(14)
           .height(28)
           .padding({ left: 12, right: 12 })
@@ -183,7 +186,7 @@ struct PlaybackDiaryPage {
             .height(26)
             .borderRadius(13)
             .fontColor(this.filterMode === 0 ? AppColors.white : AppColors.textSecondary)
-            .backgroundColor(this.filterMode === 0 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .backgroundColor(this.filterMode === 0 ? AppColors.hongguoRed : AppColors.bgElevated)
             .onClick(() => {
               this.filterMode = 0;
               this.loadLogs();
@@ -194,7 +197,7 @@ struct PlaybackDiaryPage {
             .height(26)
             .borderRadius(13)
             .fontColor(this.filterMode === 1 ? AppColors.white : AppColors.textSecondary)
-            .backgroundColor(this.filterMode === 1 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .backgroundColor(this.filterMode === 1 ? AppColors.hongguoRed : AppColors.bgElevated)
             .onClick(() => {
               this.filterMode = 1;
               this.loadLogs();
@@ -205,7 +208,7 @@ struct PlaybackDiaryPage {
             .height(26)
             .borderRadius(13)
             .fontColor(this.filterMode === 2 ? AppColors.white : AppColors.textSecondary)
-            .backgroundColor(this.filterMode === 2 ? AppColors.hongguoRed : AppColors.whiteAlpha10)
+            .backgroundColor(this.filterMode === 2 ? AppColors.hongguoRed : AppColors.bgElevated)
             .onClick(() => {
               this.filterMode = 2;
               this.loadLogs();
@@ -263,7 +266,8 @@ struct PlaybackDiaryPage {
             Button('清空日记')
               .fontSize(12)
               .fontColor(AppColors.textSecondary)
-              .backgroundColor(AppColors.whiteAlpha10)
+              .backgroundColor(AppColors.bgCard)
+              .border({ width: 0.8, color: AppColors.divider })
               .borderRadius(14)
               .height(28)
               .padding({ left: 14, right: 14 })
@@ -284,6 +288,6 @@ struct PlaybackDiaryPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }

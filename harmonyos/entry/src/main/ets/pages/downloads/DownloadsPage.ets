@@ -446,7 +446,7 @@ export struct DownloadsPage {
 
                     Progress({ value: group.avgProgress, total: 100, type: ProgressType.Linear })
                       .color(AppColors.hongguoRed)
-                      .backgroundColor(AppColors.whiteAlpha15)
+                      .backgroundColor(AppColors.divider)
                       .width('100%')
                       .height(4)
 
@@ -571,7 +571,7 @@ export struct DownloadsPage {
                   }
                   .width('100%')
                   .padding({ top: 6 })
-                  .border({ width: { top: 0.8 }, color: AppColors.whiteAlpha08 })
+                  .border({ width: { top: 0.8 }, color: AppColors.divider })
                 }
               }
               .width('100%')
@@ -608,7 +608,7 @@ export struct DownloadsPage {
 
           Progress({ value: Math.round(this.exportProgress.fraction * 100), total: 100, type: ProgressType.Linear })
             .color(AppColors.hongguoRed)
-            .backgroundColor(AppColors.whiteAlpha15)
+            .backgroundColor(AppColors.divider)
             .width('100%')
             .height(6)
 

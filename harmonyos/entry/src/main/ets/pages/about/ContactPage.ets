@@ -7,6 +7,7 @@ import { AppDimensions } from '../../common/AppDimensions';
 @Entry
 @Component
 struct ContactPage {
+  @StorageProp('themeVersion') themeVersion: number = 0;
   private static readonly EMAIL_ADDRESS: string = 'support@thltv.com';
   private static readonly GITHUB_URL: string = 'https://github.com/never88gone/THLRedGuo';
   private static readonly TELEGRAM_URL: string = 'https://t.me/tanghulutvos';
@@ -114,7 +115,8 @@ struct ContactPage {
         }
         .width(36)
         .height(36)
-        .backgroundColor(AppColors.whiteAlpha10)
+        .backgroundColor(AppColors.bgCard)
+        .border({ width: 0.8, color: AppColors.divider })
         .onClick(() => {
           router.back();
         })
@@ -193,6 +195,6 @@ struct ContactPage {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(AppColors.bgDark)
+    .backgroundColor(this.themeVersion >= 0 ? AppColors.bgDark : AppColors.bgDark)
   }
 }
