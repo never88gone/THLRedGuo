@@ -427,26 +427,23 @@ class JsSourceService extends ChangeNotifier {
   });
 
   Future<bool> removeSource(String sourceId) => _withLoading(() async {
-    if (_activeSourceId == sourceId) {
-      final other = _sources
-          .where((source) => source.id != sourceId)
-          .firstOrNull;
-      if (other != null) await switchSource(other.id);
-    }
     final ok = await _repository.jsSourceRemove(sourceId);
-    if (ok) {
-      _sources = await _repository.jsSourceList();
-      if (!_sources.any((source) => source.id == _activeSourceId)) {
-        _activeSourceId = _sources.firstOrNull?.id ?? '';
+    if (!ok) return false;
+    _sources = await _repository.jsSourceList();
+    if (_activeSourceId == sourceId ||
+        !_sources.any((source) => source.id == _activeSourceId)) {
+      final fallback =
+          _sources.where((source) => source.id == 'hongguo').firstOrNull ??
+          _sources.firstOrNull;
+      if (fallback != null) {
+        await switchSource(fallback.id);
+      } else {
+        _activeSourceId = '';
         _preferences ??= await SharedPreferences.getInstance();
-        if (_activeSourceId.isEmpty) {
-          await _preferences?.remove(_activeSourceKey);
-        } else {
-          await _preferences?.setString(_activeSourceKey, _activeSourceId);
-        }
+        await _preferences?.remove(_activeSourceKey);
       }
     }
-    return ok;
+    return true;
   });
 
   Future<void> reload() => _withLoading(() async {

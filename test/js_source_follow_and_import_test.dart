@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:THLRedLook/core/bridge/core_bridge.dart';
 import 'package:THLRedLook/core/engine/dart_core_engine.dart';
 import 'package:THLRedLook/core/js/js_source_models.dart';
+import 'package:THLRedLook/core/js/js_source_presets.dart';
 import 'package:THLRedLook/core/js/js_source_service.dart';
 import 'package:THLRedLook/core/store/follow_state.dart';
 import 'package:THLRedLook/core/store/local_store.dart';
 import 'package:THLRedLook/models/catalog/models.dart';
 import 'package:THLRedLook/models/lan/lan_document.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -418,5 +420,50 @@ var meta = {
     expect(loaded.author, '社区开发者');
     expect(loaded.type, 'short');
     expect(loaded.icon, 'https://synthetic.test/icon.png');
+  });
+
+  test('removeSource 优先回落官方内置源 hongguo', () async {
+    const hongguoScript =
+        'var meta = { id: "hongguo", name: "官方源", version: "1.0.0" };';
+    const customScript =
+        'var meta = { id: "synth_ext", name: "外源", version: "1.0.0" };';
+    expect(await jsService.importScript(hongguoScript, 'hongguo.js'), isTrue);
+    expect(await jsService.importScript(customScript, 'synth_ext.js'), isTrue);
+    expect(await jsService.switchSource('synth_ext'), isTrue);
+    expect(jsService.activeSourceId, 'synth_ext');
+
+    expect(await jsService.removeSource('synth_ext'), isTrue);
+    expect(jsService.activeSourceId, 'hongguo');
+    expect(jsService.sources.any((s) => s.id == 'synth_ext'), isFalse);
+  });
+
+  testWidgets('showJsUrlImportDialog 支持回车提交并安全释放控制器', (tester) async {
+    String? captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                captured = await showJsUrlImportDialog(context);
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      '  https://synthetic.test/plugin.js  ',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(captured, 'https://synthetic.test/plugin.js');
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }

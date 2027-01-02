@@ -1034,53 +1034,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final service = JsSourceService.current;
     if (service == null) return;
 
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('网络订阅 / URL 导入插件'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '请输入远程 .js 插件地址或 index.json 订阅索引地址：',
-                style: TextStyle(fontSize: 12, color: AppColors.grey),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: '插件脚本 / 索引 URL',
-                  hintText: 'https://example.com/source.js 或 index.json',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.hongguoRed,
-            ),
-            onPressed: () {
-              final url = controller.text.trim();
-              if (url.isNotEmpty) Navigator.pop(ctx, url);
-            },
-            child: const Text('拉取并导入'),
-          ),
-        ],
-      ),
-    );
+    final result = await showJsUrlImportDialog(context);
 
     if (result != null && result.isNotEmpty && mounted) {
       final ok = await service.importFromUrl(result);

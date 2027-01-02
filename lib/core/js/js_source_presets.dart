@@ -352,3 +352,79 @@ Future<void> showPresetSourceSelectionDialog({
     },
   );
 }
+
+Future<String?> showJsUrlImportDialog(BuildContext context) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => const _JsUrlImportDialog(),
+  );
+}
+
+class _JsUrlImportDialog extends StatefulWidget {
+  const _JsUrlImportDialog();
+
+  @override
+  State<_JsUrlImportDialog> createState() => _JsUrlImportDialogState();
+}
+
+class _JsUrlImportDialogState extends State<_JsUrlImportDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final url = _controller.text.trim();
+    if (url.isNotEmpty) {
+      Navigator.pop(context, url);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('网络订阅 / URL 导入插件'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '请输入远程 .js 插件地址或 index.json 订阅索引地址：',
+              style: TextStyle(fontSize: 12, color: AppColors.grey),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '插件脚本 / 索引 URL',
+                hintText: 'https://example.com/source.js 或 index.json',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.hongguoRed,
+          ),
+          onPressed: _submit,
+          child: const Text('拉取并导入'),
+        ),
+      ],
+    );
+  }
+}
