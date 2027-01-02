@@ -5,6 +5,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:THLRedLook/core/player/desktop_pip_controller.dart';
 import 'package:THLRedLook/utils/build/app_build.dart';
 import 'package:THLRedLook/utils/theme/app_theme.dart';
+import 'package:THLRedLook/views/player/player_top_bar_view.dart';
 import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 class _FakeTitleBarAdapter extends WindowsTitleBarAdapter {
@@ -256,4 +257,54 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 400));
   });
+
+  testWidgets(
+    'PlayerTopBarView reserves top-right Windows caption inset and resets in fullscreen',
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.windows,
+    }),
+    (tester) async {
+      final adapter = _FakeTitleBarAdapter();
+      final pip = DesktopPipController(adapter: _FakePipWindowAdapter());
+      addTearDown(pip.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          builder: (context, child) => WindowsWindowTitleBar(
+            adapter: adapter,
+            pipController: pip,
+            child: child,
+          ),
+          home: Scaffold(
+            body: PlayerTopBarView(
+              title: '窗口顶部栏测试',
+              fullscreen: false,
+              compact: false,
+              onBack: () {},
+              onFullscreen: () {},
+              onCast: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final castRight = tester
+          .getTopRight(find.byKey(const ValueKey('player-cast-button')))
+          .dx;
+      final capsuleLeft = tester
+          .getTopLeft(find.byKey(const ValueKey('windows-custom-title-bar')))
+          .dx;
+      expect(castRight, lessThanOrEqualTo(capsuleLeft));
+
+      adapter.triggerFullScreen(true);
+      await tester.pumpAndSettle();
+      final fullscreenCastRight = tester
+          .getTopRight(find.byKey(const ValueKey('player-cast-button')))
+          .dx;
+      expect(fullscreenCastRight, greaterThan(castRight));
+      await tester.pump(const Duration(milliseconds: 400));
+    },
+  );
 }

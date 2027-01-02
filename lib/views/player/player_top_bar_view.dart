@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:THLRedLook/utils/theme/app_colors.dart';
 import 'package:THLRedLook/views/common/liquid_glass.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 /// 播放器顶部应用与返回栏（符合手机端与桌面端交互规范）
 class PlayerTopBarView extends StatelessWidget {
@@ -69,7 +70,10 @@ class PlayerTopBarView extends StatelessWidget {
         ? (topPadding + (compact ? 4.0 : 8.0))
         : (compact ? 8.0 : 8.0);
     final double leftPadding = mediaPadding.left + 8.0;
-    final double rightPadding = mediaPadding.right + 8.0;
+    final double rightPadding =
+        mediaPadding.right +
+        8.0 +
+        WindowsWindowTitleBar.topRightInsetOf(context);
     return Align(
       alignment: Alignment.topCenter,
       child: Padding(

@@ -30,6 +30,7 @@ import 'package:THLRedLook/utils/privacy/privacy_vault_controller.dart';
 import 'package:THLRedLook/views/privacy/vault_password_setup_dialog.dart';
 import 'package:THLRedLook/utils/theme/app_gradients.dart';
 import 'package:THLRedLook/utils/theme/app_shadows.dart';
+import 'package:THLRedLook/views/window/windows_window_title_bar.dart';
 
 class DetailScreen extends StatefulWidget {
   const DetailScreen({
@@ -1537,7 +1538,15 @@ class _DetailScreenState extends State<DetailScreen> {
                   child: Align(
                     alignment: Alignment.topRight,
                     child: Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        16,
+                        16 +
+                            WindowsWindowTitleBar.topRightInsetOf(
+                              dialogContext,
+                            ),
+                        16,
+                      ),
                       child: TvFocusHighlight(
                         shape: BoxShape.circle,
                         highContrast: true,
